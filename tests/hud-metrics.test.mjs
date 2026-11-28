@@ -209,14 +209,95 @@ test("buildHudCycleItems expands every quota window across tools and filters 100
         reset: r1,
         stale: false,
         quotaLabel: "5h",
-        windows: [{ id: "5h", label: "5h", remainingPct: 100, reset: r1, stale: false, health: "healthy" }],
+        windows: [{ id: "5h", label: "5h", remainingPct: 100, reset: r1, stale: false, health: "healthy", tps: null, modelTps: [] }],
         todayTokens: 0,
         todayCost: 0,
         tps: null,
+        modelTps: [],
         health: "healthy",
       },
     ],
     true,
   );
   assert.equal(allFull.length, 1);
+});
+
+test("per-window and per-model-family TPS isolation for Antigravity and inactive tools", () => {
+  const nowMs = Date.now();
+  const r1 = Math.floor(nowMs / 1000) + 3600;
+  const r2 = Math.floor(nowMs / 1000) + 86400;
+
+  const baseUsage = {
+    gemini: {
+      ranges: {
+        today: {
+          in: 10000,
+          out: 165810,
+          cached: 20000,
+          thoughts: 5000,
+          cost: 3.2,
+          perf: {
+            tps: 126.1,
+            n: 120,
+            o: 165810,
+            g: 1315.005,
+            models: {
+              "Gemini 4 Hydrogen": { tps: 215.8, n: 76, o: 136097, g: 630.629 },
+              "Gemini 4 Neon": { tps: 43.4, n: 44, o: 29713, g: 684.376 },
+            },
+          },
+        },
+      },
+    },
+    antigravity: {
+      available: true,
+      stale: false,
+      windows: [
+        { id: "antigravity-gemini-weekly", title: "Gemini 周", used_pct: 30, usage_known: true, reset: r2 },
+        { id: "antigravity-gemini-5h", title: "Gemini 5h", used_pct: 6, usage_known: true, reset: r1 },
+        { id: "antigravity-3p-weekly", title: "Claude/GPT 周", used_pct: 50, usage_known: true, reset: r2 },
+        { id: "antigravity-3p-5h", title: "Claude/GPT 5h", used_pct: 0, usage_known: true, reset: r1 },
+      ],
+    },
+    codex: {
+      pw: 54,
+      rw: r2,
+      ranges: { today: { in: 0, cached: 0, out: 0, cost: 0, perf: null } },
+    },
+  };
+
+  const tools = extractHudTools(baseUsage, 20, "today", nowMs);
+  const items = buildHudCycleItems(tools, false);
+  const byKey = new Map(items.map((x) => [x.key, x]));
+
+  const gemWeek = byKey.get("gemini:antigravity-gemini-weekly");
+  const gem5h = byKey.get("gemini:antigravity-gemini-5h");
+  const thirdWeek = byKey.get("gemini:antigravity-3p-weekly");
+  const third5h = byKey.get("gemini:antigravity-3p-5h");
+  const codexWeek = byKey.get("codex:codex-week");
+
+  assert.ok(gemWeek && Math.abs((gemWeek.tps ?? 0) - 126.09) < 0.2);
+  assert.ok(gem5h && Math.abs((gem5h.tps ?? 0) - 126.09) < 0.2);
+  assert.deepEqual(
+    gemWeek.modelTps.map((m) => m.name),
+    ["Gemini 4 Hydrogen", "Gemini 4 Neon"],
+  );
+  // Unused model pools must NOT inherit Gemini's TPS
+  assert.equal(thirdWeek?.tps, null);
+  assert.equal(third5h?.tps, null);
+  assert.deepEqual(third5h?.modelTps, []);
+  assert.equal(codexWeek?.tps, null);
+
+  // When a Claude/GPT model runs under Antigravity, its 3p pool gets only its own TPS
+  const withClaudeUsage = structuredClone(baseUsage);
+  withClaudeUsage.gemini.ranges.today.perf.models["Claude Sonnet 4"] = { tps: 78.5, n: 10, o: 7850, g: 100 };
+  const updatedItems = buildHudCycleItems(extractHudTools(withClaudeUsage, 20, "today", nowMs), false);
+  const updatedByKey = new Map(updatedItems.map((x) => [x.key, x]));
+
+  assert.ok(Math.abs((updatedByKey.get("gemini:antigravity-gemini-weekly")?.tps ?? 0) - 126.09) < 0.2);
+  assert.ok(Math.abs((updatedByKey.get("gemini:antigravity-3p-5h")?.tps ?? 0) - 78.5) < 0.1);
+  assert.deepEqual(
+    updatedByKey.get("gemini:antigravity-3p-5h")?.modelTps.map((m) => m.name),
+    ["Claude Sonnet 4"],
+  );
 });

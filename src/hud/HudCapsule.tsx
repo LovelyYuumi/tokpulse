@@ -193,12 +193,9 @@ export function HudCapsule() {
 
   const compactStatText = useMemo(() => {
     if (compactMetric === "cost") return Fmt.dollars(summary.totalTodayCost);
-    if (compactMetric === "speed") {
-      const tps = activeItem?.tps ?? summary.activeTps;
-      return tps != null ? Fmt.tps(tps) : Fmt.human(summary.totalTodayTokens);
-    }
+    if (compactMetric === "tokens") return Fmt.human(summary.totalTodayTokens);
     return `${Fmt.human(summary.totalTodayTokens)}·${Fmt.dollars(summary.totalTodayCost)}`;
-  }, [activeItem?.tps, compactMetric, summary]);
+  }, [compactMetric, summary]);
 
   const stageStyle = { "--hud-alpha": opacity } as CSSProperties;
   const accent = healthColor(activeItem?.health ?? overallHealth);
@@ -283,6 +280,11 @@ export function HudCapsule() {
                     <div className="hud-exp-row-head">
                       <span className={`hud-dot ${row.health}`} style={{ width: 6, height: 6 }} />
                       <span className="hud-exp-tool">{rowLabel}</span>
+                      {row.tps != null && (
+                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--hud-text-3)", flex: "none" }}>
+                          {Fmt.tps(row.tps)}
+                        </span>
+                      )}
                       <span className="hud-exp-meta">
                         <span style={{ color: row.health === "critical" ? "#ef4444" : "var(--hud-text-1)", fontWeight: 700 }}>
                           {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
@@ -349,7 +351,19 @@ export function HudCapsule() {
   }
 
   const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
-  const displayTps = activeItem?.tps ?? summary.activeTps;
+  const displayTps = activeItem ? activeItem.tps : summary.activeTps;
+  const tpsTooltip =
+    displayTps == null
+      ? L("当前模型池今日暂无输出速率样本")
+      : activeItem?.modelTps.length
+        ? L(
+            "当前模型池今日平均输出速率：%@",
+            activeItem.modelTps
+              .slice(0, 3)
+              .map((m) => `${m.name} ${Fmt.tps(m.tps)}`)
+              .join(" · "),
+          )
+        : L("当前工具今日平均输出速率");
   const barPct = activeItem?.remainingPct ?? (activeItem && activeItem.todayTokens > 0 ? 100 : 10);
 
   return (
@@ -365,7 +379,6 @@ export function HudCapsule() {
       <div
         className={`hud-pill${overallHealth === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
         onMouseDown={startDrag}
-        onDoubleClick={() => void openMainWindow("today")}
       >
         <div className="hud-row-top">
           <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
@@ -406,9 +419,9 @@ export function HudCapsule() {
         </div>
 
         <div className="hud-row-bot">
-          <TipWrap text={L("输出速率")}>
+          <TipWrap text={tpsTooltip}>
             <span className={`hud-tps-pill${displayTps == null ? " is-idle" : ""}`}>
-              {displayTps != null ? Fmt.tps(displayTps) : "0 tok/s"}
+              {displayTps != null ? Fmt.tps(displayTps) : "—"}
             </span>
           </TipWrap>
 
@@ -417,7 +430,7 @@ export function HudCapsule() {
             <div className="hud-bar-ticks" />
           </div>
 
-          <TipWrap text={L("今日总用量与估算费用")}>
+          <TipWrap text={L("今日全部工具汇总用量与估算费用")}>
             <span className="hud-stat">{compactStatText}</span>
           </TipWrap>
 

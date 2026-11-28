@@ -125,8 +125,8 @@ export function HudSettingsSection() {
           value={compactMetric}
           onChange={(v) => setHudCompactMetric(v)}
           options={[
+            { value: "both", label: L("Token + 费用") },
             { value: "tokens", label: L("今日 Token") },
-            { value: "speed", label: L("速率 tok/s") },
             { value: "cost", label: L("今日费用") },
           ]}
         />

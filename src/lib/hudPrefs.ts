@@ -16,7 +16,7 @@ export interface HudConfig {
   hud_shortcut: string;
 }
 
-export type HudCompactMetric = "tokens" | "speed" | "cost";
+export type HudCompactMetric = "both" | "tokens" | "cost";
 
 export const HUD_OPACITY_KEY = "hudOpacity";
 export const HUD_ALERT_THRESHOLD_KEY = "hudAlertThreshold";
@@ -62,8 +62,9 @@ export function hudCycleSeconds(): number {
 }
 
 export function hudCompactMetric(): HudCompactMetric {
-  const val = getPref<string>(HUD_COMPACT_METRIC_KEY, "tokens");
-  return val === "speed" || val === "cost" ? val : "tokens";
+  const val = getPref<string>(HUD_COMPACT_METRIC_KEY, "both");
+  if (val === "tokens" || val === "cost" || val === "both") return val;
+  return "both";
 }
 
 export function setHudCompactMetric(metric: HudCompactMetric) {
