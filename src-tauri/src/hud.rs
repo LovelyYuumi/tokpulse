@@ -102,7 +102,7 @@ pub fn init_window(app: &AppHandle) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let phys_size = window
         .outer_size()
-        .unwrap_or(PhysicalSize::new((316.0 * scale) as u32, (74.0 * scale) as u32));
+        .unwrap_or(PhysicalSize::new((368.0 * scale) as u32, (88.0 * scale) as u32));
 
     if let Some((work, mon_scale)) = work_bounds(&window) {
         let (x, y) = match (cfg.x, cfg.y) {
@@ -200,7 +200,7 @@ pub fn hud_set_size(
         .unwrap_or(PhysicalPosition::new(cfg.x.unwrap_or(40), cfg.y.unwrap_or(40)));
     let cur_size = window
         .outer_size()
-        .unwrap_or(PhysicalSize::new((316.0 * scale) as u32, (74.0 * scale) as u32));
+        .unwrap_or(PhysicalSize::new((368.0 * scale) as u32, (88.0 * scale) as u32));
 
     let new_w = (width * scale).round().max(16.0);
     let new_h = (height * scale).round().max(16.0);
@@ -284,7 +284,7 @@ pub fn hud_undock(app: AppHandle, state: tauri::State<'_, HudState>) -> Result<H
             .unwrap_or(PhysicalPosition::new(cfg.x.unwrap_or(40), cfg.y.unwrap_or(40)));
         let size = window
             .outer_size()
-            .unwrap_or(PhysicalSize::new((316.0 * scale) as u32, (74.0 * scale) as u32));
+            .unwrap_or(PhysicalSize::new((368.0 * scale) as u32, (88.0 * scale) as u32));
         let inset = (28.0 * scale).round();
         let (x, y) = clamp_position(
             Bounds {

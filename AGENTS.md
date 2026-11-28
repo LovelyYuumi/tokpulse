@@ -50,22 +50,23 @@ tokpulse/
 │       └── grok_auth.rs          # Grok Bot 授权状态探测与触发
 ├── src/
 │   ├── main.tsx                  # React 入口：依据 ?surface=hud 分流渲染 HudCapsule 或主面板 App（含隐私遮罩初始化）
-│   ├── App.tsx                   # 精密脉动仪主壳：左导航 Rail、更新横幅、示波主舞台、卡片/信号表双视图
+│   ├── App.tsx                   # 精密脉动仪主壳：左导航 Rail（含 2×2 带标签快捷区）、更新横幅、示波主舞台、卡片/信号表双视图
 │   ├── hud/
-│   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（Compact / Expanded / Docked Peek 三态 + Sparkline）
-│   │   ├── hudMetrics.ts         # 遥测聚合、健康状态判定（healthy/warn/critical）、速率采样队列
-│   │   └── hud.css               # 透明胶囊样式、10px 阴影留白（.hud-stage）、呼吸灯动画与浅色适配
+│   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（双行精密仪器 368×88 / 展开抽屉 368×292 / 贴边 Peek + 逐窗口切换 + Sparkline）
+│   │   ├── hudMetrics.ts         # 遥测聚合、逐窗口轮播切片、健康状态判定（healthy/warn/critical）、速率采样队列
+│   │   └── hud.css               # 透明胶囊样式、10px 阴影留白（.hud-stage）、--hud-alpha 高对比玻璃态与浅色适配
 │   ├── cards/
 │   │   ├── registry.ts           # 全量 33 张 AI 工具卡片注册与默认顺序
 │   │   ├── spec.ts / shared.tsx / CycleSpendRow.tsx
 │   │   └── *.tsx                 # claude, codex, gemini, grok, doubaowork, hermes, openclaw, providerQuota, qoder, qwenwork, tokenUsage
 │   ├── pages/
 │   │   ├── Dashboard.tsx         # 数据面板（模型/供应商/项目/热力图）
+│   │   ├── Guide.tsx             # 内置双语使用指南与指标口径说明页
 │   │   ├── Projects.tsx          # 项目足迹
 │   │   ├── QuotaHistory.tsx      # 7 天额度历史曲线
 │   │   └── Settings.tsx          # 设置页 + settings/{UpdateSection,HudSettingsSection,MaintenanceSections,PrivacySection,ProviderQuotaSection,...}
 │   ├── lib/                      # collector, updater, semver, privacyMask, hudPrefs, i18n, store, prefs, native, surface, themeMode...
-│   ├── ui/                       # theme.ts (Theme 色板、T、fill、fs), Icon.tsx, kit.tsx, models.tsx
+│   ├── ui/                       # theme.ts (Theme 色板、T、fill、fs), Icon.tsx, Tooltip.tsx (120ms Portal 悬浮提示), kit.tsx, models.tsx
 │   └── styles/global.css         # 精密脉动仪（Precision Telemetry Studio）暗/浅双主题 CSS 变量体系
 ├── localization/en.lproj/
 │   └── Localizable.strings       # 英文翻译词表（中文源码直出，英文按表映射）
@@ -96,8 +97,8 @@ tokpulse/
   - `url: "index.html?surface=hud"`，透明无边框始终置顶（`decorations: false`, `transparent: true`, `alwaysOnTop: true`, `skipTaskbar: true`, `shadow: false`, `closable: false`）。
   - macOS 下启用 `macOSPrivateApi: true`（Cargo feature `macos-private-api`）并调用 `set_visible_on_all_workspaces(true)` 保证切换 Space 不丢失。
   - 4 种精确窗口尺寸（含 `.hud-stage` 的 `10px` 阴影留白防裁剪）：
-    - Compact：`316×74`
-    - Expanded：`348×276`
+    - Compact：`368×88`
+    - Expanded：`368×292`
     - Side Peek（左/右贴边半隐）：`28×88`
     - Top Peek（顶部贴边半隐）：`112×28`
   - `SNAP_THRESHOLD_LOGICAL = 24.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock。

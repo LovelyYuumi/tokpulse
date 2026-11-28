@@ -468,3 +468,57 @@ export function appendPulseSample(history: number[], tps: number | null, maxLen 
   const next = [...history, val];
   return next.length > maxLen ? next.slice(next.length - maxLen) : next;
 }
+
+export interface HudCycleItem {
+  key: string;
+  toolId: string;
+  toolName: string;
+  windowLabel: string | null;
+  remainingPct: number | null;
+  reset: number | null;
+  stale: boolean;
+  todayTokens: number;
+  todayCost: number;
+  tps: number | null;
+  health: HealthLevel;
+}
+
+export function buildHudCycleItems(tools: HudToolEntry[], skipFull = false): HudCycleItem[] {
+  const all: HudCycleItem[] = [];
+  for (const t of tools) {
+    if (t.windows.length > 0) {
+      for (const w of t.windows) {
+        all.push({
+          key: `${t.id}:${w.id}`,
+          toolId: t.id,
+          toolName: t.name,
+          windowLabel: w.label,
+          remainingPct: w.remainingPct,
+          reset: w.reset,
+          stale: w.stale,
+          todayTokens: t.todayTokens,
+          todayCost: t.todayCost,
+          tps: t.tps,
+          health: w.health,
+        });
+      }
+    } else {
+      all.push({
+        key: t.id,
+        toolId: t.id,
+        toolName: t.name,
+        windowLabel: t.quotaLabel,
+        remainingPct: t.remainingPct,
+        reset: t.reset,
+        stale: t.stale,
+        todayTokens: t.todayTokens,
+        todayCost: t.todayCost,
+        tps: t.tps,
+        health: t.health,
+      });
+    }
+  }
+  if (!skipFull) return all;
+  const filtered = all.filter((item) => item.remainingPct == null || item.remainingPct < 99.5);
+  return filtered.length > 0 ? filtered : all;
+}

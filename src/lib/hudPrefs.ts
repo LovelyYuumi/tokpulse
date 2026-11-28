@@ -22,6 +22,7 @@ export const HUD_ALERT_THRESHOLD_KEY = "hudAlertThreshold";
 export const HUD_AUTO_CYCLE_KEY = "hudAutoCycle";
 export const HUD_CYCLE_SECONDS_KEY = "hudCycleSeconds";
 export const HUD_COMPACT_METRIC_KEY = "hudCompactMetric";
+export const HUD_SKIP_FULL_KEY = "hudSkipFullWindows";
 
 export const DEFAULT_HUD_CONFIG: HudConfig = {
   visible: true,
@@ -36,8 +37,12 @@ export const DEFAULT_HUD_CONFIG: HudConfig = {
 };
 
 export function hudOpacity(): number {
-  const val = getPref<number>(HUD_OPACITY_KEY, 0.88);
-  return Number.isFinite(val) ? Math.min(1, Math.max(0.45, val)) : 0.88;
+  const val = getPref<number>(HUD_OPACITY_KEY, 0.94);
+  return Number.isFinite(val) ? Math.min(1, Math.max(0.55, val)) : 0.94;
+}
+
+export function hudSkipFullWindows(): boolean {
+  return getPref<boolean>(HUD_SKIP_FULL_KEY, false);
 }
 
 export function hudAlertThreshold(): number {

@@ -36,10 +36,10 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 - **Free Drag & Magnetic Edge Snapping**: Drag anywhere and release within 24 logical pixels of the left, right, or top work-area edge to dock cleanly.
 - **Auto-Peek When Idle**: Docked capsules automatically shrink into a slim edge tab (`28×88` side / `112×28` top) 550 ms after the pointer leaves, then smoothly expand on hover.
 - **Live Pulse & Quick Controls**:
-  - Scroll wheel or click arrows to cycle across active AI tools (or enable 5s–30s auto-cycling);
-  - Live `tok/s` Pulse Sparkline with configurable compact metric chip (Today's Tokens / Speed `tok/s` / Today's Cost);
-  - Red pulsing alert ring when remaining quota drops below threshold (default 20%, configurable 5%–45%);
-  - Hover drawer for instant quota details, top active tools, and one-click access to the full dashboard.
+  - Dual-row precision instrument layout (`368×88`): top row displays health LED, tool + quota window label, remaining %, and reset countdown; bottom row pairs live `tok/s` pill, calibrated tick bar, today's tokens & cost, mini sparkline, and `‹ idx/total ›` window pager;
+  - Scroll wheel or click `‹ / ›` to cycle across **every active quota window** (e.g. `Codex 5h/week`, `Gemini week/5h`, `Claude/GPT week/5h`), with optional "Skip 100% full windows" toggle and 5s–30s auto-cycling;
+  - Red pulsing alert indicator when remaining quota drops below threshold (default 20%, configurable 5%–45%);
+  - Expand drawer (`368×292`) for instant per-window breakdown, top active tools, and one-click access to the full dashboard.
 
 ### 2. Global Shortcuts & System Tray
 - **Customizable Global Hotkeys** (editable in Settings with instant re-registration):
@@ -53,8 +53,8 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 - **Single-Source Snapshot Sharing**: The main `panel` collects once and publishes snapshots through Rust `SnapshotStore` (`tokpulse://usage-state`), so the HUD stays lightweight without duplicate parsing.
 
 ### 4. Precision Telemetry Studio Interface
-- **Left Navigation Rail + Live Pulse Oscilloscope Stage**: Matte anodized charcoal-slate dark mode (and crisp ceramic light mode) featuring a recessed real-time `tok/s` oscilloscope waveform, 6 time ranges, headline KPIs, and capsule toggle.
-- **Cards / Signal Table Dual View + Privacy Mask**: Rebuilt tool faceplates with 3px color signal strips and calibrated tick bars; switch instantly between **Cards** and a high-density **Signals** table (expandable inline), plus a one-click **Privacy Mask** toggle in the rail dock to hide account emails.
+- **Left Navigation Rail + Live Pulse Oscilloscope Stage**: Matte anodized charcoal-slate dark mode (and crisp ceramic light mode) featuring a recessed real-time `tok/s` oscilloscope waveform, 6 time ranges, headline KPIs, capsule toggle, 2×2 labeled quick actions (Privacy / Keep Awake / Share / Refresh), and instant portal tooltips.
+- **Cards / Signal Table Dual View + Built-in Guide**: Rebuilt tool faceplates with 3px color signal strips and calibrated tick bars; switch instantly between **Cards** and a high-density **Signals** table (expandable inline), plus a built-in bilingual **Guide** tab.
 - **Deep Views**: Model & provider breakdown, project usage, annual activity heatmap, 7-day quota history curves, project trail explorer, and one-click PNG share cards.
 - **Bilingual & Dual-Theme**: Built-in Simplified Chinese & English (`zh` / `en`), Dark / Light / System themes, and `tabular-nums` numeric alignment.
 

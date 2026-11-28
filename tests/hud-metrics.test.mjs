@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendPulseSample, classifyHealth, extractHudTools, summarizeTelemetry } from "../src/hud/hudMetrics.ts";
+import { appendPulseSample, buildHudCycleItems, classifyHealth, extractHudTools, summarizeTelemetry } from "../src/hud/hudMetrics.ts";
 
 test("classifyHealth handles healthy, warn, critical, and stale", () => {
   assert.equal(classifyHealth(82, false, 20), "healthy");
@@ -142,4 +142,81 @@ test("appendPulseSample caps buffer length", () => {
   assert.equal(buf.length, 16);
   assert.equal(buf[0], 5);
   assert.equal(buf[15], 20);
+});
+
+test("buildHudCycleItems expands every quota window across tools and filters 100% when skipFull=true", () => {
+  const nowMs = Date.now();
+  const r1 = Math.floor(nowMs / 1000) + 3600;
+  const r2 = Math.floor(nowMs / 1000) + 7200;
+  const r3 = Math.floor(nowMs / 1000) + 86400;
+
+  const tools = extractHudTools(
+    {
+      codex: {
+        p5: 0, // 100% remaining
+        r5: r1,
+        pw: 54, // 46% remaining
+        rw: r3,
+        ranges: { today: { in: 1000, cached: 500, out: 200, cost: 0.4, perf: { tps: 90, n: 2 } } },
+      },
+      gemini: {
+        ranges: { today: { in: 5000, out: 1000, cached: 2000, cost: 2.5, perf: { tps: 140, n: 4 } } },
+      },
+      antigravity: {
+        available: true,
+        stale: false,
+        windows: [
+          { id: "g7", title: "Gemini Week", used_pct: 30, usage_known: true, reset: r3 },
+          { id: "c7", title: "Claude/GPT Week", used_pct: 50, usage_known: true, reset: r2 },
+          { id: "c5", title: "Claude/GPT 5h", used_pct: 0, usage_known: true, reset: r1 },
+        ],
+      },
+      opencode: {
+        ranges: { today: { in: 300, out: 100, cost: 0.1, perf: { tps: 45, n: 1 } } },
+      },
+    },
+    20,
+    "today",
+    nowMs,
+  );
+
+  const allItems = buildHudCycleItems(tools, false);
+  // Gemini/Antigravity (3 windows) + Codex (2 windows) + OpenCode (1 token-only) = 6 cycle entries
+  assert.equal(allItems.length, 6);
+  assert.deepEqual(
+    allItems.map((x) => `${x.toolId}:${x.windowLabel ?? ""}:${Math.round(x.remainingPct ?? -1)}`),
+    [
+      "gemini:Gemini Week:70",
+      "gemini:Claude/GPT Week:50",
+      "gemini:Claude/GPT 5h:100",
+      "codex:5h:100",
+      "codex:week:46",
+      "opencode::-1",
+    ],
+  );
+
+  const nonFullItems = buildHudCycleItems(tools, true);
+  assert.equal(nonFullItems.length, 4);
+  assert.ok(nonFullItems.every((x) => x.remainingPct == null || x.remainingPct < 99.5));
+
+  // Fallback: if all windows are 100%, skipFull must not return empty
+  const allFull = buildHudCycleItems(
+    [
+      {
+        id: "claude",
+        name: "Claude",
+        remainingPct: 100,
+        reset: r1,
+        stale: false,
+        quotaLabel: "5h",
+        windows: [{ id: "5h", label: "5h", remainingPct: 100, reset: r1, stale: false, health: "healthy" }],
+        todayTokens: 0,
+        todayCost: 0,
+        tps: null,
+        health: "healthy",
+      },
+    ],
+    true,
+  );
+  assert.equal(allFull.length, 1);
 });

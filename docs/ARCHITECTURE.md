@@ -54,12 +54,12 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    [*] --> CompactFree: 启动默认 / 无贴边 (316x74)
+    [*] --> CompactFree: 启动默认 / 无贴边 (368x88)
     CompactFree --> CompactDocked: 拖拽释放距左/右/上边缘 <= 24px
     CompactDocked --> DockedPeek: 启用 auto_hide_docked 且鼠标离开 > 550ms
     DockedPeek --> CompactDocked: 鼠标移入 Peek 感应条
-    CompactDocked --> ExpandedDrawer: 悬停 / 点击展开迷你抽屉 (348x276)
-    CompactFree --> ExpandedDrawer: 悬停 / 点击展开迷你抽屉 (348x276)
+    CompactDocked --> ExpandedDrawer: 点击展开迷你抽屉 (368x292)
+    CompactFree --> ExpandedDrawer: 点击展开迷你抽屉 (368x292)
     ExpandedDrawer --> CompactFree: 收起且 dock_edge == none
     ExpandedDrawer --> CompactDocked: 收起且 dock_edge != none
     CompactDocked --> CompactFree: 点击「解除贴边」或关闭 auto_dock
@@ -67,8 +67,8 @@ stateDiagram-v2
 
 | 模式 | 逻辑尺寸（含 10px 阴影留白） | 触发条件 |
 | :--- | :--- | :--- |
-| **Compact** | `316 × 74` | 未折叠（默认态或贴边悬停唤醒后） |
-| **Expanded** | `348 × 276` | 展开迷你抽屉，展示额度条、活跃工具排行与快捷操作 |
+| **Compact** | `368 × 88` | 未折叠（默认双行精密胶囊或贴边悬停唤醒后） |
+| **Expanded** | `368 × 292` | 展开迷你抽屉，展示额度条、活跃工具排行与快捷操作 |
 | **Side Peek** | `28 × 88` | `dock_edge` 为 `left` 或 `right`，开启自动半隐且空闲 |
 | **Top Peek** | `112 × 28` | `dock_edge` 为 `top`，开启自动半隐且空闲 |
 

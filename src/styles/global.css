@@ -308,6 +308,28 @@ textarea {
   gap: 4px;
 }
 
+.rail-dock-labeled {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.rail-dock-labeled .rail-dock-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 0 7px;
+  min-width: 0;
+}
+
+.rail-dock-label {
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rail-dock-btn {
   height: 30px;
   border-radius: 8px;
@@ -523,6 +545,86 @@ textarea {
   gap: 6px;
   font-size: 10.5px;
   color: var(--text-tertiary);
+}
+
+.pulse-kpi-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pulse-hud-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-inset);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.pulse-hud-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.pulse-hud-btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.pulse-hud-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.pulse-hud-dot.on {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* Instant Portal Tooltip */
+.ui-tooltip {
+  max-width: 260px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(15, 20, 29, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  color: #f8fafc;
+  font-family: var(--sans);
+  font-size: 11px;
+  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.1s ease;
+}
+
+:root[data-theme="light"] .ui-tooltip {
+  background: rgba(17, 24, 39, 0.95);
+  border-color: rgba(15, 23, 42, 0.2);
+}
+
+.ui-tooltip-kbd {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #cbd5e1;
 }
 
 .pulse-kpi-value {
@@ -828,8 +930,14 @@ textarea {
 
   .rail-brand-text,
   .rail-nav-label,
-  .rail-version-text {
+  .rail-version-text,
+  .rail-dock-label {
     display: none;
+  }
+
+  .rail-dock-labeled .rail-dock-btn {
+    justify-content: center;
+    padding: 0;
   }
 
   .rail-nav-btn {

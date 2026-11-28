@@ -19,9 +19,11 @@ import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
 import { Icon, TokPulseLogo } from "./ui/Icon";
 import { Card, CardHeadTrailing, MiniBar } from "./ui/kit";
+import { TipWrap } from "./ui/Tooltip";
 import { fs, rgba, T, Theme } from "./ui/theme";
 
 const DashboardPage = lazy(() => import("./pages/Dashboard"));
+const GuidePage = lazy(() => import("./pages/Guide"));
 const ProjectsPage = lazy(() => import("./pages/Projects"));
 const QuotaHistoryPage = lazy(() => import("./pages/QuotaHistory"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
@@ -29,7 +31,7 @@ const SettingsPage = lazy(() => import("./pages/Settings"));
 const HOME_VIEW_KEY = "homeViewMode";
 type HomeViewMode = "cards" | "signals";
 
-export type PanelMode = "cards" | "quotaHistory" | "dashboard" | "projects" | "settings";
+export type PanelMode = "cards" | "quotaHistory" | "dashboard" | "projects" | "guide" | "settings";
 
 function Loading() {
   return (
@@ -83,113 +85,129 @@ function NavRail({
     { id: "projects", icon: "folder", label: L("项目足迹") },
     { id: "quotaHistory", icon: "chart.xyaxis.line", label: L("额度曲线") },
     { id: "dashboard", icon: "chart.bar", label: L("数据面板") },
+    { id: "guide", icon: "book.open", label: L("使用指南") },
     { id: "settings", icon: "gearshape", label: L("系统设置"), badge: Boolean(updater.available) },
   ];
 
   return (
     <aside className="nav-rail" aria-label="TokPulse">
-      <button type="button" className="plain rail-brand" onClick={() => setMode("cards")} title="TokPulse">
-        <TokPulseLogo size={26} />
-        <span className="rail-brand-text">
-          <span className="rail-brand-name">TokPulse</span>
-          <span className="rail-brand-sub">
-            <span className={`rail-live-dot${refreshing ? " busy" : ""}`} />
-            <span>{lastUpdated}</span>
+      <TipWrap text="TokPulse">
+        <button type="button" className="plain rail-brand" onClick={() => setMode("cards")}>
+          <TokPulseLogo size={26} />
+          <span className="rail-brand-text">
+            <span className="rail-brand-name">TokPulse</span>
+            <span className="rail-brand-sub">
+              <span className={`rail-live-dot${refreshing ? " busy" : ""}`} />
+              <span>{lastUpdated}</span>
+            </span>
           </span>
-        </span>
-      </button>
+        </button>
+      </TipWrap>
 
       <nav className="rail-nav">
         {navItems.map((item) => {
           const active = mode === item.id;
           return (
-            <button
-              key={item.id}
-              type="button"
-              className={`rail-nav-btn${active ? " active" : ""}`}
-              title={item.label}
-              aria-current={active ? "page" : undefined}
-              onClick={() => setMode(item.id)}
-              style={{ fontSize: fs(11.5) }}
-            >
-              <Icon name={item.icon} size={fs(14)} strokeWidth={2.1} />
-              <span className="rail-nav-label">{item.label}</span>
-              {item.badge && <span className="rail-badge-dot" />}
-            </button>
+            <TipWrap key={item.id} text={item.label}>
+              <button
+                type="button"
+                className={`rail-nav-btn${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setMode(item.id)}
+                style={{ fontSize: fs(11.5) }}
+              >
+                <Icon name={item.icon} size={fs(14)} strokeWidth={2.1} />
+                <span className="rail-nav-label">{item.label}</span>
+                {item.badge && <span className="rail-badge-dot" />}
+              </button>
+            </TipWrap>
           );
         })}
       </nav>
 
       <div className="rail-bottom">
-        <button
-          type="button"
-          className={`rail-version-btn${updater.available ? " has-update" : ""}`}
-          onClick={() => (updater.available ? void updater.installUpdate() : setMode("settings"))}
-          title={
+        <TipWrap
+          text={
             updater.available
               ? L("发现新版本 v%@", updater.available.version)
               : L("已是最新版 v%@", updater.currentVersion)
           }
         >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-            <Icon name={updater.available ? "arrow.up.circle" : "shield.check"} size={12} />
-            <span className="rail-version-text">
-              {updater.available ? L("有新版本") : `v${updater.currentVersion}`}
+          <button
+            type="button"
+            className={`rail-version-btn${updater.available ? " has-update" : ""}`}
+            onClick={() => (updater.available ? void updater.installUpdate() : setMode("settings"))}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <Icon name={updater.available ? "arrow.up.circle" : "shield.check"} size={12} />
+              <span className="rail-version-text">
+                {updater.available ? L("有新版本") : `v${updater.currentVersion}`}
+              </span>
             </span>
-          </span>
-          {updater.available && <span className="rail-version-text">v{updater.available.version}</span>}
-        </button>
-
-        <div className="rail-dock">
-          <button
-            type="button"
-            className={`rail-dock-btn${masked ? " active" : ""}`}
-            title={masked ? L("隐私脱敏：已开启") : L("隐私脱敏：已关闭")}
-            aria-pressed={masked}
-            onClick={() => setPrivacyMask(!masked)}
-          >
-            <Icon name={masked ? "eye.off" : "eye"} size={13} />
+            {updater.available && <span className="rail-version-text">v{updater.available.version}</span>}
           </button>
+        </TipWrap>
 
-          <button
-            type="button"
-            className={`rail-dock-btn${awake ? " active" : ""}`}
-            title={L("防休眠")}
-            aria-pressed={awake}
-            onClick={() => void toggleAwake()}
-          >
-            <Icon name={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} size={13} />
-          </button>
+        <div className="rail-dock rail-dock-labeled">
+          <TipWrap text={masked ? L("隐私脱敏：已开启（隐藏账号与邮箱）") : L("隐私脱敏：已关闭（点击隐藏敏感信息）")}>
+            <button
+              type="button"
+              className={`rail-dock-btn${masked ? " active" : ""}`}
+              aria-pressed={masked}
+              onClick={() => setPrivacyMask(!masked)}
+            >
+              <Icon name={masked ? "eye.off" : "eye"} size={13} />
+              <span className="rail-dock-label">{L("隐私脱敏")}</span>
+            </button>
+          </TipWrap>
 
-          <button
-            type="button"
-            className={`rail-dock-btn${copy.state.footer ? " active" : ""}`}
-            title={copy.state.footer ? L("已复制") : L("复制")}
-            onClick={async () => {
-              const { copyUsageImage, currentShareVisibility } = await import("./lib/share");
-              if (usage && (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated))) {
-                copy.markFooter();
-              }
-            }}
-          >
-            <Icon name={copy.state.footer ? "checkmark" : "photo.on.rectangle"} size={13} />
-          </button>
+          <TipWrap text={awake ? L("防休眠：已开启（保持唤醒）") : L("防休眠：防止系统自动休眠中断任务")}>
+            <button
+              type="button"
+              className={`rail-dock-btn${awake ? " active" : ""}`}
+              aria-pressed={awake}
+              onClick={() => void toggleAwake()}
+            >
+              <Icon name={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} size={13} />
+              <span className="rail-dock-label">{L("防休眠")}</span>
+            </button>
+          </TipWrap>
 
-          <button type="button" className="rail-dock-btn" title={L("立即刷新")} onClick={refresh}>
-            <Icon name="arrow.clockwise" size={13} />
-          </button>
+          <TipWrap text={copy.state.footer ? L("已复制分享图到剪贴板") : L("生成当前用量与费用摘要分享图")}>
+            <button
+              type="button"
+              className={`rail-dock-btn${copy.state.footer ? " active" : ""}`}
+              onClick={async () => {
+                const { copyUsageImage, currentShareVisibility } = await import("./lib/share");
+                if (usage && (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated))) {
+                  copy.markFooter();
+                }
+              }}
+            >
+              <Icon name={copy.state.footer ? "checkmark" : "photo.on.rectangle"} size={13} />
+              <span className="rail-dock-label">{copy.state.footer ? L("已复制") : L("分享图")}</span>
+            </button>
+          </TipWrap>
+
+          <TipWrap text={L("立即扫描日志并刷新全部工具数据")}>
+            <button type="button" className="rail-dock-btn" onClick={refresh}>
+              <Icon name="arrow.clockwise" size={13} />
+              <span className="rail-dock-label">{L("刷新")}</span>
+            </button>
+          </TipWrap>
         </div>
 
-        <button
-          type="button"
-          className="rail-dock-btn danger"
-          style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: fs(10.5) }}
-          title={L("退出")}
-          onClick={() => void call("quit_app")}
-        >
-          <Icon name="power" size={12} />
-          <span className="rail-version-text">{L("退出")}</span>
-        </button>
+        <TipWrap text={L("退出 TokPulse 后台服务与窗口")}>
+          <button
+            type="button"
+            className="rail-dock-btn danger"
+            style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: fs(10.5) }}
+            onClick={() => void call("quit_app")}
+          >
+            <Icon name="power" size={12} />
+            <span className="rail-version-text">{L("退出")}</span>
+          </button>
+        </TipWrap>
       </div>
     </aside>
   );
@@ -233,15 +251,16 @@ function UpdateBanner() {
           <Icon name="download" size={12} strokeWidth={2.5} />
           <span>{updater.available.mode === "native" ? L("立即更新并重启") : L("下载新版本")}</span>
         </button>
-        <button
-          type="button"
-          className="plain"
-          title={L("暂不提醒")}
-          onClick={updater.dismissUpdate}
-          style={{ color: T.tertiary, padding: 3, display: "grid", placeItems: "center" }}
-        >
-          <Icon name="xmark" size={13} />
-        </button>
+        <TipWrap text={L("暂不提醒")}>
+          <button
+            type="button"
+            className="plain"
+            onClick={updater.dismissUpdate}
+            style={{ color: T.tertiary, padding: 3, display: "grid", placeItems: "center" }}
+          >
+            <Icon name="xmark" size={13} />
+          </button>
+        </TipWrap>
       </div>
     </div>
   );
@@ -314,12 +333,28 @@ function PulseStage({
             · {L("%@ 款工具活跃", summary.tools.length)}
           </span>
         </div>
-        <div className="segmented" style={{ width: "min(390px, 100%)" }}>
-          {DISPLAY_RANGES.map((key) => (
-            <button key={key} className={`segment${key === range ? " on" : ""}`} style={{ fontSize: fs(11) }} onClick={() => setRange(key)}>
-              {rangeLabel(key)}
-            </button>
-          ))}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {inTauri && (
+            <TipWrap text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}>
+              <button
+                type="button"
+                className={`pulse-hud-btn${hudVisible ? " on" : ""}`}
+                aria-pressed={hudVisible}
+                onClick={() => void toggleHud()}
+              >
+                <span className={`pulse-hud-dot${hudVisible ? " on" : ""}`} />
+                <Icon name="panel.top" size={11} />
+                <span>{hudVisible ? L("胶囊已开") : L("胶囊已藏")}</span>
+              </button>
+            </TipWrap>
+          )}
+          <div className="segmented" style={{ width: "min(370px, 100%)" }}>
+            {DISPLAY_RANGES.map((key) => (
+              <button key={key} className={`segment${key === range ? " on" : ""}`} style={{ fontSize: fs(11) }} onClick={() => setRange(key)}>
+                {rangeLabel(key)}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -358,29 +393,22 @@ function PulseStage({
             <div className="pulse-kpi-sub">{L("按公开 API 单价折算")}</div>
           </div>
 
-          <div className="pulse-kpi">
-            <div className="pulse-kpi-head">
-              <span>{lowest ? formatToolQuotaHeading(lowest.name, lowest.quotaLabel) : L("悬浮胶囊")}</span>
-              {inTauri ? (
-                <button
-                  type="button"
-                  className="plain"
-                  onClick={() => void toggleHud()}
-                  style={{ fontSize: 10, color: hudVisible ? "var(--accent)" : T.tertiary, fontWeight: 600 }}
-                >
-                  {hudVisible ? L("胶囊已开") : L("胶囊已藏")}
-                </button>
-              ) : (
+          <TipWrap text={L("显示当前剩余比例最低的额度窗口，帮助提前防范限额耗尽")}>
+            <div className="pulse-kpi">
+              <div className="pulse-kpi-head">
+                <span className="pulse-kpi-title">
+                  {lowest ? formatToolQuotaHeading(lowest.name, lowest.quotaLabel) : L("额度警戒")}
+                </span>
                 <Icon name="bell" size={11} color={lowestColor} />
-              )}
+              </div>
+              <div className="pulse-kpi-value" style={{ color: lowest ? lowestColor : T.primary }}>
+                {lowest && lowest.remainingPct != null ? `${Math.round(lowest.remainingPct)}%` : "OK"}
+              </div>
+              <div className="pulse-kpi-sub">
+                {lowest?.reset != null ? L("%@ 后重置", Fmt.countdown(lowest.reset)) : L("当前额度健康")}
+              </div>
             </div>
-            <div className="pulse-kpi-value" style={{ color: lowest ? lowestColor : T.primary }}>
-              {lowest && lowest.remainingPct != null ? `${Math.round(lowest.remainingPct)}%` : "OK"}
-            </div>
-            <div className="pulse-kpi-sub">
-              {lowest?.reset != null ? L("%@ 后重置", Fmt.countdown(lowest.reset)) : L("当前额度健康")}
-            </div>
-          </div>
+          </TipWrap>
         </div>
       </div>
     </section>
@@ -424,24 +452,25 @@ function CardCopyButton({ spec, range, copy }: { spec: CardSpec; range: RangeKey
     }
   };
   return (
-    <button
-      className="plain"
-      title={done ? L("已复制图片") : L("复制此工具用量图")}
-      onClick={onClick}
-      style={{
-        width: 24,
-        height: 24,
-        borderRadius: 7,
-        flex: "none",
-        display: "grid",
-        placeItems: "center",
-        border: "1px solid var(--border-subtle)",
-        background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
-        color: done ? rgba(spec.tint) : T.tertiary,
-      }}
-    >
-      <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(10)} strokeWidth={2.5} />
-    </button>
+    <TipWrap text={done ? L("已复制图片") : L("复制此工具用量图")}>
+      <button
+        className="plain"
+        onClick={onClick}
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 7,
+          flex: "none",
+          display: "grid",
+          placeItems: "center",
+          border: "1px solid var(--border-subtle)",
+          background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
+          color: done ? rgba(spec.tint) : T.tertiary,
+        }}
+      >
+        <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(10)} strokeWidth={2.5} />
+      </button>
+    </TipWrap>
   );
 }
 
@@ -620,33 +649,39 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
             aria-label={L("搜索工具名称…")}
           />
           {query && (
-            <button type="button" className="plain" title={L("清空搜索")} onClick={() => setQuery("")} style={{ color: T.tertiary }}>
-              <Icon name="xmark" size={11} />
-            </button>
+            <TipWrap text={L("清空搜索")}>
+              <button type="button" className="plain" onClick={() => setQuery("")} style={{ color: T.tertiary }}>
+                <Icon name="xmark" size={11} />
+              </button>
+            </TipWrap>
           )}
         </div>
 
         <div className="view-switch" role="tablist" aria-label={L("实时脉搏")}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "cards"}
-            className={`view-switch-btn${viewMode === "cards" ? " on" : ""}`}
-            onClick={() => switchView("cards")}
-          >
-            <Icon name="square.grid.2x2" size={12} />
-            <span>{L("卡片")}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "signals"}
-            className={`view-switch-btn${viewMode === "signals" ? " on" : ""}`}
-            onClick={() => switchView("signals")}
-          >
-            <Icon name="list" size={12} />
-            <span>{L("信号表")}</span>
-          </button>
+          <TipWrap text={L("按工具卡片分组展示详细指标与额度")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "cards"}
+              className={`view-switch-btn${viewMode === "cards" ? " on" : ""}`}
+              onClick={() => switchView("cards")}
+            >
+              <Icon name="square.grid.2x2" size={12} />
+              <span>{L("卡片")}</span>
+            </button>
+          </TipWrap>
+          <TipWrap text={L("紧凑表格横向对比所有工具的用量、速率与重置时间")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "signals"}
+              className={`view-switch-btn${viewMode === "signals" ? " on" : ""}`}
+              onClick={() => switchView("signals")}
+            >
+              <Icon name="list" size={12} />
+              <span>{L("信号表")}</span>
+            </button>
+          </TipWrap>
         </div>
       </div>
 
@@ -727,6 +762,8 @@ function Panel({ ready }: { ready: boolean }) {
         return <ProjectsPage />;
       case "quotaHistory":
         return <QuotaHistoryPage />;
+      case "guide":
+        return <GuidePage />;
       default:
         return <CardsPage range={range} setRange={setRange} copy={copy} />;
     }

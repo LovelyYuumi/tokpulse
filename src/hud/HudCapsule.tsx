@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
@@ -10,6 +10,7 @@ import {
   hudCompactMetric,
   hudCycleSeconds,
   hudOpacity,
+  hudSkipFullWindows,
   setHudSize,
   snapHudToEdge,
   undockHud,
@@ -17,17 +18,18 @@ import {
 } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
 import { usePrefsVersion } from "../lib/prefs";
-import { formatQuotaWindowLabel, formatToolQuotaHeading } from "../lib/quotaLabel";
+import { formatToolQuotaHeading } from "../lib/quotaLabel";
 import { useUsageStore } from "../lib/store";
 import { openMainWindow } from "../lib/surface";
 import { Icon } from "../ui/Icon";
-import { appendPulseSample, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
+import { TipWrap } from "../ui/Tooltip";
+import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
 import "./hud.css";
 
-const COMPACT_W = 316;
-const COMPACT_H = 74;
-const EXPANDED_W = 348;
-const EXPANDED_H = 276;
+const COMPACT_W = 368;
+const COMPACT_H = 88;
+const EXPANDED_W = 368;
+const EXPANDED_H = 292;
 const PEEK_SIDE_W = 28;
 const PEEK_SIDE_H = 88;
 const PEEK_TOP_W = 112;
@@ -40,23 +42,39 @@ function healthColor(health: HealthLevel): string {
     case "warn":
       return "#f59e0b";
     case "healthy":
-      return "#2dd4bf";
+      return "#10b981";
     default:
       return "#38bdf8";
   }
 }
 
-function PulseSparkline({ samples, color }: { samples: number[]; color: string }) {
+function PulseSparkline({
+  samples,
+  color,
+  width = 40,
+  height = 16,
+}: {
+  samples: number[];
+  color: string;
+  width?: number;
+  height?: number;
+}) {
   const max = Math.max(10, ...samples);
-  const w = 40;
-  const h = 16;
-  const step = samples.length > 1 ? w / (samples.length - 1) : w;
+  const step = samples.length > 1 ? width / (samples.length - 1) : width;
   const pts = samples
-    .map((v, i) => `${(i * step).toFixed(1)},${(h - Math.max(1.5, (v / max) * (h - 2))).toFixed(1)}`)
+    .map((v, i) => `${(i * step).toFixed(1)},${(height - Math.max(1.5, (v / max) * (height - 2))).toFixed(1)}`)
     .join(" ");
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ flex: "none" }}>
-      <polyline fill="none" stroke={color} strokeOpacity="0.85" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" points={pts || `0,${h - 2} ${w},${h - 2}`} />
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" style={{ flex: "none" }}>
+      <polyline
+        fill="none"
+        stroke={color}
+        strokeOpacity="0.9"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts || `0,${height - 2} ${width},${height - 2}`}
+      />
     </svg>
   );
 }
@@ -76,13 +94,18 @@ export function HudCapsule() {
   const autoCycle = hudAutoCycle();
   const cycleSec = hudCycleSeconds();
   const compactMetric = hudCompactMetric();
+  const skipFull = hudSkipFullWindows();
 
   const summary = useMemo(() => summarizeTelemetry(usage, threshold, "today"), [usage, threshold]);
   const tools = summary.tools;
-  const activeTool = tools.length ? tools[index % tools.length] : null;
+  const cycleItems = useMemo(() => buildHudCycleItems(tools, skipFull), [tools, skipFull]);
+  const allItems = useMemo(() => buildHudCycleItems(tools, false), [tools]);
+
+  const safeIndex = cycleItems.length ? ((index % cycleItems.length) + cycleItems.length) % cycleItems.length : 0;
+  const activeItem = cycleItems.length ? cycleItems[safeIndex] : null;
   const overallHealth: HealthLevel = summary.alertTools.length
     ? "critical"
-    : activeTool?.health ?? "neutral";
+    : activeItem?.health ?? "neutral";
 
   useEffect(() => {
     setPulseSamples((prev) => appendPulseSample(prev, summary.activeTps));
@@ -107,12 +130,12 @@ export function HudCapsule() {
   }, []);
 
   useEffect(() => {
-    if (!autoCycle || tools.length <= 1 || expanded) return;
+    if (!autoCycle || cycleItems.length <= 1 || expanded) return;
     const id = window.setInterval(() => {
-      setIndex((i) => (i + 1) % tools.length);
+      setIndex((i) => (i + 1) % cycleItems.length);
     }, cycleSec * 1000);
     return () => window.clearInterval(id);
-  }, [autoCycle, tools.length, cycleSec, expanded]);
+  }, [autoCycle, cycleItems.length, cycleSec, expanded]);
 
   const isDocked = hudCfg.dock_edge !== "none";
   const isPeek = isDocked && hudCfg.auto_hide_docked && !hovered && !expanded;
@@ -155,138 +178,145 @@ export function HudCapsule() {
     leaveTimer.current = window.setTimeout(() => setHovered(false), 550);
   };
 
-  const cycleTool = (delta: number) => {
-    if (tools.length <= 1) return;
-    setIndex((i) => (i + delta + tools.length) % tools.length);
+  const cycleWindow = (delta: number) => {
+    if (cycleItems.length <= 1) return;
+    setIndex((i) => (((i + delta) % cycleItems.length) + cycleItems.length) % cycleItems.length);
   };
 
-  const chipText = useMemo(() => {
-    if (compactMetric === "speed" && summary.activeTps != null) return Fmt.tps(summary.activeTps);
+  const compactStatText = useMemo(() => {
     if (compactMetric === "cost") return Fmt.dollars(summary.totalTodayCost);
-    return Fmt.human(summary.totalTodayTokens);
-  }, [compactMetric, summary]);
+    if (compactMetric === "speed") {
+      const tps = activeItem?.tps ?? summary.activeTps;
+      return tps != null ? Fmt.tps(tps) : Fmt.human(summary.totalTodayTokens);
+    }
+    return `${Fmt.human(summary.totalTodayTokens)}·${Fmt.dollars(summary.totalTodayCost)}`;
+  }, [activeItem?.tps, compactMetric, summary]);
 
-  const accent = healthColor(overallHealth);
+  const stageStyle = { "--hud-alpha": opacity } as CSSProperties;
+  const accent = healthColor(activeItem?.health ?? overallHealth);
 
   if (isPeek) {
     const vertical = hudCfg.dock_edge === "left" || hudCfg.dock_edge === "right";
     return (
-      <div className="hud-stage" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-        <button
-          type="button"
-          className={`hud-peek ${vertical ? "vertical" : "horizontal"}`}
-          style={{ opacity }}
-          onClick={() => setHovered(true)}
-          title={L("悬停或点击展开悬浮胶囊")}
-        >
-          <span className={`hud-dot ${overallHealth}`} />
-          <span style={{ width: vertical ? 3 : 24, height: vertical ? 24 : 3, borderRadius: 99, background: accent, opacity: 0.78 }} />
-        </button>
+      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+        <TipWrap text={L("悬停或点击展开悬浮胶囊")}>
+          <button
+            type="button"
+            className={`hud-peek ${vertical ? "vertical" : "horizontal"}`}
+            onClick={() => setHovered(true)}
+            aria-label={L("悬停或点击展开悬浮胶囊")}
+          >
+            <span className={`hud-dot ${overallHealth}`} />
+            <span
+              style={{
+                width: vertical ? 3 : 24,
+                height: vertical ? 24 : 3,
+                borderRadius: 99,
+                background: accent,
+                opacity: 0.86,
+              }}
+            />
+          </button>
+        </TipWrap>
       </div>
     );
   }
 
   if (expanded) {
-    const expandedRows = tools.flatMap((tool) => {
-      if (tool.windows.length > 0) {
-        return tool.windows.map((w, idx) => ({
-          key: `${tool.id}:${w.id}`,
-          label: formatToolQuotaHeading(tool.name, w.label),
-          tps: idx === 0 ? tool.tps : null,
-          remainingPct: w.remainingPct as number | null,
-          todayTokens: tool.todayTokens,
-          reset: w.reset,
-          health: w.health,
-        }));
-      }
-      return [
-        {
-          key: tool.id,
-          label: tool.name,
-          tps: tool.tps,
-          remainingPct: tool.remainingPct,
-          todayTokens: tool.todayTokens,
-          reset: tool.reset,
-          health: tool.health,
-        },
-      ];
-    });
     return (
-      <div className="hud-stage" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-        <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`} style={{ opacity }}>
+      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+        <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`}>
           <div className="hud-exp-head" onMouseDown={startDrag}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
               <span className={`hud-dot ${overallHealth}`} />
-              <span style={{ fontSize: 12, fontWeight: 700 }}>TokPulse</span>
-              {summary.activeTps != null && (
-                <span className="hud-chip">{Fmt.tps(summary.activeTps)}</span>
-              )}
+              <span className="hud-exp-title">TokPulse</span>
+              <span className={`hud-tps-pill${summary.activeTps == null ? " is-idle" : ""}`}>
+                {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "0 tok/s"}
+              </span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <PulseSparkline samples={pulseSamples} color={accent} />
-              <button type="button" className="hud-icon-btn" title={L("立即刷新")} onClick={refresh}>
-                <Icon name="arrow.clockwise" size={11} />
-              </button>
-              <button type="button" className="hud-icon-btn" title={L("收起")} onClick={() => setExpanded(false)}>
-                <Icon name="minimize" size={11} />
-              </button>
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
+              <PulseSparkline samples={pulseSamples} color={accent} width={44} height={15} />
+              <TipWrap text={L("立即刷新")}>
+                <button type="button" className="hud-icon-btn" aria-label={L("立即刷新")} onClick={refresh}>
+                  <Icon name="arrow.clockwise" size={11} />
+                </button>
+              </TipWrap>
+              <TipWrap text={L("收起")}>
+                <button type="button" className="hud-icon-btn" aria-label={L("收起")} onClick={() => setExpanded(false)}>
+                  <Icon name="minimize" size={11} />
+                </button>
+              </TipWrap>
+            </div>
+          </div>
+
+          <div className="hud-exp-metrics">
+            <div className="hud-exp-kpi">
+              <span className="hud-exp-kpi-lbl">{L("今日总用量")}</span>
+              <span className="hud-exp-kpi-val">{Fmt.human(summary.totalTodayTokens)}</span>
+            </div>
+            <div className="hud-exp-kpi">
+              <span className="hud-exp-kpi-lbl">{L("估算成本")}</span>
+              <span className="hud-exp-kpi-val">{Fmt.dollars(summary.totalTodayCost)}</span>
+            </div>
+            <div className="hud-exp-kpi">
+              <span className="hud-exp-kpi-lbl">{L("输出速率")}</span>
+              <span className="hud-exp-kpi-val">{summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}</span>
             </div>
           </div>
 
           <div className="hud-exp-list">
-            {expandedRows.length ? (
-              expandedRows.map((row) => {
+            {allItems.length ? (
+              allItems.map((row) => {
                 const barColor = healthColor(row.health);
-                const barWidth = row.remainingPct != null ? row.remainingPct : 100;
+                const barWidth = row.remainingPct != null ? row.remainingPct : row.todayTokens > 0 ? 100 : 8;
+                const rowLabel = formatToolQuotaHeading(row.toolName, row.windowLabel);
                 return (
                   <div key={row.key} className="hud-exp-row">
-                    <div className="hud-exp-meta">
-                      <span style={{ fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {row.label}
-                      </span>
-                      {row.tps != null && (
-                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)", flex: "none" }}>
-                          {Fmt.tps(row.tps)}
+                    <div className="hud-exp-row-head">
+                      <span className={`hud-dot ${row.health}`} style={{ width: 6, height: 6 }} />
+                      <span className="hud-exp-tool">{rowLabel}</span>
+                      <span className="hud-exp-meta">
+                        <span style={{ color: row.health === "critical" ? "#ef4444" : "var(--hud-text-1)", fontWeight: 700 }}>
+                          {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
                         </span>
-                      )}
-                      <div style={{ flex: 1 }} />
-                      <span style={{ fontFamily: "var(--mono)", fontWeight: 600, color: row.health === "critical" ? "#ef4444" : "var(--text-primary)", flex: "none" }}>
-                        {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
+                        {row.reset != null && (
+                          <span style={{ color: "var(--hud-text-3)" }}> · {Fmt.countdown(row.reset)}</span>
+                        )}
                       </span>
-                      {row.reset != null && (
-                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)", flex: "none" }}>
-                          · {Fmt.countdown(row.reset)}
-                        </span>
-                      )}
                     </div>
                     <div className="hud-bar-track">
                       <div className="hud-bar-fill" style={{ width: `${Math.max(4, barWidth)}%`, background: barColor }} />
+                      <div className="hud-bar-ticks" />
                     </div>
                   </div>
                 );
               })
             ) : (
-              <div style={{ flex: 1, display: "grid", placeItems: "center", fontSize: 11, color: "var(--text-tertiary)" }}>
+              <div style={{ flex: 1, display: "grid", placeItems: "center", fontSize: 11, color: "var(--hud-text-3)" }}>
                 {refreshing ? L("正在扫描本地用量…") : L("今日暂无活跃工具数据")}
               </div>
             )}
           </div>
 
           <div className="hud-exp-foot">
-            <span style={{ fontFamily: "var(--mono)" }}>
-              {L("今日 %@ · %@", Fmt.human(summary.totalTodayTokens), Fmt.dollars(summary.totalTodayCost))}
+            <span style={{ fontFamily: "var(--mono)", color: "var(--hud-text-3)" }}>
+              {L("共 %@ 个窗口", allItems.length)}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
               {isDocked && (
-                <button type="button" className="hud-pill-btn" onClick={() => void undockHud().then((c) => c && setHudCfg(c))}>
-                  <Icon name="pin.slash" size={10} />
-                  <span>{L("取消贴边")}</span>
-                </button>
+                <TipWrap text={L("解除当前贴边")}>
+                  <button type="button" className="hud-pill-btn" onClick={() => void undockHud().then((c) => c && setHudCfg(c))}>
+                    <Icon name="pin.slash" size={10} />
+                    <span>{L("取消贴边")}</span>
+                  </button>
+                </TipWrap>
               )}
-              <button type="button" className="hud-pill-btn" onClick={() => void openMainWindow("today")}>
-                <Icon name="arrow.up.right" size={10} />
-                <span>{L("主面板")}</span>
-              </button>
+              <TipWrap text={L("打开主面板")}>
+                <button type="button" className="hud-pill-btn" onClick={() => void openMainWindow("today")}>
+                  <Icon name="arrow.up.right" size={10} />
+                  <span>{L("主面板")}</span>
+                </button>
+              </TipWrap>
             </div>
           </div>
         </div>
@@ -294,76 +324,112 @@ export function HudCapsule() {
     );
   }
 
-  const compactLabel = activeTool
-    ? formatToolQuotaHeading(activeTool.name, activeTool.quotaLabel)
-    : "TokPulse";
+  const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
+  const displayTps = activeItem?.tps ?? summary.activeTps;
+  const barPct = activeItem?.remainingPct ?? (activeItem && activeItem.todayTokens > 0 ? 100 : 10);
 
   return (
     <div
       className="hud-stage"
+      style={stageStyle}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       onWheel={(e) => {
-        if (Math.abs(e.deltaY) > 4 || Math.abs(e.deltaX) > 4) cycleTool(e.deltaY > 0 ? 1 : -1);
+        if (Math.abs(e.deltaY) > 4 || Math.abs(e.deltaX) > 4) cycleWindow(e.deltaY > 0 ? 1 : -1);
       }}
     >
       <div
         className={`hud-pill${overallHealth === "critical" ? " critical" : ""}`}
-        style={{ opacity }}
         onMouseDown={startDrag}
         onDoubleClick={() => void openMainWindow("today")}
-        title={
-          activeTool && activeTool.remainingPct != null
-            ? `${compactLabel} · ${Math.round(activeTool.remainingPct)}%${activeTool.reset != null ? ` · ${Fmt.countdown(activeTool.reset)}` : ""} (${L("拖动可移动并贴边；双击打开主面板；滚轮切换工具")})`
-            : L("拖动可移动并贴边；双击打开主面板；滚轮切换工具")
-        }
       >
-        <span className={`hud-dot ${overallHealth}`} />
-        <div className="hud-main">
-          <div className="hud-top-row">
-            <span className="hud-tool-name">
-              {activeTool
-                ? activeTool.quotaLabel && activeTool.id === "gemini"
-                  ? formatQuotaWindowLabel(activeTool.quotaLabel)
-                  : activeTool.quotaLabel
-                    ? compactLabel
-                    : activeTool.name
-                : "TokPulse"}
-            </span>
-            <span className="hud-pct" style={{ color: activeTool?.health === "critical" ? "#ef4444" : "var(--text-primary)" }}>
-              {activeTool
-                ? activeTool.remainingPct != null
-                  ? `${Math.round(activeTool.remainingPct)}%`
-                  : Fmt.human(activeTool.todayTokens)
-                : refreshing
-                  ? "…"
-                  : "0"}
-            </span>
-          </div>
-          <div className="hud-bar-track">
-            <div
-              className="hud-bar-fill"
-              style={{
-                width: `${Math.max(4, activeTool?.remainingPct ?? (activeTool && activeTool.todayTokens > 0 ? 100 : 10))}%`,
-                background: accent,
-              }}
-            />
-          </div>
+        <div className="hud-row-top">
+          <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
+          <span className="hud-name">{compactLabel}</span>
+          <span
+            className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`}
+          >
+            {activeItem
+              ? activeItem.remainingPct != null
+                ? `${Math.round(activeItem.remainingPct)}%`
+                : Fmt.human(activeItem.todayTokens)
+              : refreshing
+                ? "…"
+                : "0"}
+          </span>
+          {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
         </div>
 
-        <span className="hud-chip">{chipText}</span>
+        <div className="hud-row-bot">
+          <TipWrap text={L("输出速率")}>
+            <span className={`hud-tps-pill${displayTps == null ? " is-idle" : ""}`}>
+              {displayTps != null ? Fmt.tps(displayTps) : "0 tok/s"}
+            </span>
+          </TipWrap>
 
-        {tools.length > 1 && (
-          <button type="button" className="hud-icon-btn" title={L("切换工具")} onClick={() => cycleTool(1)}>
-            <Icon name="chevron.right" size={11} />
-          </button>
-        )}
-        <button type="button" className="hud-icon-btn" title={L("展开详情")} onClick={() => setExpanded(true)}>
-          <Icon name="maximize" size={10} />
-        </button>
-        <button type="button" className="hud-icon-btn" title={L("打开主面板")} onClick={() => void openMainWindow("today")}>
-          <Icon name="arrow.up.right" size={11} />
-        </button>
+          <div className="hud-bar-track">
+            <div className="hud-bar-fill" style={{ width: `${Math.max(4, barPct)}%`, background: accent }} />
+            <div className="hud-bar-ticks" />
+          </div>
+
+          <TipWrap text={L("今日总用量与估算费用")}>
+            <span className="hud-stat">{compactStatText}</span>
+          </TipWrap>
+
+          <span className="hud-spark-mini">
+            <PulseSparkline samples={pulseSamples} color={accent} width={28} height={14} />
+          </span>
+
+          <div className="hud-controls">
+            {cycleItems.length > 1 && (
+              <div className="hud-pager">
+                <TipWrap text={L("上一个窗口")}>
+                  <button
+                    type="button"
+                    className="hud-icon-btn is-sm"
+                    aria-label={L("上一个窗口")}
+                    onClick={() => cycleWindow(-1)}
+                  >
+                    <Icon name="chevron.left" size={10} />
+                  </button>
+                </TipWrap>
+                <span className="hud-page-idx">
+                  {safeIndex + 1}/{cycleItems.length}
+                </span>
+                <TipWrap text={L("下一个窗口")}>
+                  <button
+                    type="button"
+                    className="hud-icon-btn is-sm"
+                    aria-label={L("下一个窗口")}
+                    onClick={() => cycleWindow(1)}
+                  >
+                    <Icon name="chevron.right" size={10} />
+                  </button>
+                </TipWrap>
+              </div>
+            )}
+            <TipWrap text={L("展开详情")}>
+              <button
+                type="button"
+                className="hud-icon-btn"
+                aria-label={L("展开详情")}
+                onClick={() => setExpanded(true)}
+              >
+                <Icon name="maximize" size={10} />
+              </button>
+            </TipWrap>
+            <TipWrap text={L("打开主面板")}>
+              <button
+                type="button"
+                className="hud-icon-btn"
+                aria-label={L("打开主面板")}
+                onClick={() => void openMainWindow("today")}
+              >
+                <Icon name="arrow.up.right" size={10} />
+              </button>
+            </TipWrap>
+          </div>
+        </div>
       </div>
     </div>
   );

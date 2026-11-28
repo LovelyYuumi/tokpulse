@@ -7,11 +7,13 @@ import {
   HUD_AUTO_CYCLE_KEY,
   HUD_CYCLE_SECONDS_KEY,
   HUD_OPACITY_KEY,
+  HUD_SKIP_FULL_KEY,
   hudAlertThreshold,
   hudAutoCycle,
   hudCompactMetric,
   hudCycleSeconds,
   hudOpacity,
+  hudSkipFullWindows,
   saveGlobalShortcuts,
   setHudCompactMetric,
   setHudVisible,
@@ -104,7 +106,7 @@ export function HudSettingsSection() {
         <span style={{ fontSize: fs(10), color: T.tertiary, minWidth: 78 }}>{L("不透明度 %@%%", Math.round(opacity * 100))}</span>
         <input
           type="range"
-          min={50}
+          min={55}
           max={100}
           value={Math.round(opacity * 100)}
           onChange={(e) => setPref(HUD_OPACITY_KEY, Number(e.target.value) / 100)}
@@ -126,6 +128,7 @@ export function HudSettingsSection() {
       </div>
 
       <ToggleRow title={L("自动轮播活跃工具 (%@s)", cycleSec)} on={autoCycle} onChange={(v) => setPref(HUD_AUTO_CYCLE_KEY, v)} />
+      <ToggleRow title={L("轮播跳过 100% 满额窗口")} on={hudSkipFullWindows()} onChange={(v) => setPref(HUD_SKIP_FULL_KEY, v)} />
       {autoCycle && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 10px" }}>
           <span style={{ fontSize: fs(9.5), color: T.tertiary, minWidth: 78 }}>{L("轮播间隔 %@s", cycleSec)}</span>

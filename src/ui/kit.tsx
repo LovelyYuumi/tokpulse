@@ -3,6 +3,7 @@ import * as Fmt from "../lib/fmt";
 import { L } from "../lib/i18n";
 import type { PerfStat } from "../lib/types";
 import { Icon } from "./Icon";
+import { TipWrap } from "./Tooltip";
 import { CARD_RADIUS, fill, fs, gradient, rgba, T, Theme, type RGB } from "./theme";
 
 const MONO = "var(--mono)";
@@ -138,32 +139,33 @@ export const metric = (icon: string, label: string, value: string, help?: string
 
 export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
   return (
-    <div
-      data-metric={JSON.stringify([m.icon, m.label])}
-      title={m.help}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 8,
-        minWidth: 0,
-        padding: "7px 9px",
-        borderRadius: 8,
-        background: "var(--bg-panel-inset)",
-        border: "1px solid var(--border-subtle)",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span style={{ fontSize: fs(9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
-          <Icon name={m.icon} size={fs(9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
-          {m.label}
-          {m.help && <Icon name="info.circle" size={fs(8)} strokeWidth={2} />}
-        </span>
-        <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
-          {m.value}
-        </span>
+    <TipWrap text={m.help}>
+      <div
+        data-metric={JSON.stringify([m.icon, m.label])}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          minWidth: 0,
+          padding: "7px 9px",
+          borderRadius: 8,
+          background: "var(--bg-panel-inset)",
+          border: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <span style={{ fontSize: fs(9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
+            <Icon name={m.icon} size={fs(9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
+            {m.label}
+            {m.help && <Icon name="info.circle" size={fs(8)} strokeWidth={2} />}
+          </span>
+          <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
+            {m.value}
+          </span>
+        </div>
       </div>
-    </div>
+    </TipWrap>
   );
 }
 
@@ -306,8 +308,9 @@ export function QuotaRow({
         ? L("%@ 后重置", Fmt.countdown(reset))
         : "";
   return (
-    <div title={help || undefined} style={{ display: "flex", flexDirection: "column", gap: 4, opacity: stale ? 0.65 : 1 }}>
-      <HStack gap={6}>
+    <TipWrap text={help || undefined}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, opacity: stale ? 0.65 : 1 }}>
+        <HStack gap={6}>
         <span style={{ fontSize: fs(11), color: T.secondary, whiteSpace: "nowrap" }}>{title}</span>
         {detail && <span style={{ fontSize: fs(10), fontFamily: MONO, color: T.tertiary }}>{detail}</span>}
         <Spacer />
@@ -335,7 +338,8 @@ export function QuotaRow({
         )}
       </HStack>
       {!resetSince && <MiniBar value={pct} tint={low ? rgba(Theme.red) : gradient(tint, stale ? 0.45 : 1)} />}
-    </div>
+      </div>
+    </TipWrap>
   );
 }
 
@@ -404,14 +408,16 @@ export function QuotaStateNotice({
 
 export function StaleQuotaFootnote({ updated, help }: { updated?: number | null; help: string }) {
   return (
-    <div title={help}>
-      <HStack gap={5} style={{ color: T.tertiary }}>
-        <Icon name="clock.arrow.circlepath" size={fs(9.5)} />
-        <span style={{ fontSize: fs(9.5), fontFamily: MONO }}>
-          {L("上次读到 · %@", updated != null ? Fmt.reset(updated) : L("更新时间未知"))}
-        </span>
-      </HStack>
-    </div>
+    <TipWrap text={help}>
+      <div>
+        <HStack gap={5} style={{ color: T.tertiary }}>
+          <Icon name="clock.arrow.circlepath" size={fs(9.5)} />
+          <span style={{ fontSize: fs(9.5), fontFamily: MONO }}>
+            {L("上次读到 · %@", updated != null ? Fmt.reset(updated) : L("更新时间未知"))}
+          </span>
+        </HStack>
+      </div>
+    </TipWrap>
   );
 }
 
