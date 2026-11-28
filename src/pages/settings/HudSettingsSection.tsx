@@ -133,19 +133,19 @@ export function HudSettingsSection() {
       </StackedValue>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px" }}>
-        <span style={{ fontSize: fs(10), color: T.tertiary, minWidth: 78 }}>{L("不透明度 %@%%", Math.round(opacity * 100))}</span>
+        <span style={{ fontSize: fs(10), color: T.tertiary, minWidth: 78, flex: "0 0 auto" }}>{L("不透明度 %@%%", Math.round(opacity * 100))}</span>
         <input
           type="range"
           min={55}
           max={100}
           value={Math.round(opacity * 100)}
           onChange={(e) => setPref(HUD_OPACITY_KEY, Number(e.target.value) / 100)}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minWidth: 80 }}
         />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px" }}>
-        <span style={{ fontSize: fs(10), color: T.tertiary, minWidth: 78 }}>{L("低额度预警 %@%%", threshold)}</span>
+        <span style={{ fontSize: fs(10), color: T.tertiary, minWidth: 78, flex: "0 0 auto" }}>{L("低额度预警 %@%%", threshold)}</span>
         <input
           type="range"
           min={5}
@@ -153,7 +153,7 @@ export function HudSettingsSection() {
           step={5}
           value={threshold}
           onChange={(e) => setPref(HUD_ALERT_THRESHOLD_KEY, Number(e.target.value))}
-          style={{ flex: 1 }}
+          style={{ flex: 1, minWidth: 80 }}
         />
       </div>
 
@@ -161,14 +161,14 @@ export function HudSettingsSection() {
       <ToggleRow title={L("轮播跳过 100% 满额窗口")} on={hudSkipFullWindows()} onChange={(v) => setPref(HUD_SKIP_FULL_KEY, v)} />
       {autoCycle && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 10px" }}>
-          <span style={{ fontSize: fs(9.5), color: T.tertiary, minWidth: 78 }}>{L("轮播间隔 %@s", cycleSec)}</span>
+          <span style={{ fontSize: fs(9.5), color: T.tertiary, minWidth: 78, flex: "0 0 auto" }}>{L("轮播间隔 %@s", cycleSec)}</span>
           <input
             type="range"
             min={5}
             max={30}
             value={cycleSec}
             onChange={(e) => setPref(HUD_CYCLE_SECONDS_KEY, Number(e.target.value))}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 80 }}
           />
         </div>
       )}

@@ -5,6 +5,7 @@ import { usePrefsVersion } from "../lib/prefs";
 import { useUsageStore } from "../lib/store";
 import { getRange, type TokenModelStat, type TokenUsageRange, type Usage } from "../lib/types";
 import { Card } from "../ui/kit";
+import { TipWrap } from "../ui/Tooltip";
 import { fs, T, Theme } from "../ui/theme";
 import { HeatmapSection } from "./dashboard/Heatmap";
 import { cachedDashboard, loadDashboard, useDashboardVersion } from "./dashboard/repository";
@@ -51,40 +52,41 @@ function PeriodSummaryCard({ payload, period }: { payload: DashboardPayload; per
   const w = payload.wrapped;
   return (
     <Card tint={Theme.cyan}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12 }}>
-        <div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12 }}>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("%@总 Token", wrappedPeriodLabel(period))}</div>
-          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary }}>
+          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {Fmt.human(w.total_tokens)}
           </div>
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("估算成本")}</div>
-          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary }}>
+          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {Fmt.nativeMoney(w.total_cost, w.cost_cny)}
           </div>
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("活跃天数")}</div>
-          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary }}>
+          <div style={{ fontSize: fs(18), fontWeight: 700, fontFamily: "var(--mono)", color: T.primary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {w.active_days}
           </div>
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("主力模型")}</div>
-          <div
-            title={w.top_model.name}
-            style={{
-              fontSize: fs(13),
-              fontWeight: 600,
-              color: T.primary,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {w.top_model.name || "—"}
-          </div>
+          <TipWrap text={w.top_model.name || undefined}>
+            <div
+              style={{
+                fontSize: fs(13),
+                fontWeight: 600,
+                color: T.primary,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {w.top_model.name || "—"}
+            </div>
+          </TipWrap>
         </div>
       </div>
     </Card>
@@ -135,7 +137,7 @@ export default function DashboardPage() {
       <DashboardStyles />
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <span style={{ fontSize: fs(14), fontWeight: 700, color: T.primary }}>{L("数据面板")}</span>
-        <div className="segmented" style={{ gridTemplateColumns: `repeat(${WRAPPED_PERIODS.length}, minmax(0, 1fr))`, width: 280 }}>
+        <div className="segmented" style={{ gridTemplateColumns: `repeat(${WRAPPED_PERIODS.length}, minmax(0, 1fr))`, width: "min(280px, 100%)" }}>
           {WRAPPED_PERIODS.map((p) => (
             <button key={p} className={`segment${p === period ? " on" : ""}`} style={{ fontSize: fs(10.5) }} onClick={() => changePeriod(p)}>
               {wrappedPeriodLabel(p)}

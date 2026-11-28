@@ -367,7 +367,18 @@ function PulseStage({
                 {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}
               </span>
             </div>
-            <span style={{ fontSize: fs(10), fontFamily: "var(--mono)", color: T.secondary }}>
+            <span
+              style={{
+                fontSize: fs(10),
+                fontFamily: "var(--mono)",
+                color: T.secondary,
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                textAlign: "right",
+              }}
+            >
               {summary.activeTpsTool ? summary.activeTpsTool : L("等待生成样本")}
             </span>
           </div>

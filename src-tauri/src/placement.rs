@@ -118,7 +118,7 @@ mod tests {
                     height: 1400.0,
                 },
             ] {
-                let w = 368.0 * scale;
+                let w = 408.0 * scale;
                 let h = 88.0 * scale;
                 let (dx, dy) = default_hud_position(work, scale, w, h);
                 assert!(dx as f64 >= work.x);

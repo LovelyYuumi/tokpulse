@@ -8,6 +8,7 @@ import { data, L } from "../lib/i18n";
 import { openExternal } from "../lib/native";
 import { usePref } from "../lib/prefs";
 import { Icon } from "../ui/Icon";
+import { TipWrap } from "../ui/Tooltip";
 import { fill, fs, rgba, T, Theme, type RGB } from "../ui/theme";
 
 const MONO = "var(--mono)";
@@ -360,22 +361,24 @@ function ProjectRow({
         </div>
         {p.ports && p.ports.length > 0 && <PortChips ports={p.ports} />}
       </div>
-      <button
-        className="plain"
-        title={pinned ? L("取消置顶") : L("置顶")}
-        onClick={(event) => {
-          event.stopPropagation();
-          onTogglePin();
-        }}
-        style={{ display: "grid", placeItems: "center", flex: "none", marginLeft: 4 }}
-      >
-        <Star
-          size={fs(10)}
-          strokeWidth={2.2}
-          color={pinned ? rgba(Theme.qoder) : T.tertiary}
-          fill={pinned ? rgba(Theme.qoder) : "none"}
-        />
-      </button>
+      <TipWrap text={pinned ? L("取消置顶") : L("置顶")}>
+        <button
+          className="plain"
+          aria-label={pinned ? L("取消置顶") : L("置顶")}
+          onClick={(event) => {
+            event.stopPropagation();
+            onTogglePin();
+          }}
+          style={{ display: "grid", placeItems: "center", flex: "none", marginLeft: 4 }}
+        >
+          <Star
+            size={fs(10)}
+            strokeWidth={2.2}
+            color={pinned ? rgba(Theme.qoder) : T.tertiary}
+            fill={pinned ? rgba(Theme.qoder) : "none"}
+          />
+        </button>
+      </TipWrap>
     </div>
   );
 }
@@ -426,8 +429,9 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
         zIndex: 1000,
         padding: 5,
         borderRadius: 8,
-        background: "rgba(44, 46, 54, 0.98)",
-        boxShadow: "0 8px 24px rgba(0,0,0,0.45), inset 0 0 0 0.5px rgba(255,255,255,0.14)",
+        background: "var(--bg-elevated)",
+        border: "1px solid var(--border-strong)",
+        boxShadow: "var(--shadow-card-hover)",
         display: "flex",
         flexDirection: "column",
       }}
@@ -515,9 +519,11 @@ export default function ProjectsPage() {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <SearchBar query={query} setQuery={setQuery} />
-        <button className="circle-button" title={L("刷新")} onClick={loadData} style={{ color: T.tertiary }}>
-          <Icon name="arrow.clockwise" size={fs(10)} strokeWidth={2.2} />
-        </button>
+        <TipWrap text={L("刷新")}>
+          <button className="circle-button" aria-label={L("刷新")} onClick={loadData} style={{ color: T.tertiary }}>
+            <Icon name="arrow.clockwise" size={fs(10)} strokeWidth={2.2} />
+          </button>
+        </TipWrap>
       </div>
       {loading || projects === null ? (
         <div style={{ height: 120, display: "grid", placeItems: "center" }}>

@@ -26,10 +26,10 @@ import { TipWrap } from "../ui/Tooltip";
 import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
 import "./hud.css";
 
-const COMPACT_W = 368;
+const COMPACT_W = 408;
 const COMPACT_H = 88;
-const EXPANDED_W = 368;
-const EXPANDED_H = 292;
+const EXPANDED_W = 408;
+const EXPANDED_H = 304;
 const PEEK_SIDE_W = 28;
 const PEEK_SIDE_H = 88;
 const PEEK_TOP_W = 112;
@@ -309,7 +309,16 @@ export function HudCapsule() {
           </div>
 
           <div className="hud-exp-foot">
-            <span style={{ fontFamily: "var(--mono)", color: "var(--hud-text-3)" }}>
+            <span
+              style={{
+                fontFamily: "var(--mono)",
+                color: "var(--hud-text-3)",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
               {L("共 %@ 个窗口", allItems.length)}
             </span>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
@@ -435,7 +444,7 @@ export function HudCapsule() {
           </TipWrap>
 
           <span className="hud-spark-mini">
-            <PulseSparkline samples={pulseSamples} color={accent} width={28} height={14} />
+            <PulseSparkline samples={pulseSamples} color={accent} width={24} height={14} />
           </span>
 
           <div className="hud-controls">

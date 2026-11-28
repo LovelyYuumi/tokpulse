@@ -10,6 +10,7 @@ import { selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMod
 import { TRAY_QUOTA_SOURCES, trayQuotaEnabled } from "../lib/trayQuota";
 import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
 import { Icon } from "../ui/Icon";
+import { TipWrap } from "../ui/Tooltip";
 import { FONT_SIZE_KEY, fs, rgba, T, Theme } from "../ui/theme";
 import { CARD_CONFIG_KEYS, minimaxKeyStored, writeCollectorFlag } from "./settings/collectorConfig";
 import { Note, Segmented, SettingsSection, StackedValue, TintToggleRow, ToggleGrid, ToggleRow } from "./settings/controls";
@@ -95,13 +96,17 @@ function SettingsHeader({ onClose }: { onClose?: () => void }) {
         <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("外观、胶囊、自动更新与引擎诊断")}</span>
       </div>
       <div style={{ flex: 1 }} />
-      <button className="st-circle" title="GitHub" onClick={() => void openExternal(GITHUB_URL)} style={{ width: 24, height: 24 }}>
-        <GitHubMark size={13} />
-      </button>
-      {onClose && (
-        <button className="st-circle" title={L("关闭设置")} onClick={onClose} style={{ width: 24, height: 24 }}>
-          <Icon name="xmark" size={fs(10)} strokeWidth={3} />
+      <TipWrap text="GitHub">
+        <button className="st-circle" aria-label="GitHub" onClick={() => void openExternal(GITHUB_URL)} style={{ width: 24, height: 24 }}>
+          <GitHubMark size={13} />
         </button>
+      </TipWrap>
+      {onClose && (
+        <TipWrap text={L("关闭设置")}>
+          <button className="st-circle" aria-label={L("关闭设置")} onClick={onClose} style={{ width: 24, height: 24 }}>
+            <Icon name="xmark" size={fs(10)} strokeWidth={3} />
+          </button>
+        </TipWrap>
       )}
     </div>
   );
@@ -297,7 +302,7 @@ export default function SettingsPage({ onClose }: { onClose?: () => void } = {})
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <SettingsHeader onClose={onClose} />
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 11, alignItems: "start" }}>
+      <div className="settings-columns">
         <div style={column}>
           <HudSettingsSection />
           <AgentsSection />

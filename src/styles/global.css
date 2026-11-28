@@ -140,7 +140,7 @@ textarea {
 }
 
 .nav-rail {
-  width: 192px;
+  width: 204px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -317,13 +317,13 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 5px;
-  padding: 0 7px;
+  gap: 4px;
+  padding: 0 6px;
   min-width: 0;
 }
 
 .rail-dock-label {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 550;
   white-space: nowrap;
   overflow: hidden;

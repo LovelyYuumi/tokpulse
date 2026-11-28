@@ -36,10 +36,10 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 - **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 14 logical pixels of the left, right, or top work-area edge to dock cleanly.
 - **Auto-Peek When Idle**: Docked capsules automatically shrink into a slim edge tab (`28×88` side / `112×28` top) 550 ms after the pointer leaves, then smoothly expand on hover.
 - **Live Pulse & Quick Controls**:
-  - Dual-row precision instrument layout (`368×88`): top row displays health LED, tool + quota window label, remaining %, and reset countdown; bottom row pairs live `tok/s` pill, calibrated tick bar, today's tokens & cost, mini sparkline, and `‹ idx/total ›` window pager;
+  - Dual-row precision instrument layout (`408×88`): top row displays health LED, tool + quota window label, remaining %, and reset countdown; bottom row pairs live `tok/s` pill, calibrated tick bar, today's tokens & cost, mini sparkline, and `‹ idx/total ›` window pager;
   - Scroll wheel or click `‹ / ›` to cycle across **every active quota window** (e.g. `Codex 5h/week`, `Gemini week/5h`, `Claude/GPT week/5h`), with optional "Skip 100% full windows" toggle and 5s–30s auto-cycling;
   - Red pulsing alert indicator when remaining quota drops below threshold (default 20%, configurable 5%–45%);
-  - Expand drawer (`368×292`) for instant per-window breakdown, top active tools, and one-click access to the full dashboard.
+  - Expand drawer (`408×304`) for instant per-window breakdown, top active tools, and one-click access to the full dashboard.
 
 ### 2. Global Shortcuts & System Tray
 - **Customizable Global Hotkeys** (editable in Settings with instant re-registration):

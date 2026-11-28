@@ -136,13 +136,28 @@
 }
 
 .st-segmented .segment {
-  padding: 3px 0;
+  padding: 3px 4px;
   border-radius: 6px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .st-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.settings-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .settings-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

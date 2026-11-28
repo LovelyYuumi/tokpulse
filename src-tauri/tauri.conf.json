@@ -38,7 +38,7 @@
         "label": "hud",
         "title": "TokPulse HUD",
         "url": "index.html?surface=hud",
-        "width": 368,
+        "width": 408,
         "height": 88,
         "visible": true,
         "decorations": false,

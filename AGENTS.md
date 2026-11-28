@@ -52,7 +52,7 @@ tokpulse/
 │   ├── main.tsx                  # React 入口：依据 ?surface=hud 分流渲染 HudCapsule 或主面板 App（含隐私遮罩初始化）
 │   ├── App.tsx                   # 精密脉动仪主壳：左导航 Rail（含 2×2 带标签快捷区）、更新横幅、示波主舞台、卡片/信号表双视图
 │   ├── hud/
-│   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（双行精密仪器 368×88 / 展开抽屉 368×292 / 贴边 Peek + 逐窗口切换 + Sparkline）
+│   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（双行精密仪器 408×88 / 展开抽屉 408×304 / 贴边 Peek + 逐窗口切换 + Sparkline）
 │   │   ├── hudMetrics.ts         # 遥测聚合、逐窗口轮播切片、健康状态判定（healthy/warn/critical）、速率采样队列
 │   │   └── hud.css               # 透明胶囊样式、10px 阴影留白（.hud-stage）、--hud-alpha 高对比玻璃态与浅色适配
 │   ├── cards/
@@ -97,8 +97,8 @@ tokpulse/
   - `url: "index.html?surface=hud"`，透明无边框始终置顶（`decorations: false`, `transparent: true`, `alwaysOnTop: true`, `skipTaskbar: true`, `shadow: false`, `closable: false`）。
   - macOS 下启用 `macOSPrivateApi: true`（Cargo feature `macos-private-api`）并调用 `set_visible_on_all_workspaces(true)` 保证切换 Space 不丢失。
   - 4 种精确窗口尺寸（含 `.hud-stage` 的 `10px` 阴影留白防裁剪）：
-    - Compact：`368×88`
-    - Expanded：`368×292`
+    - Compact：`408×88`
+    - Expanded：`408×304`
     - Side Peek（左/右贴边半隐）：`28×88`
     - Top Peek（顶部贴边半隐）：`112×28`
   - `SNAP_THRESHOLD_LOGICAL = 14.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock；支持 `locked`（桌面固定模式，不响应拖拽与贴边）与 `WindowEvent::Moved` 释放去抖持久化坐标。
