@@ -1,0 +1,204 @@
+# AGENTS.md — TokPulse（脉刻）项目记忆与开发规范
+
+本文件为人类开发者与 AI Coding Agent 提供跨会话的完整上下文记忆，避免重复踩坑或破坏既有架构约束。
+
+---
+
+## 1. 项目身份与硬性约束（Invariants）
+
+- **产品名称**：TokPulse（脉刻）
+- **应用标识**：`com.tokpulse.app`
+- **GitHub 仓库**：`https://github.com/LovelyYuumi/tokpulse`（默认分支 `main`）
+- **上游参考项目**：基于开源项目 [`cclank/tokei`](https://github.com/cclank/tokei) 衍生（只读参考，不回写上游目录）。
+- **零遥测底线**：已彻底删除上游 `ActivityReporter` / 远程心跳上报逻辑，**禁止**以任何形式重新引入向第三方域名发送使用遥测的代码。
+- **MIT 署名保留**：对外发布文件（`LICENSE`、`README.md`、`README.en.md`、设置页关于信息）必须保留对 `cclank/tokei` 的上游版权与致谢声明。
+- **个人本机环境备忘**：若维护者本机有自定义工具链目录、本地代理或只读参考路径，统一记录在已加入 `.gitignore` 的 `AGENTS.local.md`（不提交至公开仓库）。
+
+---
+
+## 2. 仓库目录结构与模块职责
+
+```text
+tokpulse/
+├── collector/
+│   ├── daemon.py                 # 常驻 Python JSON-RPC 守护进程（预加载 usage.30s.py）
+│   ├── usage.30s.py              # 核心多工具日志扫描、定价与额度计算脚本
+│   ├── windows_native.py         # Windows 辅助桥接脚本（已去除遥测）
+│   ├── doubaowork-quota.js       # 豆包办公（Doubao Work）桌面额度读取辅助脚本
+│   ├── pricing.json              # 模型单价目录
+│   └── pricing_overrides.json    # 本地单价覆盖配置
+├── src-tauri/
+│   ├── tauri.conf.json           # Tauri 2 配置（panel & hud 双窗口、NSIS/DMG、macOSPrivateApi）
+│   ├── tauri.windows-bundle.conf.json # Windows 发布包叠加配置（额外打入内嵌 python/ 运行时）
+│   ├── Cargo.toml / Cargo.lock   # Rust 依赖与 release profile
+│   ├── capabilities/
+│   │   ├── default.json          # panel 主窗口权限范围
+│   │   └── hud.json              # hud 悬浮窗权限范围
+│   ├── icons/                    # 多分辨率 PNG + icon.ico + icon.icns
+│   └── src/
+│       ├── lib.rs                # App 构建入口、32 个 Command 注册、系统托盘与全局插件
+│       ├── main.rs               # 二进制入口（调用 tokpulse_lib::run）
+│       ├── daemon.rs             # 常驻 Python Worker 进程托管、RPC 收发、异常重启与冷启动回退
+│       ├── watcher.rs            # notify 递归文件监听（21+ 日志目录，1.8s 防抖发射 tokpulse://fs-activity）
+│       ├── hud.rs                # 悬浮胶囊状态管理、贴边磁吸、自动隐藏/显隐、配置持久化
+│       ├── placement.rs          # 多屏 HiDPI / 负坐标 WorkArea 几何钳位、贴边检测与展开锚定纯函数
+│       ├── panel.rs              # panel 主窗口显隐控制与全局快捷键注册/热更新
+│       ├── snapshot.rs           # Leader/Follower 内存快照共享（SnapshotStore）
+│       ├── store.rs              # ~/.tokei 与 ~/.tokpulse 文件原子读写及 OS Keyring 凭据存取
+│       ├── power.rs              # Windows/macOS 防休眠（KeepAwake）控制
+│       └── grok_auth.rs          # Grok Bot 授权状态探测与触发
+├── src/
+│   ├── main.tsx                  # React 入口：依据 ?surface=hud 分流渲染 HudCapsule 或主面板 App
+│   ├── App.tsx                   # 主面板外壳、Header、HeroStrip 实时遥测条、6 档时间范围、5 个子页面切换
+│   ├── hud/
+│   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（Compact / Expanded / Docked Peek 三态 + Sparkline）
+│   │   ├── hudMetrics.ts         # 遥测聚合、健康状态判定（healthy/warn/critical）、速率采样队列
+│   │   └── hud.css               # 透明胶囊样式、10px 阴影留白（.hud-stage）、呼吸灯动画与浅色适配
+│   ├── cards/
+│   │   ├── registry.ts           # 全量 33 张 AI 工具卡片注册与默认顺序
+│   │   ├── spec.ts / shared.tsx / CycleSpendRow.tsx
+│   │   └── *.tsx                 # claude, codex, gemini, grok, doubaowork, hermes, openclaw, providerQuota, qoder, qwenwork, tokenUsage
+│   ├── pages/
+│   │   ├── Dashboard.tsx         # 数据面板（模型/供应商/项目/热力图）
+│   │   ├── Projects.tsx          # 项目足迹
+│   │   ├── QuotaHistory.tsx      # 7 天额度历史曲线
+│   │   └── Settings.tsx          # 设置页 + settings/{HudSettingsSection,MaintenanceSections,PrivacySection,ProviderQuotaSection,...}
+│   ├── lib/                      # collector, hudPrefs, i18n, store, prefs, native, surface, themeMode, quotaDetail/History, share...
+│   ├── ui/                       # theme.ts (Theme 色板、T、fill、fs), Icon.tsx, kit.tsx, models.tsx
+│   └── styles/global.css         # 主面板玻璃拟态与 CSS 变量双色体系
+├── localization/en.lproj/
+│   └── Localizable.strings       # 英文翻译词表（中文源码直出，英文按表映射）
+├── scripts/
+│   ├── check-i18n.mjs            # AST 校验：拦截未包裹 L() 的中文字符与占位符数量不匹配
+│   └── generate-icons.mjs        # 图标资源生成脚本
+├── tests/
+│   ├── test_daemon.py            # Python JSON-RPC 守护进程集成测试
+│   └── hud-metrics.test.mjs      # HUD 聚合与健康分级单元测试
+├── docs/
+│   ├── ARCHITECTURE.md           # 系统架构、协议与状态机深入说明
+│   └── DECISIONS.md              # 架构决策记录（ADR-001 ~ ADR-007）
+└── .github/workflows/release.yml # GitHub Actions CI（win/mac 测试 + NSIS/DMG 打包与 Release）
+```
+
+---
+
+## 3. 双窗口架构与 Tauri IPC 契约
+
+### 3.1 窗口职责划分
+- **`panel`（Leader，[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json)）**：
+  - `url: "index.html"`，默认 `1040×760`（最小 `460×480`），初始按是否带 `--autostart` 决定是否展示；点击关闭按钮会 `prevent_close()` 并隐藏至托盘。
+  - **唯一权限**：只有 `panel` 可调用 `run_collector`、`run_collector_raw`、`publish_usage_snapshot`。
+- **`hud`（Follower）**：
+  - `url: "index.html?surface=hud"`，透明无边框始终置顶（`decorations: false`, `transparent: true`, `alwaysOnTop: true`, `skipTaskbar: true`, `shadow: false`, `closable: false`）。
+  - macOS 下启用 `macOSPrivateApi: true`（Cargo feature `macos-private-api`）并调用 `set_visible_on_all_workspaces(true)` 保证切换 Space 不丢失。
+  - 4 种精确窗口尺寸（含 `.hud-stage` 的 `10px` 阴影留白防裁剪）：
+    - Compact：`316×74`
+    - Expanded：`348×276`
+    - Side Peek（左/右贴边半隐）：`28×88`
+    - Top Peek（顶部贴边半隐）：`112×28`
+  - `SNAP_THRESHOLD_LOGICAL = 24.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock。
+
+### 3.2 已注册的全部 32 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
+
+| 分类 | Command 名称 | 说明 |
+| :--- | :--- | :--- |
+| **采集与诊断** | `run_collector` | 仅 `panel` 可调用；通过 `daemon.rs` 执行采集（注入 Keyring 凭据） |
+| | `run_collector_raw` | 仅 `panel` 可调用；冷启动采集返回 stdout/stderr/exit_code/elapsed（8s 超时） |
+| | `get_engine_diagnostics` | 返回 `daemon` 统计（warm/pid/calls/last_elapsed_ms/restarts）与 `watcher` 状态 |
+| **系统托盘与应用** | `set_tray_tooltip` | 更新托盘悬停摘要文案 |
+| | `set_tray_menu_labels` | 按当前语言动态刷新托盘菜单文本与自启勾选态 |
+| | `quit_app` | 停止 `watcher`，优雅关闭 Python `daemon`，退出进程 |
+| | `set_keep_awake` / `keep_awake_active` | 设置/查询系统防休眠状态 |
+| **Grok 授权** | `grok_bot_authorization_status` / `authorize_grok_bot` | 检测或发起 Grok Bot 授权流程 |
+| **主面板与快捷键** | `open_main_window` | 显示并聚焦 `panel`，校验可选 `range` 后发射 `tokpulse://open-home` |
+| | `hide_main_window` | 隐藏 `panel` 到托盘 |
+| | `set_global_shortcuts` | 重新注册面板与 HUD 全局快捷键，失败自动回滚并持久化 `hud.json` |
+| **悬浮胶囊 HUD** | `hud_get_state` | 读取当前 `HudConfig` |
+| | `hud_set_visible` / `hud_toggle` | 设置/翻转胶囊可见性，持久化并广播 `tokpulse://hud-state` |
+| | `hud_set_size` | 按 `dock_edge` 锚定缩放窗口宽高并刷新坐标，避免展开溢出屏幕 |
+| | `hud_snap_to_edge` / `hud_undock` | 拖拽结束后检测 24px 贴边吸附 / 解除贴边并内缩 28px |
+| | `hud_update_prefs` | 更新 `auto_dock`、`auto_hide_docked` 并广播 `tokpulse://hud-state` |
+| **快照共享** | `get_usage_snapshot` | `hud` 启动时拉取最新 `UsageSnapshot`（含递增 `revision`） |
+| | `publish_usage_snapshot` | 仅 `panel` 可调用；更新 `SnapshotStore` 并向 `hud` 推送 `tokpulse://usage-state` |
+| | `request_usage_refresh` | 任意窗口向 `panel` 发射 `tokpulse://refresh` |
+| **本地文件与密钥** | `read_tokei_file` / `write_tokei_file` | 安全读写 `~/.tokei/<name>`（原子临时文件 rename，禁止路径穿越与隐藏文件） |
+| | `read_tokpulse_file` / `write_tokpulse_file` | 安全读写 `~/.tokpulse/<name>` |
+| | `read_tokei_config` / `update_tokei_config` | 互斥读取 / 增量 patch `~/.tokei/config.json`（null 键删除） |
+| | `has_secret` / `set_secret` / `delete_secret` | OS Keyring 凭据操作（`sub2api` / `zai` / `minimax`） |
+
+### 3.3 Tauri Events 列表
+- `tokpulse://usage-state`：`snapshot.rs` → `hud`（`UsageSnapshot`）
+- `tokpulse://fs-activity`：`watcher.rs` → `panel`（文件变更 1.8s 防抖事件）
+- `tokpulse://hud-state`：`hud.rs` / `panel.rs` → 全局广播（`HudConfig`）
+- `tokpulse://refresh`：托盘 / `request_usage_refresh` → `panel`
+- `tokpulse://panel-shown`：`panel.rs` → `panel`（窗口从隐藏唤醒时触发）
+- `tokpulse://open-home`：`panel.rs` → `panel`（附带可选 `RangeKey`）
+- `tokpulse://open-settings`：托盘菜单“设置” → `panel`
+
+---
+
+## 4. 数据存储与凭据边界
+
+1. **`~/.tokei/`（与采集脚本共享）**：`config.json`、`quota_history.json`、`quota_detail.json`、`windows-usage-preview.json` 及工具扫描缓存。Rust 侧通过 `TOKEI_WINDOWS_STATE_DIR` 传递给 Python。
+2. **`~/.tokpulse/`（TokPulse 独占）**：`hud.json`（`visible`、`expanded`、`dock_edge`、`x`、`y`、`auto_hide_docked`、`auto_dock`、`global_shortcut`、`hud_shortcut`）。
+3. **测试目录覆盖（Debug Build）**：`TOKPULSE_TEST_STATE_DIR` 与 `TOKEI_TEST_STATE_DIR` 必须为绝对路径。
+4. **OS Keyring（`keyring` v3）**：
+   - Service 名：`com.tokpulse.app.provider-api-key`
+   - 允许的 provider：`("sub2api", "SUB2API_API_KEY")`、`("zai", "Z_AI_API_KEY")`、`("minimax", "TOKEI_MINIMAX_API_KEY")`
+   - 当采集参数含 `--local-only` 时，`store::collector_credentials()` 返回空集合，**绝不**注入任何远程 API Key。
+
+---
+
+## 5. 开发规范与避坑清单（Guardrails）
+
+1. **i18n 守卫必过（[`scripts/check-i18n.mjs`](scripts/check-i18n.mjs)）**：
+   - `pnpm build` 会强制执行 AST 扫描：任何出现在 `src/**/*.ts*` 中未用 `L("...")` 包裹的中文字面量都会导致构建失败（极少数如语言名本身可用 `// l10n-ignore`）。
+   - `L(...)` 第一个参数必须是静态字符串字面量，**禁止模板插值** `L(\`...\${v}\`)`；动态参数必须使用 `%@` 或 `%1$@`，并在 [`localization/en.lproj/Localizable.strings`](localization/en.lproj/Localizable.strings) 中补全对应英文 key，否则 `Missing key in en.lproj` 报错。
+2. **双主题颜色规范**：
+   - 禁止在组件或卡片中硬编码浅色/深色背景或文字颜色；统一使用 [`src/ui/theme.ts`](src/ui/theme.ts) 的 `T.primary/secondary/tertiary`、`fill(alpha)`、`rgba(Theme.*)` 与 [`src/styles/global.css`](src/styles/global.css) 的 CSS 变量。
+   - 悬浮胶囊 `.hud-css` 通过 `:root[data-theme="light"]` 与内联 `--hud-opacity` 协同渲染，改动样式时需同时验证暗色与浅色模式下的对比度及 10px 阴影不被裁剪。
+3. **Python Daemon `stdin`/`stdout` 严格隔离（[`collector/daemon.py`](collector/daemon.py)）**：
+   - `_PROTO_IN` 与 `_PROTO_OUT` 独占 JSON-RPC 通信；每次 `_run_call()` 临时重定向 `sys.stdout`/`sys.stderr` 到内存 `StringIO` 后于 `finally` 还原。禁止直接向原始 stdout 写调试日志，否则 Rust `serde_json::from_str` 会报 `Invalid worker JSON response`。
+   - 必须使用 `while True: raw_line = _PROTO_IN.readline(); if not raw_line: break`（Python 某些版本的 `for line in sys.stdin` 会预读缓冲导致管道阻塞）。
+   - [`tests/test_daemon.py`](tests/test_daemon.py) 中断言行读取失败时，切勿在成功分支中无条件求值 `proc.stderr.read()`（常驻进程 stderr 未关闭会导致测试永久挂起）。
+4. **Windows `vite` / `tauri` 开发期 Python 运行**：
+   - Rust `daemon.rs` 依次查找 `TOKPULSE_SCRIPT`/`TOKPULSE_DAEMON_SCRIPT`/`TOKPULSE_PYTHON` → `resource_dir/collector` 与 `resource_dir/python` → `CARGO_MANIFEST_DIR/../collector/` → 系统 `python`/`python3`。
+   - Windows 子进程固定传 `CREATE_NO_WINDOW (0x0800_0000)` 防止弹出控制台黑框。
+5. **新增 AI 工具卡片标准步骤**：
+   1. 在 `collector/usage.30s.py` 实现数据采集与 JSON 输出字段；
+   2. 在 [`src/lib/types.ts`](src/lib/types.ts) 补全 TypeScript 类型定义；
+   3. 在 [`src/ui/theme.ts`](src/ui/theme.ts) 添加工具专属 `Theme` RGB 色彩；
+   4. 在 `src/cards/` 实现卡片组件并在 [`src/cards/registry.ts`](src/cards/registry.ts) 注册；在 [`src/pages/Settings.tsx`](src/pages/Settings.tsx) 检查 `SETTINGS_CARD_ORDER` 与 [`src/pages/settings/collectorConfig.ts`](src/pages/settings/collectorConfig.ts) 映射；
+   5. 若工具写入新本地日志目录，将其加入 [`src-tauri/src/watcher.rs`](src-tauri/src/watcher.rs) 的 `candidate_log_dirs()`；
+   6. 在 [`localization/en.lproj/Localizable.strings`](localization/en.lproj/Localizable.strings) 补充新增中文文案的英文翻译，运行 `pnpm build && pnpm test`。
+
+---
+
+## 6. 标准验证命令清单
+
+```bash
+# 1. Python 常驻守护进程协议与热刷新测试
+python -m unittest tests.test_daemon -v
+
+# 2. 前端 TypeScript 检查 + i18n AST 守卫 + Vite 构建 + HUD 单元测试
+pnpm build && pnpm test
+
+# 3. Rust 后端单元测试（Windows PowerShell 下若未自动加载 MSVC 环境，需先调 vcvars64.bat）
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+```
+
+Windows 下若终端未自动加载 MSVC 链接器环境，可先在 `"x64 Native Tools Command Prompt for VS 2022"`（或先调用 `vcvars64.bat`）后再运行上述 `cargo test` 命令。
+
+---
+
+## 7. 已知状态与待办事项（截至当前提交）
+
+1. **CI 构建修复状态**：
+   - Run `46158008981` 中 `Test (windows-latest)` 与 `Test (macos-latest)` 均已通过，而三个安装包 Job 因 `tauri v2.13.0` 与 `@tauri-apps/api v2.12.5` 版本不一致失败。
+   - 已对齐 `package.json` 中的 `@tauri-apps/api` 与 `@tauri-apps/cli` 到 `^2.13.0`（同步更新 `pnpm-lock.yaml`），并将 [`.github/workflows/release.yml`](.github/workflows/release.yml) 的 `pnpm` 版本对齐到 `12`。
+   - 已新增 [`src-tauri/tauri.windows-bundle.conf.json`](src-tauri/tauri.windows-bundle.conf.json) 叠加配置，在 Windows NSIS 打包时将嵌入式 Python 运行时（`src-tauri/python/`）打包至应用资源目录（与 `daemon.rs` 的 `resources.join("python").join("python.exe")` 对齐），同时不影响本地无 `python/` 目录时的 `pnpm tauri dev`。
+2. **v1.1+ 规划延后项**（未纳入 v0.1.0）：
+   - 多设备 Git Sync 跨机数据合并
+   - Wrapped 年度 / 阶段总结视图
+   - 久坐 / 休息提醒功能
+   - 核心高频日志扫描器（Claude / Codex / Gemini）增量迁移至原生 Rust

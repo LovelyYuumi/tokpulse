@@ -1,50 +1,173 @@
 <h1 align="center">TokPulse 脉刻</h1>
 
 <p align="center">
-  <strong>Cross-Platform Floating HUD &amp; Telemetry Dashboard for AI Coding Agents</strong><br>
-  <sub>macOS &amp; Windows · Always-on Edge-Docking Capsule · Warm Persistent Collector · Zero Telemetry</sub>
+  <strong>跨平台 AI 编程助手 Token 用量、额度与输出速率桌面遥测面板 & 悬浮胶囊</strong><br>
+  <sub>macOS &amp; Windows · 桌面贴边悬浮胶囊 · 常驻热采集引擎 · 零遥测隐私优先</sub>
+</p>
+
+<p align="center">
+  <a href="README.md"><strong>简体中文</strong></a> ·
+  <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-macOS%2013%2B%20%7C%20Windows%2010%2F11-0f172a?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Stack-Tauri%202%20%C2%B7%20React%2019%20%C2%B7%20Rust%20%C2%B7%20Python-0284c7?style=flat-square" alt="Stack" />
+  <a href="https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/LovelyYuumi/tokpulse/release.yml?style=flat-square&label=CI" alt="CI Status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="License: MIT" /></a>
 </p>
 
 ---
 
-## Why TokPulse?
+## 为什么做 TokPulse？
 
-Menu-bar-only monitors easily get hidden or pushed out when your macOS top bar is crowded. **TokPulse (脉刻)** solves this with a sleek, unified **Tauri 2 (Rust + React + TypeScript)** desktop app for both **macOS** and **Windows**:
+在 macOS 上同时开启大量常驻应用时，顶部菜单栏右侧空间非常紧张——仅依赖系统顶栏图标的监控工具很容易被刘海或其它图标挤出、遮挡，导致无法随时一眼看清当前的 Token 消耗、剩余额度和重置时间。
 
-- **Floating Edge-Docking Capsule (HUD)**: Lives cleanly on your desktop (across all macOS Spaces) — never hidden by crowded menu bar icons. Supports free drag-and-drop, automatic snapping to left/right/top screen edges, auto-peek half-hide when idle, scroll-wheel tool switching, live `tok/s` waveform sparkline, and low-quota pulse alerts.
-- **Global Shortcuts**: Toggle the full dashboard (`CommandOrControl+Shift+T`) or the floating capsule (`CommandOrControl+Shift+H`) from anywhere, customizable in Settings.
-- **Warm Persistent Collector Engine**: Keeps the Python collector preloaded in a resident JSON-RPC worker (`collector/daemon.py`) paired with native filesystem watching (`notify`), eliminating 30-second cold-start Python overhead.
-- **30+ AI Coding Harnesses Supported**: Claude Code, Codex CLI, Gemini / Antigravity, Cursor, Zed, Sub2API, z.ai / GLM, Grok Build, Grok Bot, Doubao Work, Qoder suite, Hermes, ZCode, MiMoCode, OpenClaw, Pi, Prime Agent, WorkBuddy, CodeBuddy, DeepSeek Harness, OpenCode, Qwen Code, QwenWork, Devin, MiniMax Code, Kimi Code, Muse Code, Command Code, GitHub Copilot.
-- **Modern Glassmorphism UI**: Dark obsidian (default) and crisp light themes with `tabular-nums` alignment, 6 time ranges, cost &amp; heatmap analytics, 7-day quota history curves, project trail explorer, and shareable PNG cards.
-- **Privacy First, Zero Telemetry**: All local log parsing runs strictly on your machine, API keys stay in OS credential storage (Windows Credential Manager / macOS Keychain), and remote telemetry reporting is completely removed.
+**TokPulse（脉刻）** 基于开源项目 [`cclank/tokei`](https://github.com/cclank/tokei) 的采集器与协议解析能力，使用统一的 **Tauri 2（Rust + React 19 + TypeScript）** 架构重新打造了面向 **macOS** 与 **Windows** 的新一代桌面客户端：
+
+- 彻底摆脱顶栏遮挡：核心指标常驻桌面 **悬浮迷你胶囊（HUD）**，在 macOS 上支持跨所有桌面空间（All Spaces）显示。
+- 更低延迟与资源占用：用 **Rust 托管常驻 Python JSON-RPC 守护进程 + 原生文件系统监听（`notify`）** 取代频繁冷启动，热刷新耗时大幅降低。
+- 更现代的桌面交互与双色视觉：默认黑曜石暗色玻璃拟态风格（支持浅色与跟随系统），配合全局快捷键随时呼出完整面板。
 
 ---
 
-## Development
+## 核心特性
 
-### Prerequisites
-- Node.js 22+ &amp; `pnpm`
-- Python 3.9+ (bundled automatically in release builds)
-- Rust toolchain + platform C/WebView prerequisites (MSVC Build Tools + WebView2 on Windows; Xcode CLT on macOS)
+### 1. 悬浮贴边迷你胶囊（Floating Mini Capsule HUD）
+- **永不被菜单栏遮挡**：独立于系统顶栏之外的透明置顶浮窗（macOS 全桌面空间可见）。
+- **自由拖拽与边缘磁吸**：拖动胶囊到屏幕左、右、上边缘（24px 逻辑阈值内）自动吸附对齐。
+- **空闲自动半隐（Auto-Peek）**：贴边状态下鼠标离开 550ms 后自动收缩为细窄感应条（侧边 `28×88` / 顶部 `112×28`），悬停即平滑展开。
+- **实时脉搏与快捷交互**：
+  - 鼠标滚轮或点击左右箭头切换当前关注的活跃 AI 工具（也可开启 5s–30s 自动轮播）；
+  - 内置实时 `tok/s` 脉搏波形（Pulse Sparkline），支持右侧芯片显示今日 Token / 速率 / 费用；
+  - 剩余额度低于预警阈值（默认 20%，可在 5%–45% 间调节）时呈现红色脉动边框告警；
+  - 鼠标悬停展开迷你抽屉，直接查看额度明细、Top 工具或一键打开主面板。
+
+### 2. 全局快捷键与系统托盘
+- **全局快捷键**（可在设置页自定义，即时生效）：
+  - `Ctrl/Cmd + Shift + T`：呼出 / 隐藏主面板
+  - `Ctrl/Cmd + Shift + H`：显示 / 隐藏悬浮胶囊
+- **系统托盘**：左键单击快速切换主面板，右键支持打开面板、显隐胶囊、立即刷新、进入设置、登录时自启与退出。
+
+### 3. 常驻热采集引擎（Warm Collector + FS Watcher）
+- **常驻 JSON-RPC Worker**（[`collector/daemon.py`](collector/daemon.py)）：启动后在内存中预加载 [`collector/usage.30s.py`](collector/usage.30s.py)，避免每次刷新重复冷启动 Python 解释器；异常退出时自动重启恢复，并支持冷启动降级兜底。
+- **原生文件监听**：Rust `notify` 递归监听常见 AI 工具本地日志/会话目录，变更后 1.8 秒防抖触发面板无感增量刷新。
+- **单源快照共享**：主窗口（`panel`）作为唯一采集源，通过 Rust 内存快照（`SnapshotStore`）向 `hud` 窗口推送 `tokpulse://usage-state` 事件，零重复计算。
+
+### 4. 数据面板、额度曲线与分享卡片
+- **实时遥测概览条**：主面板顶部直接展示当前区间总 Token、按公开 API 单价折算的估算费用、实时输出速率 `tok/s`、最低额度健康状态与胶囊开关。
+- **6 档时间范围**：今日、昨日、本周、上周、本月、本年（支持工具卡片拖拽/置顶排序与隐藏管理）。
+- **分析视图**：模型分布、供应商模型用量、项目维度统计与全年贡献热力图；7 天额度历史曲线；项目足迹；一键生成带水印的 TokPulse PNG 分享图。
+- **双语 & 双主题**：简体中文 / English 实时切换，深色 / 浅色 / 跟随系统，等宽数字 `tabular-nums` 对齐。
+
+### 5. 隐私优先 · 零遥测
+- 所有日志解析均在本地完成，**已彻底移除上游的远程遥测心跳过报**。
+- Sub2API、z.ai / GLM、MiniMax 的 API Key 仅存储在操作系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串），仅在非 `--local-only` 采集时通过进程环境变量按需注入，不以明文写入普通配置文件。
+
+---
+
+## 支持的 33 款 AI 编程工具与平台
+
+| 分类 | 支持工具 / 平台 |
+| :--- | :--- |
+| **主流编程智能体与 CLI** | Claude · Codex · Gemini / Antigravity · GitHub Copilot · OpenCode · Qwen Code · Devin · Hermes · Pi Coding Agent · Prime Agent |
+| **AI IDE 与桌面工作台** | Cursor · Zed · Qoder Desktop · QoderWork · Qoder CLI · Qoder CN · WorkBuddy · WorkBuddy Intl. · CodeBuddy · Doubao Work · QwenWork（千问办公） |
+| **国产 / 模型与生态工具** | DeepSeek Harness · Kimi Code · MiniMax Code · MiMoCode · Muse Code · Command Code · ZCode · OpenClaw |
+| **额度聚合与模型供应商** | Sub2API · z.ai / GLM · Grok · Grok Bot |
+
+---
+
+## 下载与安装
+
+安装包由 GitHub Actions 自动构建（也可从代码仓库本地构建）：
+
+- 前往仓库的 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应平台安装文件；或查看 [Actions 构建记录](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml) 获取最新构建产物。
+
+### Windows（Windows 10 / 11 x64）
+1. 下载 `TokPulse_*_x64-setup.exe`（NSIS 安装包，支持中文 / 英文安装向导，默认当前用户目录安装）。
+2. 双击安装运行；安装版已内置嵌入式 Python 3.12 运行时与 `zstandard`、`cryptography` 依赖，无需用户手动配置 Python 环境。
+
+### macOS（macOS 13.0+，Apple Silicon `arm64` / Intel `x86_64`）
+1. 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」。
+2. **首次打开未签名/未公证应用说明**：若系统提示“无法验证开发者”或“已损坏”，请按以下任一方式放行：
+   - 终端执行：
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/TokPulse.app
+     ```
+   - 或在「系统设置 → 隐私与安全性」底部点击「仍要打开」。
+
+---
+
+## 日常使用与交互速查
+
+| 操作 / 入口 | 说明 |
+| :--- | :--- |
+| 拖动悬浮胶囊非按钮区域 | 自由移动位置；靠近屏幕左/右/上边缘 24px 时自动磁吸贴边 |
+| 鼠标移入已半隐的贴边条 | 自动展开回完整胶囊，悬停更久可打开迷你抽屉 |
+| 胶囊上滚动鼠标滚轮 / 点切换按钮 | 在多个活跃工具间切换查看 |
+| 悬停胶囊 → 点击“解除贴边” | 让贴边胶囊回到桌面自由悬浮状态 |
+| `Ctrl/Cmd + Shift + T` | 全局切换主面板显隐（可在「设置 → 悬浮迷你胶囊」修改） |
+| `Ctrl/Cmd + Shift + H` | 全局切换悬浮胶囊显隐（可在「设置 → 悬浮迷你胶囊」修改） |
+| 右键主面板顶部 / 点击分享按钮 | 生成当前用量统计 PNG 分享图 |
+
+### 本地数据与配置目录
+
+- `~/.tokei/`：与 Python 采集脚本共享的运行目录（包含 `config.json`、`quota_history.json`、`quota_detail.json`、`windows-usage-preview.json` 及扫描缓存）。
+- `~/.tokpulse/`：TokPulse 原生窗口与交互配置（如 `hud.json`，记录胶囊位置、贴边方向、自动半隐及全局快捷键）。
+
+---
+
+## 本地开发与打包构建
+
+### 环境依赖
+- **Node.js 22+** 与 **pnpm**
+- **Python 3.9+**（Windows 打包需 Python 3.12 嵌入式运行时 + `zstandard` + `cryptography`）
+- **Rust stable** 工具链
+  - Windows：Visual Studio C++ Build Tools（MSVC + Windows SDK）与 WebView2 Runtime
+  - macOS：Xcode Command Line Tools（`xcode-select --install`）
+
+### 常用命令
 
 ```bash
-pnpm install
-pnpm dev          # Browser UI preview with local collector middleware
-pnpm tauri dev    # Full native app with floating HUD, tray, and warm daemon
-pnpm build        # TypeScript check + i18n guard + Vite bundle
-pnpm test         # Frontend HUD telemetry unit tests
-python -m unittest tests.test_daemon -v
-cargo test --manifest-path src-tauri/Cargo.toml --lib
+pnpm install              # 安装前端依赖
+pnpm dev                  # 仅前端浏览（Vite 开发服务器，连接本地 collector 中间件）
+pnpm tauri dev            # 启动完整原生桌面应用（主面板 + 悬浮胶囊 + 托盘 + 常驻守护进程）
+
+pnpm build                # TypeScript 类型检查 + i18n 守卫校验 + Vite 打包
+pnpm check:i18n           # 单独检查未包裹的中文字符及 en.lproj key 一致性
+pnpm test                 # 前端 HUD 遥测单元测试 (tests/hud-metrics.test.mjs)
+python -m unittest tests.test_daemon -v        # Python 常驻 daemon JSON-RPC 测试
+cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测试
 ```
 
-### Building Installers
-
-- **Windows (`.exe` NSIS)**: Embed Python 3.12 embeddable + `zstandard` + `cryptography` into `src-tauri/python/` and run `pnpm tauri build --bundles nsis`.
-- **macOS (`.dmg`)**: Place standalone Python + `zstandard` into `src-tauri/python/` (or rely on system `python3`) and run `pnpm tauri build --bundles dmg`.
-- Tagging `v*` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build both Windows and macOS installers automatically.
+### 构建安装包 & 自动发版
+- **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis`。
+- **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（系统 Python3 或放入 `src-tauri/python/`）。
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.1.0 && git push origin v0.1.0`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
-## Acknowledgements &amp; License
+## 开发者与项目记忆文档
 
-TokPulse is built on top of the open-source collector, pricing catalog, and provider protocol implementations from [**Tokei** (`cclank/tokei`)](https://github.com/cclank/tokei) under the **MIT License**. See [LICENSE](LICENSE) for full details.
+如果你打算二次开发或使用 AI Coding Agent 协作维护本仓库，建议先阅读：
+
+- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、32 个 Tauri IPC 命令 / 7 个事件契约、i18n 守卫与常见坑点清单。
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、HUD 状态机、Python Daemon JSON-RPC 协议、双窗口数据流与打包流程。
+- [docs/DECISIONS.md](docs/DECISIONS.md)：核心架构决策记录（ADR-001 ~ ADR-007）。
+
+---
+
+## 演进路线（Roadmap）
+
+- **v0.1.0（已实现）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、深浅主题与中英文界面、零遥测与系统凭据库集成。
+- **后续规划（v0.2+）**：
+  - 完善 GitHub Actions 双平台安装包构建与 Apple 代码签名/公证流程、内置自动更新（Updater）；
+  - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；
+  - 多设备安全同步、年度报告（Wrapped）与桌面健康提醒（久坐提醒）等可选增强功能。
+
+---
+
+## 致谢与开源协议
+
+- **致谢**：TokPulse 的底层多工具日志解析器、模型定价目录与供应商额度查询逻辑基于开源项目 [**Tokei (`cclank/tokei`)**](https://github.com/cclank/tokei) 构建，在此向原作者及贡献者致以诚挚感谢。
+- **开源协议**：本项目基于 **MIT License** 开源，详见 [LICENSE](LICENSE)。
