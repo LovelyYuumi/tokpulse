@@ -1,0 +1,11 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/python/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+*.log
+AGENTS.local.md
+*.local.md

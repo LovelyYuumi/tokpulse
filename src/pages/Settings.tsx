@@ -1,0 +1,316 @@
+import { useEffect, useState } from "react";
+import { CARDS } from "../cards/registry";
+import type { CardSpec } from "../cards/spec";
+import { inTauri } from "../lib/collector";
+import { L, selectedLanguage, setLanguage, type LangSetting } from "../lib/i18n";
+import { autostartEnabled, openExternal, setAutostart } from "../lib/native";
+import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
+import { useUsageStore } from "../lib/store";
+import { selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
+import { TRAY_QUOTA_SOURCES, trayQuotaEnabled } from "../lib/trayQuota";
+import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
+import { Icon } from "../ui/Icon";
+import { FONT_SIZE_KEY, fs, rgba, T, Theme } from "../ui/theme";
+import { CARD_CONFIG_KEYS, minimaxKeyStored, writeCollectorFlag } from "./settings/collectorConfig";
+import { Note, Segmented, SettingsSection, StackedValue, TintToggleRow, ToggleGrid, ToggleRow } from "./settings/controls";
+import { HudSettingsSection } from "./settings/HudSettingsSection";
+import { DiagnosticsSection, PricingSection } from "./settings/MaintenanceSections";
+import { PrivacySection } from "./settings/PrivacySection";
+import { ProviderQuotaSection } from "./settings/ProviderQuotaSection";
+
+const GITHUB_URL = "https://github.com/LovelyYuumi/tokpulse";
+const UPSTREAM_URL = "https://github.com/cclank/tokei";
+
+const LANGUAGE_OPTIONS: { value: LangSetting; label: () => string }[] = [
+  { value: "system", label: () => L("跟随系统") },
+  { value: "zh", label: () => "中文" }, // l10n-ignore
+  { value: "en", label: () => "English" },
+];
+
+const SETTINGS_CARD_ORDER = [
+  "claude", "codex", "gemini", "cursor", "zed", "sub2api", "zai", "grok", "grok-bot", "doubaowork",
+  "qoder", "qoderwork", "qodercli", "qodercli_cn", "hermes", "zcode", "mimocode", "openclaw",
+  "pi", "prime_agent", "workbuddy", "workbuddy-ai", "codebuddy", "deepseek_harness", "opencode",
+  "qwencode", "qwenwork", "kimicode", "musecode", "cmdcode", "copilot", "devin", "minimax",
+];
+
+const CARD_LABELS: Record<string, () => string> = {
+  gemini: () => "Gemini / Antigravity",
+  qwenwork: () => L("千问办公"),
+};
+
+function cardLabel(spec: CardSpec): string {
+  const override = CARD_LABELS[spec.id];
+  if (override) return override();
+  return typeof spec.name === "function" ? spec.name() : spec.name;
+}
+
+function settingsCards(): CardSpec[] {
+  const rank = (spec: CardSpec) => {
+    const index = SETTINGS_CARD_ORDER.indexOf(spec.id);
+    return index < 0 ? SETTINGS_CARD_ORDER.length + CARDS.indexOf(spec) : index;
+  };
+  return [...CARDS].sort((a, b) => rank(a) - rank(b));
+}
+
+function GitHubMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+    </svg>
+  );
+}
+
+function SettingsHeader({ onClose }: { onClose?: () => void }) {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inTauri) return;
+    import("@tauri-apps/api/app")
+      .then(({ getVersion }) => getVersion())
+      .then(setVersion)
+      .catch(() => setVersion(null));
+  }, []);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, paddingBottom: 2 }}>
+      <span
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 15,
+          flex: "none",
+          display: "grid",
+          placeItems: "center",
+          background: rgba(Theme.cyan, 0.16),
+          color: rgba(Theme.cyan),
+        }}
+      >
+        <Icon name="gearshape.fill" size={fs(13)} strokeWidth={2.4} />
+      </span>
+      <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+          <span style={{ fontSize: fs(15), fontWeight: 700, color: T.primary }}>{L("设置")}</span>
+          {version && <span style={{ fontSize: fs(9), fontFamily: "var(--mono)", color: T.tertiary }}>v{version}</span>}
+        </div>
+        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("悬浮胶囊、外观与引擎诊断")}</span>
+      </div>
+      <div style={{ flex: 1 }} />
+      <button className="st-circle" title="GitHub" onClick={() => void openExternal(GITHUB_URL)} style={{ width: 24, height: 24 }}>
+        <GitHubMark size={13} />
+      </button>
+      {onClose && (
+        <button className="st-circle" title={L("关闭设置")} onClick={onClose} style={{ width: 24, height: 24 }}>
+          <Icon name="xmark" size={fs(10)} strokeWidth={3} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AgentsSection() {
+  const { refresh } = useUsageStore();
+  const toggle = (spec: CardSpec, enabled: boolean) => {
+    setPref(spec.visibleKey, enabled);
+    const configKey = CARD_CONFIG_KEYS[spec.visibleKey];
+    if (!configKey) return;
+    if (spec.visibleKey === "showQoderIde") {
+      void writeCollectorFlag(configKey, enabled);
+    } else if (spec.visibleKey === "showMiniMax") {
+      void minimaxKeyStored()
+        .then((stored) => writeCollectorFlag(configKey, enabled && stored))
+        .then(refresh);
+    } else {
+      void writeCollectorFlag(configKey, enabled).then(refresh);
+    }
+  };
+  return (
+    <SettingsSection icon="square.grid.2x2" title={L("显示卡片")}>
+      <ToggleGrid>
+        {settingsCards().map((spec) => (
+          <TintToggleRow
+            key={spec.id}
+            name={cardLabel(spec)}
+            tint={spec.tint}
+            on={getPref(spec.visibleKey, spec.visibleDefault)}
+            onChange={(enabled) => toggle(spec, enabled)}
+          />
+        ))}
+      </ToggleGrid>
+    </SettingsSection>
+  );
+}
+
+function AppearanceSection() {
+  const fontSize = getPref<string>(FONT_SIZE_KEY, "small") === "large" ? "large" : "small";
+  const themeMode = selectedThemeMode();
+  return (
+    <SettingsSection icon="textformat.size" title={L("外观与语言")}>
+      <StackedValue title={L("主题配色")}>
+        <Segmented<ThemeMode>
+          label={L("主题配色")}
+          value={themeMode}
+          onChange={setThemeMode}
+          options={[
+            { value: "dark", label: L("深色") },
+            { value: "light", label: L("浅色") },
+            { value: "system", label: L("跟随系统") },
+          ]}
+        />
+      </StackedValue>
+      <StackedValue title={L("语言")}>
+        <select
+          className="st-select"
+          aria-label={L("语言")}
+          value={selectedLanguage()}
+          onChange={(event) => setLanguage(event.target.value as LangSetting)}
+          style={{ fontSize: fs(10) }}
+        >
+          {LANGUAGE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label()}
+            </option>
+          ))}
+        </select>
+      </StackedValue>
+      <StackedValue title={L("字体大小")}>
+        <Segmented
+          label={L("字体大小")}
+          value={fontSize}
+          onChange={(value) => setPref(FONT_SIZE_KEY, value)}
+          options={[
+            { value: "small", label: L("小") },
+            { value: "large", label: L("大") },
+          ]}
+        />
+      </StackedValue>
+    </SettingsSection>
+  );
+}
+
+export function TrayQuotaSection() {
+  const content = trayContent();
+  return (
+    <SettingsSection icon="menubar.rectangle" title={L("托盘提示")}>
+      <StackedValue title={L("显示内容")}>
+        <Segmented
+          label={L("显示内容")}
+          value={content}
+          options={[
+            { value: "quota", label: L("额度百分比") },
+            { value: "tokens", label: L("Token 用量") },
+          ]}
+          onChange={(value) => setPref(MENU_BAR_CONTENT_KEY, value)}
+        />
+      </StackedValue>
+      {content === "tokens" ? (
+        <>
+          <StackedValue title={L("用量范围")}>
+            <Segmented
+              label={L("用量范围")}
+              value={tokenPeriod()}
+              options={[
+                { value: "today", label: L("今日") },
+                { value: "cycle", label: L("本周期") },
+              ]}
+              onChange={(value) => setPref(TOKEN_PERIOD_KEY, value)}
+            />
+          </StackedValue>
+          <StackedValue title={L("用量来源")}>
+            <ToggleGrid>
+              {TRAY_TOKEN_SOURCES.map((source) => (
+                <TintToggleRow
+                  key={source.id}
+                  name={source.label}
+                  tint={source.tint}
+                  on={trayTokenEnabled(source)}
+                  onChange={(enabled) => setPref(source.key, enabled)}
+                />
+              ))}
+            </ToggleGrid>
+          </StackedValue>
+        </>
+      ) : (
+        <ToggleGrid>
+          {TRAY_QUOTA_SOURCES.map((source) => (
+            <TintToggleRow
+              key={source.id}
+              name={source.label()}
+              tint={source.tint}
+              on={trayQuotaEnabled(source)}
+              onChange={(enabled) => setPref(source.key, enabled)}
+            />
+          ))}
+        </ToggleGrid>
+      )}
+    </SettingsSection>
+  );
+}
+
+function SystemSection() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const load = () =>
+      autostartEnabled()
+        .then(setEnabled)
+        .catch((err) => {
+          setEnabled(false);
+          setError(String(err));
+        });
+    void load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+  const toggle = async (next: boolean) => {
+    setError("");
+    try {
+      await setAutostart(next);
+      setEnabled(await autostartEnabled());
+    } catch (err) {
+      setError(String(err));
+      setEnabled(await autostartEnabled().catch(() => !next));
+    }
+  };
+  return (
+    <SettingsSection icon="gearshape.2" title={L("系统与关于")}>
+      <ToggleRow title={L("登录时启动")} on={enabled === true} disabled={enabled === null} onChange={(next) => void toggle(next)} />
+      {error && <Note color={rgba(Theme.red, 0.85)}>{error}</Note>}
+      <Note>
+        {L("TokPulse (脉刻) · MIT License。数据采集引擎基于开源项目 cclank/tokei 构建。")}
+      </Note>
+      <div style={{ display: "flex", gap: 10 }}>
+        <button type="button" className="plain" onClick={() => void openExternal(GITHUB_URL)} style={{ fontSize: fs(9.5), color: rgba(Theme.cyan) }}>
+          TokPulse GitHub ↗
+        </button>
+        <button type="button" className="plain" onClick={() => void openExternal(UPSTREAM_URL)} style={{ fontSize: fs(9.5), color: T.tertiary }}>
+          Tokei (Upstream) ↗
+        </button>
+      </div>
+    </SettingsSection>
+  );
+}
+
+const column = { display: "flex", flexDirection: "column", gap: 11, minWidth: 0 } as const;
+
+export default function SettingsPage({ onClose }: { onClose?: () => void } = {}) {
+  usePrefsVersion();
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <SettingsHeader onClose={onClose} />
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 11, alignItems: "start" }}>
+        <div style={column}>
+          <HudSettingsSection />
+          <AgentsSection />
+          <ProviderQuotaSection />
+          <PricingSection />
+        </div>
+        <div style={column}>
+          <AppearanceSection />
+          <TrayQuotaSection />
+          <PrivacySection />
+          <DiagnosticsSection />
+          <SystemSection />
+        </div>
+      </div>
+    </div>
+  );
+}

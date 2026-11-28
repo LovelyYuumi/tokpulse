@@ -1,0 +1,41 @@
+[package]
+name = "tokpulse"
+version = "0.1.0"
+description = "TokPulse (脉刻) — Floating HUD & Dashboard for AI Coding Agent Token Usage, Quotas & Speed"
+authors = ["Yuumi"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "tokpulse_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+notify = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Power"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

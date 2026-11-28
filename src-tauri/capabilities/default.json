@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "TokPulse main dashboard permissions",
+  "windows": ["panel"],
+  "permissions": [
+    "core:default",
+    "opener:default",
+    "autostart:default",
+    "global-shortcut:default"
+  ]
+}
