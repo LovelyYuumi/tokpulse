@@ -127,9 +127,6 @@ stateDiagram-v2
    - Python：`python -m unittest tests.test_daemon -v`
    - 前端：`pnpm build`（含 `tsc` + `scripts/check-i18n.mjs` + `vite build`）与 `pnpm test`
    - Rust：`cargo test --locked --lib`（覆盖 `daemon.rs`、`placement.rs`、`snapshot.rs`、`store.rs`）
-2. **`build-windows`**：下载官方 Python 3.12.10 embeddable (`amd64`) 到 `src-tauri/python/`，安装 `zstandard` 与 `cryptography==50.0.1` 并修改 `._pth` 启用 `site-packages`，执行 `pnpm tauri build --bundles nsis`。
+2. **`build-windows`**：下载官方 Python 3.12.10 embeddable (`amd64`) 到 `src-tauri/python/`，安装 `zstandard` 与 `cryptography==50.0.1` 并修改 `._pth` 启用 `site-packages`（通过嵌入 Python 自检 `sqlite3` / `zstandard` / `cryptography`），随后使用叠加配置 [`src-tauri/tauri.windows-bundle.conf.json`](../src-tauri/tauri.windows-bundle.conf.json) 执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json` 将 `python/` 一并打入资源目录。
 3. **`build-macos` 矩阵**：分别为 `aarch64-apple-darwin`（`arm64`）与 `x86_64-apple-darwin` 构建 `.dmg`。
 4. **`release`**：仅在推送 `refs/tags/v*` 时汇总上传 `.exe` 与 `.dmg` 并生成 GitHub Release。
-
-> [!NOTE]
-> 当前需跟进一项已知打包配置完善点：确保 `tauri` crate 与 `@tauri-apps/api` 次版本对齐（同为 `2.13.x`）以消除 Tauri CLI 版本校验报错，并在 Windows 打包配置中显式包含 `src-tauri/python/` 资源。

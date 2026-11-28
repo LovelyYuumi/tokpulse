@@ -135,7 +135,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 ```
 
 ### Packaging & Releases
-- **Windows (`.exe` NSIS)**: Stage Python 3.12 embeddable + `zstandard` + `cryptography` under `src-tauri/python/` and run `pnpm tauri build --bundles nsis`.
+- **Windows (`.exe` NSIS)**: Stage Python 3.12 embeddable + `zstandard` + `cryptography` under `src-tauri/python/` and run `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`.
 - **macOS (`.dmg`)**: Run `pnpm tauri build --bundles dmg` (uses system `python3` or bundled `src-tauri/python/`).
 - **CI Releases**: Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build installers and draft/publish a GitHub Release.
 

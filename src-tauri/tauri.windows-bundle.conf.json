@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../collector/daemon.py": "collector/daemon.py",
+      "../collector/windows_native.py": "collector/windows_native.py",
+      "../collector/usage.30s.py": "collector/usage.30s.py",
+      "../collector/pricing.json": "collector/pricing.json",
+      "../collector/pricing_overrides.json": "collector/pricing_overrides.json",
+      "../collector/doubaowork-quota.js": "collector/doubaowork-quota.js",
+      "python/": "python/"
+    }
+  }
+}

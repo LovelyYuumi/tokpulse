@@ -141,7 +141,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 ```
 
 ### 构建安装包 & 自动发版
-- **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis`。
+- **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`。
 - **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（系统 Python3 或放入 `src-tauri/python/`）。
 - **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.1.0 && git push origin v0.1.0`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
