@@ -11,6 +11,7 @@ export interface HudConfig {
   y: number | null;
   auto_hide_docked: boolean;
   auto_dock: boolean;
+  locked: boolean;
   global_shortcut: string;
   hud_shortcut: string;
 }
@@ -32,6 +33,7 @@ export const DEFAULT_HUD_CONFIG: HudConfig = {
   y: null,
   auto_hide_docked: true,
   auto_dock: true,
+  locked: false,
   global_shortcut: "CommandOrControl+Shift+T",
   hud_shortcut: "CommandOrControl+Shift+H",
 };
@@ -90,10 +92,15 @@ export async function undockHud(): Promise<HudConfig | undefined> {
   return call<HudConfig>("hud_undock");
 }
 
-export async function updateHudNativePrefs(patch: { auto_dock?: boolean; auto_hide_docked?: boolean }): Promise<HudConfig | undefined> {
+export async function updateHudNativePrefs(patch: {
+  auto_dock?: boolean;
+  auto_hide_docked?: boolean;
+  locked?: boolean;
+}): Promise<HudConfig | undefined> {
   return call<HudConfig>("hud_update_prefs", {
     autoDock: patch.auto_dock,
     autoHideDocked: patch.auto_hide_docked,
+    locked: patch.locked,
   });
 }
 

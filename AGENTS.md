@@ -101,7 +101,7 @@ tokpulse/
     - Expanded：`368×292`
     - Side Peek（左/右贴边半隐）：`28×88`
     - Top Peek（顶部贴边半隐）：`112×28`
-  - `SNAP_THRESHOLD_LOGICAL = 24.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock。
+  - `SNAP_THRESHOLD_LOGICAL = 14.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock；支持 `locked`（桌面固定模式，不响应拖拽与贴边）与 `WindowEvent::Moved` 释放去抖持久化坐标。
 
 ### 3.2 已注册的全部 33 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
 

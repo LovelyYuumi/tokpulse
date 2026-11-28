@@ -41,6 +41,20 @@ export function HudSettingsSection() {
       setPanelKey(next.global_shortcut);
       setHudKey(next.hud_shortcut);
     });
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const off = await listen<HudConfig>("tokpulse://hud-state", (e) => {
+        if (!disposed) setCfg(e.payload);
+      });
+      if (disposed) off();
+      else unlisten = off;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   const opacity = hudOpacity();
@@ -52,6 +66,11 @@ export function HudSettingsSection() {
   const toggleVisible = async (next: boolean) => {
     const updated = await setHudVisible(next);
     setCfg(updated);
+  };
+
+  const toggleLocked = async (next: boolean) => {
+    const updated = await updateHudNativePrefs({ locked: next });
+    if (updated) setCfg(updated);
   };
 
   const toggleAutoDock = async (next: boolean) => {
@@ -81,9 +100,20 @@ export function HudSettingsSection() {
   return (
     <SettingsSection icon="panel.top" title={L("悬浮迷你胶囊 (HUD)")}>
       <ToggleRow title={L("显示桌面悬浮胶囊")} on={cfg.visible} disabled={!inTauri} onChange={(v) => void toggleVisible(v)} />
-      <ToggleRow title={L("靠近屏幕边缘自动吸附")} on={cfg.auto_dock} disabled={!inTauri} onChange={(v) => void toggleAutoDock(v)} />
-      <ToggleRow title={L("贴边后鼠标离开自动半隐")} on={cfg.auto_hide_docked} disabled={!inTauri} onChange={(v) => void toggleAutoHide(v)} />
-      {cfg.dock_edge !== "none" && inTauri && (
+      <ToggleRow title={L("固定在当前桌面位置（锁定且不贴边）")} on={cfg.locked} disabled={!inTauri} onChange={(v) => void toggleLocked(v)} />
+      <ToggleRow
+        title={L("靠近屏幕边缘自动吸附")}
+        on={cfg.auto_dock}
+        disabled={!inTauri || cfg.locked}
+        onChange={(v) => void toggleAutoDock(v)}
+      />
+      <ToggleRow
+        title={L("贴边后鼠标离开自动半隐")}
+        on={cfg.auto_hide_docked}
+        disabled={!inTauri || cfg.locked}
+        onChange={(v) => void toggleAutoHide(v)}
+      />
+      {!cfg.locked && cfg.dock_edge !== "none" && inTauri && (
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           <ActionButton icon="pin.slash" title={L("解除当前贴边")} onClick={() => void undockHud().then((c) => c && setCfg(c))} />
         </div>
@@ -163,7 +193,7 @@ export function HudSettingsSection() {
           </div>
         </div>
       </StackedValue>
-      <Note>{L("悬浮胶囊独立于系统顶栏之外，支持自由拖动与边缘自动半隐，解决状态栏图标过多被遮挡的问题。")}</Note>
+      <Note>{L("悬浮胶囊独立于系统顶栏之外，默认可自由放置在桌面任意位置或点击图钉锁定；拖近左/右/上边缘 14px 内自动贴边并支持离开半隐。")}</Note>
     </SettingsSection>
   );
 }

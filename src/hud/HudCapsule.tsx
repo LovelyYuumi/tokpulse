@@ -12,8 +12,8 @@ import {
   hudOpacity,
   hudSkipFullWindows,
   setHudSize,
-  snapHudToEdge,
   undockHud,
+  updateHudNativePrefs,
   type HudConfig,
 } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
@@ -137,35 +137,43 @@ export function HudCapsule() {
     return () => window.clearInterval(id);
   }, [autoCycle, cycleItems.length, cycleSec, expanded]);
 
-  const isDocked = hudCfg.dock_edge !== "none";
+  const isDocked = !hudCfg.locked && hudCfg.dock_edge !== "none";
   const isPeek = isDocked && hudCfg.auto_hide_docked && !hovered && !expanded;
+  const sizeKey = expanded
+    ? "expanded"
+    : isPeek
+      ? hudCfg.dock_edge === "top"
+        ? "peek-top"
+        : "peek-side"
+      : "compact";
 
-  // Keep native window dimensions synced with capsule mode (compact / expanded / docked peek)
+  // Sync native window size only when display mode changes (avoids mid-drag resizes).
   useEffect(() => {
     if (!inTauri) return;
-    if (expanded) {
+    if (sizeKey === "expanded") {
       void setHudSize(true, EXPANDED_W, EXPANDED_H);
-    } else if (isPeek) {
-      if (hudCfg.dock_edge === "top") {
-        void setHudSize(false, PEEK_TOP_W, PEEK_TOP_H);
-      } else {
-        void setHudSize(false, PEEK_SIDE_W, PEEK_SIDE_H);
-      }
+    } else if (sizeKey === "peek-top") {
+      void setHudSize(false, PEEK_TOP_W, PEEK_TOP_H);
+    } else if (sizeKey === "peek-side") {
+      void setHudSize(false, PEEK_SIDE_W, PEEK_SIDE_H);
     } else {
       void setHudSize(false, COMPACT_W, COMPACT_H);
     }
-  }, [expanded, isPeek, hudCfg.dock_edge]);
+  }, [sizeKey]);
 
   const startDrag = async (e: React.MouseEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    if (hudCfg.locked || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     if (!inTauri) return;
     try {
       await getCurrentWindow().startDragging();
-      const snapped = await snapHudToEdge();
-      if (snapped) setHudCfg(snapped);
     } catch {
       // Ignore drag cancellation
     }
+  };
+
+  const toggleLocked = async () => {
+    const updated = await updateHudNativePrefs({ locked: !hudCfg.locked });
+    if (updated) setHudCfg(updated);
   };
 
   const onEnter = () => {
@@ -226,7 +234,7 @@ export function HudCapsule() {
     return (
       <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
         <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`}>
-          <div className="hud-exp-head" onMouseDown={startDrag}>
+          <div className={`hud-exp-head${hudCfg.locked ? " is-locked" : ""}`} onMouseDown={startDrag}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
               <span className={`hud-dot ${overallHealth}`} />
               <span className="hud-exp-title">TokPulse</span>
@@ -303,6 +311,22 @@ export function HudCapsule() {
               {L("共 %@ 个窗口", allItems.length)}
             </span>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
+              <TipWrap
+                text={
+                  hudCfg.locked
+                    ? L("已固定在桌面（点击解锁移动）")
+                    : L("固定在当前桌面位置（锁定且不贴边）")
+                }
+              >
+                <button
+                  type="button"
+                  className={`hud-pill-btn${hudCfg.locked ? " is-pinned" : ""}`}
+                  onClick={() => void toggleLocked()}
+                >
+                  <Icon name={hudCfg.locked ? "pin.slash" : "pin"} size={10} />
+                  <span>{hudCfg.locked ? L("解锁移动") : L("固定桌面")}</span>
+                </button>
+              </TipWrap>
               {isDocked && (
                 <TipWrap text={L("解除当前贴边")}>
                   <button type="button" className="hud-pill-btn" onClick={() => void undockHud().then((c) => c && setHudCfg(c))}>
@@ -339,7 +363,7 @@ export function HudCapsule() {
       }}
     >
       <div
-        className={`hud-pill${overallHealth === "critical" ? " critical" : ""}`}
+        className={`hud-pill${overallHealth === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
         onMouseDown={startDrag}
         onDoubleClick={() => void openMainWindow("today")}
       >
@@ -358,6 +382,27 @@ export function HudCapsule() {
                 : "0"}
           </span>
           {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
+          <TipWrap
+            text={
+              hudCfg.locked
+                ? L("已固定在桌面（点击解锁移动）")
+                : L("固定在当前桌面位置（锁定且不贴边）")
+            }
+          >
+            <button
+              type="button"
+              className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
+              aria-pressed={hudCfg.locked}
+              aria-label={
+                hudCfg.locked
+                  ? L("已固定在桌面（点击解锁移动）")
+                  : L("固定在当前桌面位置（锁定且不贴边）")
+              }
+              onClick={() => void toggleLocked()}
+            >
+              <Icon name="pin" size={10} />
+            </button>
+          </TipWrap>
         </div>
 
         <div className="hud-row-bot">

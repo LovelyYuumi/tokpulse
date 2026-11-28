@@ -33,7 +33,7 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 
 ### 1. Floating Edge-Docking Capsule (HUD)
 - **Independent Desktop Overlay**: Transparent, frameless, always-on-top capsule (`hud` window) that stays visible across all macOS Spaces (`set_visible_on_all_workspaces`).
-- **Free Drag & Magnetic Edge Snapping**: Drag anywhere and release within 24 logical pixels of the left, right, or top work-area edge to dock cleanly.
+- **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 14 logical pixels of the left, right, or top work-area edge to dock cleanly.
 - **Auto-Peek When Idle**: Docked capsules automatically shrink into a slim edge tab (`28×88` side / `112×28` top) 550 ms after the pointer leaves, then smoothly expand on hover.
 - **Live Pulse & Quick Controls**:
   - Dual-row precision instrument layout (`368×88`): top row displays health LED, tool + quota window label, remaining %, and reset countdown; bottom row pairs live `tok/s` pill, calibrated tick bar, today's tokens & cost, mini sparkline, and `‹ idx/total ›` window pager;

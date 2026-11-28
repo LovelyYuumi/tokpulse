@@ -1,16 +1,72 @@
 //! Floating HUD capsule window positioning, edge-docking, and state persistence.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
 use crate::placement::{clamp_position, default_hud_position, detect_dock_edge, resize_for_dock, Bounds};
 use crate::store;
 
 pub const HUD_LABEL: &str = "hud";
 const HUD_CONFIG_FILE: &str = "hud.json";
-const SNAP_THRESHOLD_LOGICAL: f64 = 24.0;
+const SNAP_THRESHOLD_LOGICAL: f64 = 14.0;
+
+struct HudMoveTracker {
+    programmatic: Mutex<Option<(Instant, i32, i32)>>,
+    move_seq: AtomicU64,
+    settle_scheduled: AtomicBool,
+}
+
+impl HudMoveTracker {
+    fn new() -> Self {
+        Self {
+            programmatic: Mutex::new(None),
+            move_seq: AtomicU64::new(0),
+            settle_scheduled: AtomicBool::new(false),
+        }
+    }
+}
+
+fn move_tracker() -> &'static HudMoveTracker {
+    static TRACKER: OnceLock<HudMoveTracker> = OnceLock::new();
+    TRACKER.get_or_init(HudMoveTracker::new)
+}
+
+fn mark_programmatic_move(x: i32, y: i32) {
+    if let Ok(mut guard) = move_tracker().programmatic.lock() {
+        *guard = Some((Instant::now(), x, y));
+    }
+}
+
+fn is_programmatic_move(px: i32, py: i32) -> bool {
+    let Ok(guard) = move_tracker().programmatic.lock() else {
+        return false;
+    };
+    let Some((ts, mx, my)) = *guard else {
+        return false;
+    };
+    let elapsed = ts.elapsed();
+    if elapsed < Duration::from_millis(120) {
+        return true;
+    }
+    elapsed < Duration::from_millis(280) && (px - mx).abs() <= 4 && (py - my).abs() <= 4
+}
+
+fn is_left_mouse_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // High-order bit indicates the physical mouse button is currently down.
+        return unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 };
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,6 +88,7 @@ pub struct HudConfig {
     pub y: Option<i32>,
     pub auto_hide_docked: bool,
     pub auto_dock: bool,
+    pub locked: bool,
     pub global_shortcut: String,
     pub hud_shortcut: String,
 }
@@ -46,6 +103,7 @@ impl Default for HudConfig {
             y: None,
             auto_hide_docked: true,
             auto_dock: true,
+            locked: false,
             global_shortcut: "CommandOrControl+Shift+T".into(),
             hud_shortcut: "CommandOrControl+Shift+H".into(),
         }
@@ -122,6 +180,7 @@ pub fn init_window(app: &AppHandle) {
         };
         cfg.x = Some(x);
         cfg.y = Some(y);
+        mark_programmatic_move(x, y);
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 
@@ -135,6 +194,131 @@ pub fn init_window(app: &AppHandle) {
         *guard = cfg.clone();
     }
     let _ = state.save_config(&cfg);
+
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Moved(pos) = event {
+            on_hud_moved(&handle, pos.x, pos.y);
+        }
+    });
+}
+
+fn on_hud_moved(app: &AppHandle, px: i32, py: i32) {
+    if is_programmatic_move(px, py) {
+        return;
+    }
+
+    // If user starts dragging away from a docked edge, clear dock_edge immediately
+    // so auto-peek does not snap the capsule back while dragging or right after release.
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let state = app.state::<HudState>();
+        let mut cleared_dock: Option<HudConfig> = None;
+        if let Ok(mut guard) = state.0.lock() {
+            if !guard.locked && guard.dock_edge != DockEdge::None {
+                if let Some((work, scale)) = work_bounds(&window) {
+                    let threshold = SNAP_THRESHOLD_LOGICAL * scale;
+                    let size = window.outer_size().unwrap_or(PhysicalSize::new(
+                        (368.0 * scale) as u32,
+                        (88.0 * scale) as u32,
+                    ));
+                    let left_edge = match guard.dock_edge {
+                        DockEdge::Left => (px as f64 - work.x).abs() > threshold,
+                        DockEdge::Right => {
+                            ((work.x + work.width) - (px as f64 + size.width as f64)).abs()
+                                > threshold
+                        }
+                        DockEdge::Top => (py as f64 - work.y).abs() > threshold,
+                        DockEdge::None => false,
+                    };
+                    if left_edge {
+                        guard.dock_edge = DockEdge::None;
+                        guard.x = Some(px);
+                        guard.y = Some(py);
+                        cleared_dock = Some(guard.clone());
+                    }
+                }
+            }
+        }
+        if let Some(cfg) = cleared_dock {
+            let _ = app.emit("tokpulse://hud-state", &cfg);
+        }
+    }
+
+    let tracker = move_tracker();
+    tracker.move_seq.fetch_add(1, Ordering::SeqCst);
+    if tracker
+        .settle_scheduled
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        let app_clone = app.clone();
+        std::thread::spawn(move || {
+            let tracker = move_tracker();
+            loop {
+                let seq_before = tracker.move_seq.load(Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(220));
+                if is_left_mouse_down() {
+                    continue;
+                }
+                if tracker.move_seq.load(Ordering::SeqCst) != seq_before {
+                    continue;
+                }
+                tracker.settle_scheduled.store(false, Ordering::SeqCst);
+                if tracker.move_seq.load(Ordering::SeqCst) != seq_before
+                    && tracker
+                        .settle_scheduled
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_ok()
+                {
+                    continue;
+                }
+                break;
+            }
+            finalize_after_move(&app_clone);
+        });
+    }
+}
+
+fn finalize_after_move(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(HUD_LABEL) else {
+        return;
+    };
+    let Some((work, scale)) = work_bounds(&window) else {
+        return;
+    };
+    let Ok(pos) = window.outer_position() else {
+        return;
+    };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+
+    let state = app.state::<HudState>();
+    let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (edge, snapped_x, snapped_y) = detect_dock_edge(
+        work,
+        pos.x as f64,
+        pos.y as f64,
+        size.width as f64,
+        size.height as f64,
+        SNAP_THRESHOLD_LOGICAL * scale,
+        cfg.auto_dock && !cfg.locked,
+    );
+
+    cfg.dock_edge = if cfg.locked { DockEdge::None } else { edge };
+    cfg.x = Some(snapped_x);
+    cfg.y = Some(snapped_y);
+
+    if (snapped_x, snapped_y) != (pos.x, pos.y) {
+        mark_programmatic_move(snapped_x, snapped_y);
+        let _ = window.set_position(PhysicalPosition::new(snapped_x, snapped_y));
+    }
+
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = cfg.clone();
+    }
+    let _ = state.save_config(&cfg);
+    let _ = app.emit("tokpulse://hud-state", &cfg);
 }
 
 #[tauri::command]
@@ -216,6 +400,7 @@ pub fn hud_set_size(
         new_h,
     );
 
+    mark_programmatic_move(next_x, next_y);
     let _ = window.set_size(PhysicalSize::new(new_w as u32, new_h as u32));
     let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
 
@@ -255,14 +440,17 @@ pub fn hud_snap_to_edge(
         size.width as f64,
         size.height as f64,
         SNAP_THRESHOLD_LOGICAL * scale,
-        cfg.auto_dock,
+        cfg.auto_dock && !cfg.locked,
     );
 
-    cfg.dock_edge = edge;
+    cfg.dock_edge = if cfg.locked { DockEdge::None } else { edge };
     cfg.x = Some(snapped_x);
     cfg.y = Some(snapped_y);
 
-    let _ = window.set_position(PhysicalPosition::new(snapped_x, snapped_y));
+    if (snapped_x, snapped_y) != (pos.x, pos.y) {
+        mark_programmatic_move(snapped_x, snapped_y);
+        let _ = window.set_position(PhysicalPosition::new(snapped_x, snapped_y));
+    }
     if let Ok(mut guard) = state.0.lock() {
         *guard = cfg.clone();
     }
@@ -300,6 +488,7 @@ pub fn hud_undock(app: AppHandle, state: tauri::State<'_, HudState>) -> Result<H
         );
         cfg.x = Some(x);
         cfg.y = Some(y);
+        mark_programmatic_move(x, y);
         let _ = window.set_position(PhysicalPosition::new(x, y));
     }
     if let Ok(mut guard) = state.0.lock() {
@@ -316,6 +505,7 @@ pub fn hud_update_prefs(
     state: tauri::State<'_, HudState>,
     auto_dock: Option<bool>,
     auto_hide_docked: Option<bool>,
+    locked: Option<bool>,
 ) -> Result<HudConfig, String> {
     let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(v) = auto_dock {
@@ -327,10 +517,57 @@ pub fn hud_update_prefs(
     if let Some(v) = auto_hide_docked {
         cfg.auto_hide_docked = v;
     }
+    if let Some(v) = locked {
+        cfg.locked = v;
+        if v {
+            cfg.dock_edge = DockEdge::None;
+            if let Some(window) = app.get_webview_window(HUD_LABEL) {
+                if let (Some((work, _)), Ok(pos), Ok(size)) = (
+                    work_bounds(&window),
+                    window.outer_position(),
+                    window.outer_size(),
+                ) {
+                    let (cx, cy) = clamp_position(
+                        work,
+                        pos.x as f64,
+                        pos.y as f64,
+                        size.width as f64,
+                        size.height as f64,
+                    );
+                    cfg.x = Some(cx);
+                    cfg.y = Some(cy);
+                }
+            }
+        }
+    }
     if let Ok(mut guard) = state.0.lock() {
         *guard = cfg.clone();
     }
     state.save_config(&cfg)?;
     let _ = app.emit("tokpulse://hud-state", &cfg);
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_hud_json_defaults_locked_to_false() {
+        let raw = r#"{
+            "visible": true,
+            "expanded": false,
+            "dock_edge": "right",
+            "x": 1892,
+            "y": 186,
+            "auto_hide_docked": true,
+            "auto_dock": true,
+            "global_shortcut": "CommandOrControl+Shift+T",
+            "hud_shortcut": "CommandOrControl+Shift+H"
+        }"#;
+        let cfg: HudConfig = serde_json::from_str(raw).expect("parse legacy hud.json");
+        assert!(!cfg.locked);
+        assert_eq!(cfg.dock_edge, DockEdge::Right);
+        assert_eq!(cfg.x, Some(1892));
+    }
 }

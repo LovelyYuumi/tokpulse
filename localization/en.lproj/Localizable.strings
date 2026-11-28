@@ -921,3 +921,10 @@
 "零遥测 · 可审计" = "Zero Telemetry · Auditable";
 "TokPulse 彻底移除所有远程心跳与分析上报，仅在手动检查更新或您主动配置远端额度接口时发起必要的只读请求。" = "All remote analytics/heartbeats have been removed. Outbound requests occur only for update checks or explicitly configured quota endpoints.";
 "今日总用量" = "Today's Tokens";
+"固定在当前桌面位置（锁定且不贴边）" = "Pin to desktop position (locked, no edge-dock)";
+"已固定在桌面（点击解锁移动）" = "Pinned to desktop (click to unlock)";
+"解锁移动" = "Unlock";
+"固定桌面" = "Pin";
+"自由拖放、桌面固定与贴边吸附" = "Free Placement, Desktop Pin & Edge Snapping";
+"胶囊默认可自由放置在桌面任意位置并记住坐标；点击图钉按钮可在桌面锁定防误触且不贴边；拖近左、右、上边缘 14px 时可自动吸附半隐，也可在设置中关闭自动吸附。" = "Place the HUD freely anywhere on your desktop (position is saved); click the pin button to lock it in place without edge docking; drag within 14px of left, right, or top edges to dock and auto-peek (optional).";
+"悬浮胶囊独立于系统顶栏之外，默认可自由放置在桌面任意位置或点击图钉锁定；拖近左/右/上边缘 14px 内自动贴边并支持离开半隐。" = "Floating HUD stays visible outside the top menu bar: place freely anywhere on desktop or pin to lock; drag within 14px of left/right/top edges to dock and auto-hide.";

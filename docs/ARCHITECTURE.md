@@ -55,7 +55,7 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> CompactFree: 启动默认 / 无贴边 (368x88)
-    CompactFree --> CompactDocked: 拖拽释放距左/右/上边缘 <= 24px
+    CompactFree --> CompactDocked: 拖拽释放距左/右/上边缘 <= 14px
     CompactDocked --> DockedPeek: 启用 auto_hide_docked 且鼠标离开 > 550ms
     DockedPeek --> CompactDocked: 鼠标移入 Peek 感应条
     CompactDocked --> ExpandedDrawer: 点击展开迷你抽屉 (368x292)

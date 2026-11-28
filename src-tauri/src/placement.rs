@@ -19,7 +19,7 @@ pub fn clamp_position(work: Bounds, x: f64, y: f64, w: f64, h: f64) -> (i32, i32
 }
 
 pub fn default_hud_position(work: Bounds, scale: f64, w: f64, h: f64) -> (i32, i32) {
-    let margin = (24.0 * scale).round();
+    let margin = (40.0 * scale).round();
     let x = work.x + work.width - w - margin;
     let y = work.y + margin;
     clamp_position(work, x, y, w, h)
@@ -137,20 +137,23 @@ mod tests {
             width: 1920.0,
             height: 1000.0,
         };
-        let (edge_l, lx, _) = detect_dock_edge(work, 12.0, 300.0, 300.0, 64.0, 24.0, true);
+        let (edge_l, lx, _) = detect_dock_edge(work, 12.0, 300.0, 300.0, 64.0, 14.0, true);
         assert_eq!(edge_l, DockEdge::Left);
         assert_eq!(lx, 0);
 
-        let (edge_r, rx, _) = detect_dock_edge(work, 1610.0, 300.0, 300.0, 64.0, 24.0, true);
+        let (edge_r, rx, _) = detect_dock_edge(work, 1610.0, 300.0, 300.0, 64.0, 14.0, true);
         assert_eq!(edge_r, DockEdge::Right);
         assert_eq!(rx, 1620);
 
-        let (edge_t, _, ty) = detect_dock_edge(work, 700.0, 52.0, 300.0, 64.0, 24.0, true);
+        let (edge_t, _, ty) = detect_dock_edge(work, 700.0, 52.0, 300.0, 64.0, 14.0, true);
         assert_eq!(edge_t, DockEdge::Top);
         assert_eq!(ty, 40);
 
-        let (edge_none, _, _) = detect_dock_edge(work, 500.0, 300.0, 300.0, 64.0, 24.0, true);
+        let (edge_none, _, _) = detect_dock_edge(work, 40.0, 300.0, 300.0, 64.0, 14.0, true);
         assert_eq!(edge_none, DockEdge::None);
+
+        let (edge_disabled, _, _) = detect_dock_edge(work, 0.0, 300.0, 300.0, 64.0, 14.0, false);
+        assert_eq!(edge_disabled, DockEdge::None);
     }
 
     #[test]

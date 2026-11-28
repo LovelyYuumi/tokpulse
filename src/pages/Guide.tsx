@@ -186,10 +186,10 @@ export default function GuidePage() {
             desc={L("点击 ‹ / › 可在每一个活跃工具与子额度窗口之间切换（如 Codex 5h / 周、Gemini 周 / 5h、Claude/GPT 周 / 5h）；可在设置中开启「轮播跳过 100% 满额窗口」。")}
           />
           <GuideRow
-            icon="pin.slash"
+            icon="pin"
             tint={Theme.orange}
-            label={L("贴边吸附与自动半隐")}
-            desc={L("拖动胶囊靠近屏幕左、右或上边缘 24px 内将自动磁吸；开启自动半隐后鼠标离开会收起为状态条，悬停即滑出。")}
+            label={L("自由拖放、桌面固定与贴边吸附")}
+            desc={L("胶囊默认可自由放置在桌面任意位置并记住坐标；点击图钉按钮可在桌面锁定防误触且不贴边；拖近左、右、上边缘 14px 时可自动吸附半隐，也可在设置中关闭自动吸附。")}
           />
         </div>
       </GuideSection>

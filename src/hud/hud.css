@@ -87,6 +87,8 @@ html, body, #root {
   cursor: grab;
 }
 .hud-pill:active { cursor: grabbing; }
+.hud-pill.is-locked,
+.hud-pill.is-locked:active { cursor: default; }
 
 .hud-row-top,
 .hud-row-bot {
@@ -276,6 +278,14 @@ html, body, #root {
   background: var(--hud-hover);
   color: var(--hud-text-1);
 }
+.hud-icon-btn.is-pinned {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+:root[data-theme="light"] .hud-icon-btn.is-pinned {
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
 .hud-icon-btn:active { transform: scale(0.92); }
 .hud-icon-btn:focus-visible { outline: 1.5px solid #10b981; outline-offset: 1px; }
 
@@ -321,6 +331,8 @@ html, body, #root {
   border-bottom: 1px solid var(--hud-border);
 }
 .hud-exp-head:active { cursor: grabbing; }
+.hud-exp-head.is-locked,
+.hud-exp-head.is-locked:active { cursor: default; }
 .hud-exp-title {
   font-size: 11.5px;
   font-weight: 700;
@@ -415,6 +427,16 @@ html, body, #root {
   cursor: pointer;
 }
 .hud-pill-btn:hover { background: var(--hud-hover); }
+.hud-pill-btn.is-pinned {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.36);
+  color: #10b981;
+}
+:root[data-theme="light"] .hud-pill-btn.is-pinned {
+  background: rgba(5, 150, 105, 0.13);
+  border-color: rgba(5, 150, 105, 0.34);
+  color: #047857;
+}
 
 /* Instant portal tooltip inside HUD */
 .ui-tooltip {
