@@ -229,6 +229,11 @@ pub fn run() {
                     }
                 });
             }
+
+            let startup = app.state::<StartupWindow>();
+            if startup.manual && !startup.shown.swap(true, Ordering::SeqCst) {
+                panel::show(app.handle());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

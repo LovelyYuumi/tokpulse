@@ -30,7 +30,7 @@
         "skipTaskbar": false,
         "alwaysOnTop": false,
         "theme": "Dark",
-        "backgroundColor": "#0c0e14",
+        "backgroundColor": "#0E1013",
         "shadow": true,
         "focus": true
       },

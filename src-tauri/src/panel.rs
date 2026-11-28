@@ -15,6 +15,11 @@ pub fn show(app: &AppHandle) {
     if window.is_minimized().unwrap_or(false) {
         let _ = window.unminimize();
     }
+    #[cfg(windows)]
+    {
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_always_on_top(false);
+    }
     let _ = window.set_focus();
     let _ = app.emit_to(LABEL, "tokpulse://panel-shown", ());
 }
