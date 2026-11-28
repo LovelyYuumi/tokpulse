@@ -12,6 +12,7 @@ import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "./lib/privacyMask";
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
+import { formatQuotaWindowLabel, formatToolQuotaHeading } from "./lib/quotaLabel";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
 import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
@@ -359,7 +360,7 @@ function PulseStage({
 
           <div className="pulse-kpi">
             <div className="pulse-kpi-head">
-              <span>{lowest ? lowest.name : L("悬浮胶囊")}</span>
+              <span>{lowest ? formatToolQuotaHeading(lowest.name, lowest.quotaLabel) : L("悬浮胶囊")}</span>
               {inTauri ? (
                 <button
                   type="button"
@@ -511,8 +512,9 @@ function SignalTable({
               <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
                 {pct != null ? (
                   <>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, fontFamily: "var(--mono)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 10, fontFamily: "var(--mono)" }}>
                       <span style={{ color: pct <= 15 ? rgba(Theme.red) : T.primary, fontWeight: 600 }}>
+                        {m?.quotaLabel ? `${formatQuotaWindowLabel(m.quotaLabel)} · ` : ""}
                         {Math.round(pct)}%
                       </span>
                       {m?.reset != null && <span className="signal-sub">{Fmt.countdown(m.reset)}</span>}

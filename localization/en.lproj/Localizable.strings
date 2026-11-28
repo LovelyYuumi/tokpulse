@@ -853,5 +853,6 @@
 "已是最新版本" = "You're on the latest version";
 "更新检查失败: %@" = "Update check failed: %@";
 "更新说明" = "Release Notes";
+"订阅" = "Plan";
 "已启用应用内签名热更新（支持一键下载覆盖），同时保留 GitHub Releases 检查兜底。" = "Signed in-app hot updates enabled with automatic GitHub Releases fallback.";
 "外观、胶囊、自动更新与引擎诊断" = "Appearance, capsule HUD, updates & engine diagnostics";

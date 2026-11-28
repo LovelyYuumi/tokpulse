@@ -17,6 +17,7 @@ import {
 } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
 import { usePrefsVersion } from "../lib/prefs";
+import { formatQuotaWindowLabel, formatToolQuotaHeading } from "../lib/quotaLabel";
 import { useUsageStore } from "../lib/store";
 import { openMainWindow } from "../lib/surface";
 import { Icon } from "../ui/Icon";
@@ -186,7 +187,30 @@ export function HudCapsule() {
   }
 
   if (expanded) {
-    const top4 = tools.slice(0, 4);
+    const expandedRows = tools.flatMap((tool) => {
+      if (tool.windows.length > 0) {
+        return tool.windows.map((w, idx) => ({
+          key: `${tool.id}:${w.id}`,
+          label: formatToolQuotaHeading(tool.name, w.label),
+          tps: idx === 0 ? tool.tps : null,
+          remainingPct: w.remainingPct as number | null,
+          todayTokens: tool.todayTokens,
+          reset: w.reset,
+          health: w.health,
+        }));
+      }
+      return [
+        {
+          key: tool.id,
+          label: tool.name,
+          tps: tool.tps,
+          remainingPct: tool.remainingPct,
+          todayTokens: tool.todayTokens,
+          reset: tool.reset,
+          health: tool.health,
+        },
+      ];
+    });
     return (
       <div className="hud-stage" onMouseEnter={onEnter} onMouseLeave={onLeave}>
         <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`} style={{ opacity }}>
@@ -210,26 +234,28 @@ export function HudCapsule() {
           </div>
 
           <div className="hud-exp-list">
-            {top4.length ? (
-              top4.map((tool) => {
-                const barColor = healthColor(tool.health);
-                const barWidth = tool.remainingPct != null ? tool.remainingPct : 100;
+            {expandedRows.length ? (
+              expandedRows.map((row) => {
+                const barColor = healthColor(row.health);
+                const barWidth = row.remainingPct != null ? row.remainingPct : 100;
                 return (
-                  <div key={tool.id} className="hud-exp-row">
+                  <div key={row.key} className="hud-exp-row">
                     <div className="hud-exp-meta">
-                      <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{tool.name}</span>
-                      {tool.tps != null && (
-                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)" }}>
-                          {Fmt.tps(tool.tps)}
+                      <span style={{ fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {row.label}
+                      </span>
+                      {row.tps != null && (
+                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)", flex: "none" }}>
+                          {Fmt.tps(row.tps)}
                         </span>
                       )}
                       <div style={{ flex: 1 }} />
-                      <span style={{ fontFamily: "var(--mono)", fontWeight: 600, color: tool.health === "critical" ? "#ef4444" : "var(--text-primary)" }}>
-                        {tool.remainingPct != null ? `${Math.round(tool.remainingPct)}%` : Fmt.human(tool.todayTokens)}
+                      <span style={{ fontFamily: "var(--mono)", fontWeight: 600, color: row.health === "critical" ? "#ef4444" : "var(--text-primary)", flex: "none" }}>
+                        {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
                       </span>
-                      {tool.reset != null && (
-                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)" }}>
-                          · {Fmt.countdown(tool.reset)}
+                      {row.reset != null && (
+                        <span style={{ fontSize: 9.5, fontFamily: "var(--mono)", color: "var(--text-tertiary)", flex: "none" }}>
+                          · {Fmt.countdown(row.reset)}
                         </span>
                       )}
                     </div>
@@ -268,6 +294,10 @@ export function HudCapsule() {
     );
   }
 
+  const compactLabel = activeTool
+    ? formatToolQuotaHeading(activeTool.name, activeTool.quotaLabel)
+    : "TokPulse";
+
   return (
     <div
       className="hud-stage"
@@ -282,12 +312,24 @@ export function HudCapsule() {
         style={{ opacity }}
         onMouseDown={startDrag}
         onDoubleClick={() => void openMainWindow("today")}
-        title={L("拖动可移动并贴边；双击打开主面板；滚轮切换工具")}
+        title={
+          activeTool && activeTool.remainingPct != null
+            ? `${compactLabel} · ${Math.round(activeTool.remainingPct)}%${activeTool.reset != null ? ` · ${Fmt.countdown(activeTool.reset)}` : ""} (${L("拖动可移动并贴边；双击打开主面板；滚轮切换工具")})`
+            : L("拖动可移动并贴边；双击打开主面板；滚轮切换工具")
+        }
       >
         <span className={`hud-dot ${overallHealth}`} />
         <div className="hud-main">
           <div className="hud-top-row">
-            <span className="hud-tool-name">{activeTool ? activeTool.name : "TokPulse"}</span>
+            <span className="hud-tool-name">
+              {activeTool
+                ? activeTool.quotaLabel && activeTool.id === "gemini"
+                  ? formatQuotaWindowLabel(activeTool.quotaLabel)
+                  : activeTool.quotaLabel
+                    ? compactLabel
+                    : activeTool.name
+                : "TokPulse"}
+            </span>
             <span className="hud-pct" style={{ color: activeTool?.health === "critical" ? "#ef4444" : "var(--text-primary)" }}>
               {activeTool
                 ? activeTool.remainingPct != null

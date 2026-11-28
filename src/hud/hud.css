@@ -232,7 +232,20 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--fg-rgb) / 0.18) transparent;
+}
+
+.hud-exp-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.hud-exp-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgb(var(--fg-rgb) / 0.18);
 }
 
 .hud-exp-row {

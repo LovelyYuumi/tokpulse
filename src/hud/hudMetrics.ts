@@ -3,12 +3,23 @@ import type { RangeKey, TokenUsageRange, Usage } from "../lib/types.ts";
 
 export type HealthLevel = "healthy" | "warn" | "critical" | "neutral";
 
+export interface HudQuotaWindow {
+  id: string;
+  label: string;
+  remainingPct: number;
+  reset: number | null;
+  stale: boolean;
+  health: HealthLevel;
+}
+
 export interface HudToolEntry {
   id: string;
   name: string;
   remainingPct: number | null;
   reset: number | null;
   stale: boolean;
+  quotaLabel: string | null;
+  windows: HudQuotaWindow[];
   todayTokens: number;
   todayCost: number;
   tps: number | null;
@@ -49,6 +60,109 @@ function validTps(perf: { tps?: number; n?: number } | null | undefined): number
   return perf.tps;
 }
 
+interface RawQuotaCandidate {
+  id: string;
+  label: string;
+  used: number;
+  reset: number | null;
+  stale: boolean;
+}
+
+interface QuotaSummary {
+  remainingPct: number | null;
+  reset: number | null;
+  stale: boolean;
+  quotaLabel: string | null;
+  health: HealthLevel;
+  windows: HudQuotaWindow[];
+}
+
+function buildQuotaSummary(
+  candidates: RawQuotaCandidate[],
+  alertThreshold: number,
+  nowMs: number,
+): QuotaSummary {
+  const active = candidates.filter((c) => !isResetExpired(c.stale, c.reset, nowMs));
+  const windows: HudQuotaWindow[] = active.map((c) => {
+    const remainingPct = Math.max(0, Math.min(100, 100 - c.used));
+    return {
+      id: c.id,
+      label: c.label,
+      remainingPct,
+      reset: c.reset,
+      stale: c.stale,
+      health: classifyHealth(remainingPct, c.stale, alertThreshold),
+    };
+  });
+
+  if (windows.length === 0) {
+    const fallback = candidates[0];
+    return {
+      remainingPct: null,
+      reset: fallback?.reset ?? null,
+      stale: candidates.length > 0,
+      quotaLabel: null,
+      health: "neutral",
+      windows: [],
+    };
+  }
+
+  const fresh = windows.filter((w) => !w.stale);
+  const pool = fresh.length > 0 ? fresh : windows;
+  // Always pair remainingPct, reset, stale, and quotaLabel from the SAME winning window.
+  const lowest = pool.reduce((best, cur) => {
+    if (cur.remainingPct !== best.remainingPct) {
+      return cur.remainingPct < best.remainingPct ? cur : best;
+    }
+    if (cur.reset != null && (best.reset == null || cur.reset < best.reset)) {
+      return cur;
+    }
+    return best;
+  });
+
+  return {
+    remainingPct: lowest.remainingPct,
+    reset: lowest.reset,
+    stale: lowest.stale,
+    quotaLabel: lowest.label,
+    health: lowest.health,
+    windows,
+  };
+}
+
+interface ProviderQuotaLike {
+  available?: boolean;
+  stale?: boolean;
+  windows?: Array<{
+    id?: string;
+    title?: string;
+    used_pct?: number;
+    usage_known?: boolean;
+    reset?: number | null;
+  }>;
+}
+
+function providerQuotaCandidates(quota: ProviderQuotaLike | null | undefined): RawQuotaCandidate[] {
+  if (!quota?.available) return [];
+  const stale = quota.stale === true;
+  const out: RawQuotaCandidate[] = [];
+  for (const [idx, w] of (quota.windows ?? []).entries()) {
+    if (typeof w.used_pct !== "number" || !Number.isFinite(w.used_pct) || w.usage_known === false) {
+      continue;
+    }
+    const label = (w.title || w.id || "").trim();
+    if (!label) continue;
+    out.push({
+      id: w.id || `${idx}`,
+      label,
+      used: w.used_pct,
+      reset: typeof w.reset === "number" ? w.reset : null,
+      stale,
+    });
+  }
+  return out;
+}
+
 interface ExtractorSpec {
   id: string;
   name: string;
@@ -56,7 +170,6 @@ interface ExtractorSpec {
 }
 
 const TOKEN_TOOLS: { id: string; key: string; name: string }[] = [
-  { id: "gemini", key: "gemini", name: "Gemini" },
   { id: "qodercli", key: "qodercli", name: "Qoder CLI" },
   { id: "qodercli_cn", key: "qodercli_cn", name: "Qoder CN" },
   { id: "hermes", key: "hermes", name: "Hermes" },
@@ -74,8 +187,6 @@ const TOKEN_TOOLS: { id: string; key: string; name: string }[] = [
   { id: "musecode", key: "musecode", name: "Muse Code" },
   { id: "cmdcode", key: "cmdcode", name: "Command Code" },
   { id: "copilot", key: "copilot", name: "Copilot" },
-  { id: "devin", key: "devin", name: "Devin" },
-  { id: "minimax", key: "minimax", name: "MiniMax" },
 ];
 
 const QUOTA_EXTRACTORS: ExtractorSpec[] = [
@@ -90,26 +201,20 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const todayCost = r?.cost ?? 0;
       const tps = validTps(r?.perf);
 
-      const candidates: { used: number; reset: number | null; stale: boolean }[] = [];
-      if (c.q5 != null) candidates.push({ used: c.q5, reset: c.q5_reset ?? null, stale: c.q5_stale === true });
-      if (c.q7 != null) candidates.push({ used: c.q7, reset: c.q7_reset ?? null, stale: c.q7_stale === true });
-      const active = candidates.filter((x) => !isResetExpired(x.stale, x.reset, nowMs));
-      const rem = active.length
-        ? Math.min(...active.map((x) => Math.max(0, Math.min(100, 100 - x.used))))
-        : null;
-      const primary = active[0] ?? candidates[0];
-      const stale = active.length === 0 && candidates.length > 0 ? true : Boolean(primary?.stale);
-      if (todayTokens === 0 && rem == null) return null;
+      const candidates: RawQuotaCandidate[] = [];
+      if (c.q5 != null) candidates.push({ id: "claude-5h", label: "5h", used: c.q5, reset: c.q5_reset ?? null, stale: c.q5_stale === true });
+      if (c.q7 != null) candidates.push({ id: "claude-week", label: "week", used: c.q7, reset: c.q7_reset ?? null, stale: c.q7_stale === true });
+      if (c.qf != null) candidates.push({ id: "claude-fable", label: "fable", used: c.qf, reset: c.qf_reset ?? null, stale: c.qf_stale === true });
+
+      const q = buildQuotaSummary(candidates, threshold, nowMs);
+      if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "claude",
         name: "Claude Code",
-        remainingPct: rem,
-        reset: primary?.reset ?? null,
-        stale,
+        ...q,
         todayTokens,
         todayCost,
         tps,
-        health: classifyHealth(rem, stale, threshold),
       };
     },
   },
@@ -128,26 +233,43 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const todayCost = (r?.cost ?? 0) + (res?.cost ?? 0);
       const tps = validTps(r?.perf);
 
-      const candidates: { used: number; reset: number | null; stale: boolean }[] = [];
-      if (x.p5 != null) candidates.push({ used: x.p5, reset: x.r5 ?? null, stale: x.p5_stale === true });
-      if (x.pw != null) candidates.push({ used: x.pw, reset: x.rw ?? null, stale: x.pw_stale === true });
-      const active = candidates.filter((q) => !isResetExpired(q.stale, q.reset, nowMs));
-      const rem = active.length
-        ? Math.min(...active.map((q) => Math.max(0, Math.min(100, 100 - q.used))))
-        : null;
-      const primary = active[0] ?? candidates[0];
-      const stale = active.length === 0 && candidates.length > 0 ? true : Boolean(primary?.stale);
-      if (todayTokens === 0 && rem == null) return null;
+      const candidates: RawQuotaCandidate[] = [];
+      if (x.p5 != null) candidates.push({ id: "codex-5h", label: "5h", used: x.p5, reset: x.r5 ?? null, stale: x.p5_stale === true });
+      if (x.pw != null) candidates.push({ id: "codex-week", label: "week", used: x.pw, reset: x.rw ?? null, stale: x.pw_stale === true });
+
+      const q = buildQuotaSummary(candidates, threshold, nowMs);
+      if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "codex",
         name: "Codex",
-        remainingPct: rem,
-        reset: primary?.reset ?? null,
-        stale,
+        ...q,
         todayTokens,
         todayCost,
         tps,
-        health: classifyHealth(rem, stale, threshold),
+      };
+    },
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    extract: (usage, range, nowMs, threshold) => {
+      const g = usage.gemini as { ranges?: Record<string, any> } | undefined;
+      const rk = range === "all" ? "year" : range;
+      const r = g?.ranges?.[rk];
+      const todayTokens = r ? (r.in ?? 0) + (r.out ?? 0) + (r.cached ?? 0) + (r.thoughts ?? 0) : 0;
+      const todayCost = Number(r?.cost ?? 0);
+      const tps = validTps(r?.perf);
+
+      const ag = usage.antigravity as ProviderQuotaLike | undefined;
+      const q = buildQuotaSummary(providerQuotaCandidates(ag), threshold, nowMs);
+      if (todayTokens === 0 && q.remainingPct == null && !(r?.sessions > 0)) return null;
+      return {
+        id: "gemini",
+        name: q.windows.length > 0 ? "Gemini / Antigravity" : "Gemini",
+        ...q,
+        todayTokens,
+        todayCost,
+        tps,
       };
     },
   },
@@ -165,18 +287,16 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const pct = typeof g.pct === "number" ? g.pct : null;
       const reset = typeof g.reset === "number" ? g.reset : null;
       const stale = g.stale === true;
-      const rem = pct != null && !isResetExpired(stale, reset, nowMs) ? Math.max(0, Math.min(100, 100 - pct)) : null;
-      if (todayTokens === 0 && rem == null && !(r?.sessions > 0)) return null;
+      const candidates: RawQuotaCandidate[] = pct != null ? [{ id: "grok-week", label: "week", used: pct, reset, stale }] : [];
+      const q = buildQuotaSummary(candidates, threshold, nowMs);
+      if (todayTokens === 0 && q.remainingPct == null && !(r?.sessions > 0)) return null;
       return {
         id: "grok",
         name: "Grok",
-        remainingPct: rem,
-        reset,
-        stale,
+        ...q,
         todayTokens,
         todayCost,
         tps,
-        health: classifyHealth(rem, stale, threshold),
       };
     },
   },
@@ -191,30 +311,37 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const todayTokens = sumTokens(r);
       const todayCost = r?.cost ?? 0;
       const tps = validTps(r?.perf);
-      const p5 = typeof k.p5 === "number" ? k.p5 : null;
-      const pw = typeof k.pw === "number" ? k.pw : null;
-      const r5 = typeof k.r5 === "number" ? k.r5 : null;
-      const rw = typeof k.rw === "number" ? k.rw : null;
-      const candidates = [
-        ...(p5 != null ? [{ used: p5, reset: r5, stale: k.p5_stale === true }] : []),
-        ...(pw != null ? [{ used: pw, reset: rw, stale: k.pw_stale === true }] : []),
-      ].filter((q) => !isResetExpired(q.stale, q.reset, nowMs));
-      const rem = candidates.length ? Math.min(...candidates.map((q) => Math.max(0, Math.min(100, 100 - q.used)))) : null;
-      const stale = Boolean(candidates[0]?.stale);
-      if (todayTokens === 0 && rem == null) return null;
+      const candidates: RawQuotaCandidate[] = [];
+      if (typeof k.p5 === "number") {
+        candidates.push({ id: "kimi-5h", label: "5h", used: k.p5, reset: typeof k.r5 === "number" ? k.r5 : null, stale: k.p5_stale === true });
+      }
+      if (typeof k.pw === "number") {
+        candidates.push({ id: "kimi-sub", label: "subscription", used: k.pw, reset: typeof k.rw === "number" ? k.rw : null, stale: k.pw_stale === true });
+      }
+      const q = buildQuotaSummary(candidates, threshold, nowMs);
+      if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "kimicode",
         name: "Kimi Code",
-        remainingPct: rem,
-        reset: candidates[0]?.reset ?? null,
-        stale,
+        ...q,
         todayTokens,
         todayCost,
         tps,
-        health: classifyHealth(rem, stale, threshold),
       };
     },
   },
+];
+
+const PROVIDER_QUOTA_ONLY: { id: string; key: string; name: string }[] = [
+  { id: "cursor", key: "cursor", name: "Cursor" },
+  { id: "zed", key: "zed", name: "Zed" },
+  { id: "sub2api", key: "sub2api", name: "Sub2API" },
+  { id: "zai", key: "zai", name: "z.ai / GLM" },
+];
+
+const TOKEN_AND_QUOTA_TOOLS: { id: string; key: string; name: string }[] = [
+  { id: "devin", key: "devin", name: "Devin" },
+  { id: "minimax", key: "minimax", name: "MiniMax Code" },
 ];
 
 export function extractHudTools(
@@ -225,50 +352,66 @@ export function extractHudTools(
 ): HudToolEntry[] {
   if (!usage) return [];
   const list: HudToolEntry[] = [];
+  const rk = range === "all" ? "year" : range;
 
   for (const spec of QUOTA_EXTRACTORS) {
     const item = spec.extract(usage, range, nowMs, alertThreshold);
     if (item) list.push(item);
   }
 
-  for (const t of TOKEN_TOOLS) {
-    const stat = usage[t.key] as { ranges?: Record<string, any> } | undefined;
-    const r = stat?.ranges?.[range === "all" ? "year" : range];
-    if (!r) continue;
-    let tok = 0;
-    if (t.id === "gemini") {
-      tok = (r.in ?? 0) + (r.out ?? 0) + (r.cached ?? 0) + (r.thoughts ?? 0);
-    } else if (t.id === "copilot") {
-      tok = (r.out ?? 0) + (r.reason ?? 0);
-    } else {
-      tok = sumTokens(r);
-    }
-    const cost = Number(r.cost ?? 0);
-    const tps = validTps(r.perf);
-    let rem: number | null = null;
-    let reset: number | null = null;
-    let stale = false;
-    if (t.id === "gemini") {
-      const ag = usage.antigravity as { available?: boolean; stale?: boolean; windows?: any[] } | undefined;
-      if (ag?.available && !ag.stale) {
-        const ws = (ag.windows ?? []).filter((w) => typeof w.used_pct === "number" && w.usage_known !== false);
-        if (ws.length) {
-          rem = Math.min(...ws.map((w) => Math.max(0, Math.min(100, 100 - w.used_pct))));
-          reset = ws[0].reset ?? null;
-        }
-      }
-    }
-    if (tok === 0 && rem == null && !(r.sessions > 0)) continue;
+  for (const t of TOKEN_AND_QUOTA_TOOLS) {
+    const stat = usage[t.key] as { ranges?: Record<string, any>; quota?: ProviderQuotaLike } | undefined;
+    if (!stat) continue;
+    const r = stat.ranges?.[rk] as TokenUsageRange | undefined;
+    const tok = sumTokens(r);
+    const cost = Number(r?.cost ?? 0);
+    const tps = validTps(r?.perf);
+    const q = buildQuotaSummary(providerQuotaCandidates(stat.quota), thresholdOrDefault(alertThreshold), nowMs);
+    if (tok === 0 && q.remainingPct == null && !((r?.sessions ?? 0) > 0)) continue;
     list.push({
       id: t.id,
       name: t.name,
-      remainingPct: rem,
-      reset,
-      stale,
+      ...q,
       todayTokens: tok,
       todayCost: cost,
       tps,
-      health: classifyHealth(rem, stale, alertThreshold),
+    });
+  }
+
+  for (const p of PROVIDER_QUOTA_ONLY) {
+    const quota = usage[p.key] as ProviderQuotaLike | undefined;
+    const q = buildQuotaSummary(providerQuotaCandidates(quota), thresholdOrDefault(alertThreshold), nowMs);
+    if (q.remainingPct == null) continue;
+    list.push({
+      id: p.id,
+      name: p.name,
+      ...q,
+      todayTokens: 0,
+      todayCost: 0,
+      tps: null,
+    });
+  }
+
+  for (const t of TOKEN_TOOLS) {
+    const stat = usage[t.key] as { ranges?: Record<string, any> } | undefined;
+    const r = stat?.ranges?.[rk];
+    if (!r) continue;
+    const tok = t.id === "copilot" ? (r.out ?? 0) + (r.reason ?? 0) : sumTokens(r);
+    const cost = Number(r.cost ?? 0);
+    const tps = validTps(r.perf);
+    if (tok === 0 && !(r.sessions > 0)) continue;
+    list.push({
+      id: t.id,
+      name: t.name,
+      remainingPct: null,
+      reset: null,
+      stale: false,
+      quotaLabel: null,
+      windows: [],
+      todayTokens: tok,
+      todayCost: cost,
+      tps,
+      health: "neutral",
     });
   }
 
@@ -280,6 +423,10 @@ export function extractHudTools(
     if ((a.remainingPct != null) !== (b.remainingPct != null)) return a.remainingPct != null ? -1 : 1;
     return b.todayTokens - a.todayTokens;
   });
+}
+
+function thresholdOrDefault(v: number): number {
+  return Number.isFinite(v) ? v : 20;
 }
 
 export function summarizeTelemetry(
