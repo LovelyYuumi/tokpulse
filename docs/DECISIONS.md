@@ -47,3 +47,15 @@
 ## ADR-007：v0.1.0 范围克制（MVP 聚焦核心遥测与悬浮交互）
 
 - **决策**：v0.1.0 完整交付 33 款工具卡片、实时速度与费用、6 档时间范围、Analytics 热力图/模型/项目面板、7 天额度历史、项目足迹、PNG 分享图与悬浮胶囊；将 **久坐提醒**、**Wrapped 年度总结** 与 **多设备 Git Sync** 明确延后至后续迭代，避免首版过度膨胀。
+
+## ADR-008：双轨应用内自动更新（Tauri Signed Updater + GitHub Releases Fallback）
+
+- **背景**：桌面客户端需要便捷的版本升级体验，但本地开发环境、未签名测试构建或某些网络环境下 `latest.json` 可能不可用。
+- **决策**：引入 `tauri-plugin-updater` + `tauri-plugin-process`，将 Ed25519 公钥写入 `tauri.conf.json`、私钥托管于 GitHub Actions Secrets（通过 [`scripts/generate-latest-json.py`](../scripts/generate-latest-json.py) 在发版时自动生成签名清单），同时在 [`src/lib/updater.tsx`](../src/lib/updater.tsx) 内置 GitHub Releases API 兜底检测与一键下载。
+- **收益**：正式签名版可享零感下载+重启覆盖更新；开发期与非签名包依然具备版本提醒与直达下载体验。
+
+## ADR-009：精密脉动仪（Precision Telemetry Studio）视觉体系重构
+
+- **背景**：初版延续了 Tokei 的顶部导航+底层渐变边框卡片布局，视觉辨识度不足。
+- **决策**：重构为左导航 Rail + 顶部「实时脉搏示波主舞台」+ 「卡片 / 信号表」双视图 + 一键隐私脱敏，统一采用哑光炭岩深色（`#0E1013` / `#161A20`）与精密陶瓷浅色（`#ECEEF2` / `#F8F9FB`）配青碧信号色 `#2DD4BF`，将品牌色收敛为左侧 3px 细信号条与刻度水位条。
+- **收益**：在视觉上与 Tokei 彻底拉开差距，同时新增高密度信号巡检表与截图防泄漏隐私开关，更贴合专业遥测仪表定位。

@@ -3,6 +3,7 @@
 // Gemini/Antigravity、Grok Bot 的卡片也引用这里的 ProviderQuotaContent。
 import * as Fmt from "../lib/fmt";
 import { data, L } from "../lib/i18n";
+import { maskAccountLabel, privacyMaskEnabled } from "../lib/privacyMask";
 import { getRange, tokenRange, totalTokens, type Ranges, type TokenUsageRange, type TokenUsageStat } from "../lib/types";
 import { Icon } from "../ui/Icon";
 import {
@@ -102,9 +103,10 @@ export function ProviderQuotaContent({ quota, tint }: { quota: ProviderQuotaStat
           {quota.plan && <ProviderQuotaPill text={quota.plan} tint={tint} />}
           {quota.account && (
             <span
+              className="privacy-sensitive"
               style={{ fontSize: fs(9), fontFamily: MONO, color: T.tertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
             >
-              {quota.account}
+              {maskAccountLabel(quota.account, privacyMaskEnabled())}
             </span>
           )}
         </HStack>

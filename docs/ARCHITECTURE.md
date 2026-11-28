@@ -127,6 +127,6 @@ stateDiagram-v2
    - Python：`python -m unittest tests.test_daemon -v`
    - 前端：`pnpm build`（含 `tsc` + `scripts/check-i18n.mjs` + `vite build`）与 `pnpm test`
    - Rust：`cargo test --locked --lib`（覆盖 `daemon.rs`、`placement.rs`、`snapshot.rs`、`store.rs`）
-2. **`build-windows`**：下载官方 Python 3.12.10 embeddable (`amd64`) 到 `src-tauri/python/`，安装 `zstandard` 与 `cryptography==50.0.1` 并修改 `._pth` 启用 `site-packages`（通过嵌入 Python 自检 `sqlite3` / `zstandard` / `cryptography`），随后使用叠加配置 [`src-tauri/tauri.windows-bundle.conf.json`](../src-tauri/tauri.windows-bundle.conf.json) 执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json` 将 `python/` 一并打入资源目录。
-3. **`build-macos` 矩阵**：分别为 `aarch64-apple-darwin`（`arm64`）与 `x86_64-apple-darwin` 构建 `.dmg`。
-4. **`release`**：仅在推送 `refs/tags/v*` 时汇总上传 `.exe` 与 `.dmg` 并生成 GitHub Release。
+2. **`build-windows`**：下载官方 Python 3.12.10 embeddable (`amd64`) 到 `src-tauri/python/`，安装 `zstandard` 与 `cryptography==50.0.1` 并修改 `._pth` 启用 `site-packages`（通过嵌入 Python 自检 `sqlite3` / `zstandard` / `cryptography`），使用 [`src-tauri/tauri.windows-bundle.conf.json`](../src-tauri/tauri.windows-bundle.conf.json) 将 `python/` 一并打入资源目录；当配置了 `TAURI_SIGNING_PRIVATE_KEY` Secret 时叠加 [`src-tauri/tauri.updater.conf.json`](../src-tauri/tauri.updater.conf.json) 生成 `.exe.sig`。
+3. **`build-macos` 矩阵**：分别为 `aarch64-apple-darwin`（`arm64`）与 `x86_64-apple-darwin` 构建 `.dmg`；存在签名密钥时同时生成并重命名 `TokPulse_<arch>.app.tar.gz` 与 `.sig` 避免跨架构覆盖。
+4. **`release`**：仅在推送 `refs/tags/v*` 时汇总产物，执行 [`scripts/generate-latest-json.py`](../scripts/generate-latest-json.py) 生成 Tauri v2 `latest.json` 并通过 `softprops/action-gh-release@v2` 发布 GitHub Release。

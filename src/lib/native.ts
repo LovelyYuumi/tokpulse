@@ -98,3 +98,13 @@ export async function fetchEngineDiagnostics(): Promise<EngineDiagnostics | null
   if (!inTauri) return null;
   return (await call<EngineDiagnostics>("get_engine_diagnostics")) ?? null;
 }
+
+export async function fetchPlatformInfo(): Promise<[string, string]> {
+  if (inTauri) {
+    const info = await call<[string, string]>("get_platform_info");
+    if (info) return info;
+  }
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
+  if (ua.includes("mac")) return ["macos", ua.includes("arm") ? "aarch64" : "x86_64"];
+  return ["windows", "x86_64"];
+}

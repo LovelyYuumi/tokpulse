@@ -10,10 +10,10 @@ export const ROUNDED = "var(--sans)";
 /** 图表整体高度（含图例和横轴刻度），同 `.frame(height: 235)`。 */
 export const CHART_HEIGHT = 235;
 
-/** 网格线、刻度线的颜色（Color.white.opacity(x)）。 */
-export const GRID_X = "rgba(255, 255, 255, 0.06)";
-export const GRID_Y = "rgba(255, 255, 255, 0.08)";
-export const AXIS_TICK = "rgba(255, 255, 255, 0.18)";
+/** 网格线、刻度线的颜色（自适应浅色/深色主题）。 */
+export const GRID_X = fill(0.08);
+export const GRID_Y = fill(0.11);
+export const AXIS_TICK = fill(0.24);
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -94,8 +94,9 @@ export function HoverBubble({ width, left, top, children }: { width: number; lef
         width,
         padding: "6px 7px",
         borderRadius: 7,
-        background: "rgba(26, 28, 36, 0.96)",
-        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.32), inset 0 0 0 0.75px rgba(255, 255, 255, 0.14)",
+        background: "var(--bg-elevated)",
+        border: "1px solid var(--border-strong)",
+        boxShadow: "var(--shadow-card)",
         display: "flex",
         flexDirection: "column",
         gap: 3,

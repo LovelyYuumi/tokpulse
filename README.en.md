@@ -52,13 +52,17 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 - **Native FS Watcher**: Rust `notify` recursively watches AI tool session/log directories with 1.8 s debounced refresh triggers (`tokpulse://fs-activity`).
 - **Single-Source Snapshot Sharing**: The main `panel` collects once and publishes snapshots through Rust `SnapshotStore` (`tokpulse://usage-state`), so the HUD stays lightweight without duplicate parsing.
 
-### 4. Dashboard, Quota Curves & Share Cards
-- **Hero Telemetry Strip**: At-a-glance total tokens, public-API cost estimate, live `tok/s` output speed, lowest-quota health badge, and HUD toggle.
-- **6 Time Ranges**: Today, Yesterday, This Week, Last Week, This Month, This Year (with drag-and-drop / pinned card ordering and visibility toggles).
+### 4. Precision Telemetry Studio Interface
+- **Left Navigation Rail + Live Pulse Oscilloscope Stage**: Matte anodized charcoal-slate dark mode (and crisp ceramic light mode) featuring a recessed real-time `tok/s` oscilloscope waveform, 6 time ranges, headline KPIs, and capsule toggle.
+- **Cards / Signal Table Dual View + Privacy Mask**: Rebuilt tool faceplates with 3px color signal strips and calibrated tick bars; switch instantly between **Cards** and a high-density **Signals** table (expandable inline), plus a one-click **Privacy Mask** toggle in the rail dock to hide account emails.
 - **Deep Views**: Model & provider breakdown, project usage, annual activity heatmap, 7-day quota history curves, project trail explorer, and one-click PNG share cards.
 - **Bilingual & Dual-Theme**: Built-in Simplified Chinese & English (`zh` / `en`), Dark / Light / System themes, and `tabular-nums` numeric alignment.
 
-### 5. Privacy First · Zero Telemetry
+### 5. Dual-Track In-App Auto-Updater
+- **Signed In-App Updates**: Integrates `tauri-plugin-updater` + `tauri-plugin-process` with Ed25519 signature verification (`latest.json`) for one-click download and relaunch.
+- **GitHub Releases Fallback**: Automatically falls back to querying the GitHub Releases API for platform-matching installers when signed updater artifacts are unavailable.
+
+### 6. Privacy First · Zero Telemetry
 - All log scanning and cost estimation happen strictly locally; **upstream remote telemetry reporting has been completely removed**.
 - Provider API keys (Sub2API, z.ai / GLM, MiniMax) are stored exclusively in the OS credential store (Windows Credential Manager / macOS Keychain) and injected into collector env only when non-local quota queries are enabled.
 
@@ -151,9 +155,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 
 ## Roadmap
 
-- **v0.1.0 (Delivered)**: Cross-platform Tauri 2 dual-window desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, dual themes & zh/en localization, zero telemetry & OS keyring integration.
+- **v0.1.0 (Delivered)**: Cross-platform Tauri 2 dual-window desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI (left rail, oscilloscope stage, Cards/Signals dual view, privacy mask), dual-track signed auto-updater, zero telemetry & OS keyring integration.
 - **Planned (v0.2+)**:
-  - Finalize CI installer packaging parity (Tauri crate/JS version alignment & Windows embedded Python resource bundling), code signing / notarization, and in-app auto-updater;
+  - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
   - Multi-device sync, Wrapped yearly recap, and optional posture/break reminders.
 

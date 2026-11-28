@@ -28,15 +28,16 @@ tokpulse/
 │   ├── pricing.json              # 模型单价目录
 │   └── pricing_overrides.json    # 本地单价覆盖配置
 ├── src-tauri/
-│   ├── tauri.conf.json           # Tauri 2 配置（panel & hud 双窗口、NSIS/DMG、macOSPrivateApi）
+│   ├── tauri.conf.json           # Tauri 2 配置（panel & hud 双窗口、updater 公钥与 endpoint、NSIS/DMG）
 │   ├── tauri.windows-bundle.conf.json # Windows 发布包叠加配置（额外打入内嵌 python/ 运行时）
+│   ├── tauri.updater.conf.json   # CI 发布叠加配置（启用 createUpdaterArtifacts 签名产物）
 │   ├── Cargo.toml / Cargo.lock   # Rust 依赖与 release profile
 │   ├── capabilities/
-│   │   ├── default.json          # panel 主窗口权限范围
+│   │   ├── default.json          # panel 主窗口权限范围（含 updater/process）
 │   │   └── hud.json              # hud 悬浮窗权限范围
 │   ├── icons/                    # 多分辨率 PNG + icon.ico + icon.icns
 │   └── src/
-│       ├── lib.rs                # App 构建入口、32 个 Command 注册、系统托盘与全局插件
+│       ├── lib.rs                # App 构建入口、33 个 Command 注册、系统托盘与全局插件
 │       ├── main.rs               # 二进制入口（调用 tokpulse_lib::run）
 │       ├── daemon.rs             # 常驻 Python Worker 进程托管、RPC 收发、异常重启与冷启动回退
 │       ├── watcher.rs            # notify 递归文件监听（21+ 日志目录，1.8s 防抖发射 tokpulse://fs-activity）
@@ -48,8 +49,8 @@ tokpulse/
 │       ├── power.rs              # Windows/macOS 防休眠（KeepAwake）控制
 │       └── grok_auth.rs          # Grok Bot 授权状态探测与触发
 ├── src/
-│   ├── main.tsx                  # React 入口：依据 ?surface=hud 分流渲染 HudCapsule 或主面板 App
-│   ├── App.tsx                   # 主面板外壳、Header、HeroStrip 实时遥测条、6 档时间范围、5 个子页面切换
+│   ├── main.tsx                  # React 入口：依据 ?surface=hud 分流渲染 HudCapsule 或主面板 App（含隐私遮罩初始化）
+│   ├── App.tsx                   # 精密脉动仪主壳：左导航 Rail、更新横幅、示波主舞台、卡片/信号表双视图
 │   ├── hud/
 │   │   ├── HudCapsule.tsx        # 悬浮胶囊视图（Compact / Expanded / Docked Peek 三态 + Sparkline）
 │   │   ├── hudMetrics.ts         # 遥测聚合、健康状态判定（healthy/warn/critical）、速率采样队列
@@ -62,18 +63,21 @@ tokpulse/
 │   │   ├── Dashboard.tsx         # 数据面板（模型/供应商/项目/热力图）
 │   │   ├── Projects.tsx          # 项目足迹
 │   │   ├── QuotaHistory.tsx      # 7 天额度历史曲线
-│   │   └── Settings.tsx          # 设置页 + settings/{HudSettingsSection,MaintenanceSections,PrivacySection,ProviderQuotaSection,...}
-│   ├── lib/                      # collector, hudPrefs, i18n, store, prefs, native, surface, themeMode, quotaDetail/History, share...
+│   │   └── Settings.tsx          # 设置页 + settings/{UpdateSection,HudSettingsSection,MaintenanceSections,PrivacySection,ProviderQuotaSection,...}
+│   ├── lib/                      # collector, updater, semver, privacyMask, hudPrefs, i18n, store, prefs, native, surface, themeMode...
 │   ├── ui/                       # theme.ts (Theme 色板、T、fill、fs), Icon.tsx, kit.tsx, models.tsx
-│   └── styles/global.css         # 主面板玻璃拟态与 CSS 变量双色体系
+│   └── styles/global.css         # 精密脉动仪（Precision Telemetry Studio）暗/浅双主题 CSS 变量体系
 ├── localization/en.lproj/
 │   └── Localizable.strings       # 英文翻译词表（中文源码直出，英文按表映射）
 ├── scripts/
 │   ├── check-i18n.mjs            # AST 校验：拦截未包裹 L() 的中文字符与占位符数量不匹配
-│   └── generate-icons.mjs        # 图标资源生成脚本
+│   ├── generate-icons.mjs        # 图标资源生成脚本
+│   └── generate-latest-json.py   # Tauri v2 updater latest.json 清单生成脚本
 ├── tests/
 │   ├── test_daemon.py            # Python JSON-RPC 守护进程集成测试
-│   └── hud-metrics.test.mjs      # HUD 聚合与健康分级单元测试
+│   ├── test_updater_manifest.py  # latest.json 清单生成单元测试
+│   ├── hud-metrics.test.mjs      # HUD 聚合与健康分级单元测试
+│   └── updater.test.mjs          # 版本比较与 GitHub Release 资源匹配单元测试
 ├── docs/
 │   ├── ARCHITECTURE.md           # 系统架构、协议与状态机深入说明
 │   └── DECISIONS.md              # 架构决策记录（ADR-001 ~ ADR-007）
@@ -98,17 +102,18 @@ tokpulse/
     - Top Peek（顶部贴边半隐）：`112×28`
   - `SNAP_THRESHOLD_LOGICAL = 24.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock。
 
-### 3.2 已注册的全部 32 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
+### 3.2 已注册的全部 33 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
 
 | 分类 | Command 名称 | 说明 |
 | :--- | :--- | :--- |
 | **采集与诊断** | `run_collector` | 仅 `panel` 可调用；通过 `daemon.rs` 执行采集（注入 Keyring 凭据） |
 | | `run_collector_raw` | 仅 `panel` 可调用；冷启动采集返回 stdout/stderr/exit_code/elapsed（8s 超时） |
 | | `get_engine_diagnostics` | 返回 `daemon` 统计（warm/pid/calls/last_elapsed_ms/restarts）与 `watcher` 状态 |
-| **系统托盘与应用** | `set_tray_tooltip` | 更新托盘悬停摘要文案 |
+| **系统托盘与平台** | `set_tray_tooltip` | 更新托盘悬停摘要文案 |
 | | `set_tray_menu_labels` | 按当前语言动态刷新托盘菜单文本与自启勾选态 |
 | | `quit_app` | 停止 `watcher`，优雅关闭 Python `daemon`，退出进程 |
 | | `set_keep_awake` / `keep_awake_active` | 设置/查询系统防休眠状态 |
+| | `get_platform_info` | 返回 `(os, arch)` 元组供更新器匹配 GitHub Releases 安装包 |
 | **Grok 授权** | `grok_bot_authorization_status` / `authorize_grok_bot` | 检测或发起 Grok Bot 授权流程 |
 | **主面板与快捷键** | `open_main_window` | 显示并聚焦 `panel`，校验可选 `range` 后发射 `tokpulse://open-home` |
 | | `hide_main_window` | 隐藏 `panel` 到托盘 |

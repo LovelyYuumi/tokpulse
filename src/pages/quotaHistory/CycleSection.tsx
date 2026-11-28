@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import * as Fmt from "../../lib/fmt";
 import { data, L } from "../../lib/i18n";
 import { Card, HStack, Spacer, VStack } from "../../ui/kit";
-import { fs, rgba, T, Theme, type RGB } from "../../ui/theme";
+import { fill, fs, rgba, T, Theme, type RGB } from "../../ui/theme";
 import { MONO, oneLine, ROUNDED, WidestOf } from "./chartKit";
 import { ANTIGRAVITY_WINDOWS } from "./projection";
 import { cycleCostLabel, cycleDurationDays, deviceBreakdown, projectedCost, projectedTotal, type QuotaCycle, type QuotaDetailSnapshot } from "../../lib/quotaDetail";
@@ -58,7 +58,7 @@ function CycleProgress({ used, tint }: { used: number; tint: RGB }) {
   const ratio = Math.min(Math.max(used, 0), 100) / 100;
   return (
     <HStack gap={8}>
-      <div style={{ flex: 1, height: 7, borderRadius: 3.5, background: "rgba(255, 255, 255, 0.08)", position: "relative", overflow: "hidden" }}>
+      <div style={{ flex: 1, height: 7, borderRadius: 3.5, background: fill(0.1), position: "relative", overflow: "hidden" }}>
         <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${ratio * 100}%`, borderRadius: 3.5, background: rgba(tint, 0.85) }} />
       </div>
       <span

@@ -74,8 +74,8 @@ export function HeatDetailCard({ day, onClose }: { day: DailyCost; onClose: () =
       style={{
         padding: 12,
         borderRadius: 12,
-        background: "rgba(0, 0, 0, 0.3)",
-        boxShadow: `inset 0 0 0 0.5px ${rgba(Theme.claude, 0.2)}`,
+        background: "var(--bg-panel-inset)",
+        border: `1px solid ${rgba(Theme.claude, 0.25)}`,
         display: "flex",
         flexDirection: "column",
         gap: 6,
@@ -85,7 +85,7 @@ export function HeatDetailCard({ day, onClose }: { day: DailyCost; onClose: () =
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ fontSize: fs(13), fontWeight: 700, fontFamily: MONO, color: T.primary }}>{day.date}</span>
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: fs(15), fontWeight: 700, color: "#fff", fontVariantNumeric: "tabular-nums" }}>
+        <span style={{ fontSize: fs(15), fontWeight: 700, color: T.primary, fontVariantNumeric: "tabular-nums" }}>
           {Fmt.nativeMoney(day.total, day.cost_cny)}
         </span>
         <button className="plain" onClick={onClose} style={{ display: "grid", placeItems: "center" }}>

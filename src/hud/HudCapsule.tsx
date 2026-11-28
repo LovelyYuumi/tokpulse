@@ -35,11 +35,11 @@ const PEEK_TOP_H = 28;
 function healthColor(health: HealthLevel): string {
   switch (health) {
     case "critical":
-      return "#ff453a";
+      return "#ef4444";
     case "warn":
-      return "#fbbf24";
+      return "#f59e0b";
     case "healthy":
-      return "#34d399";
+      return "#2dd4bf";
     default:
       return "#38bdf8";
   }
@@ -224,7 +224,7 @@ export function HudCapsule() {
                         </span>
                       )}
                       <div style={{ flex: 1 }} />
-                      <span style={{ fontFamily: "var(--mono)", fontWeight: 600, color: tool.health === "critical" ? "#ff453a" : "var(--text-primary)" }}>
+                      <span style={{ fontFamily: "var(--mono)", fontWeight: 600, color: tool.health === "critical" ? "#ef4444" : "var(--text-primary)" }}>
                         {tool.remainingPct != null ? `${Math.round(tool.remainingPct)}%` : Fmt.human(tool.todayTokens)}
                       </span>
                       {tool.reset != null && (
@@ -288,7 +288,7 @@ export function HudCapsule() {
         <div className="hud-main">
           <div className="hud-top-row">
             <span className="hud-tool-name">{activeTool ? activeTool.name : "TokPulse"}</span>
-            <span className="hud-pct" style={{ color: activeTool?.health === "critical" ? "#ff453a" : "var(--text-primary)" }}>
+            <span className="hud-pct" style={{ color: activeTool?.health === "critical" ? "#ef4444" : "var(--text-primary)" }}>
               {activeTool
                 ? activeTool.remainingPct != null
                   ? `${Math.round(activeTool.remainingPct)}%`

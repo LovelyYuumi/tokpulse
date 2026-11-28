@@ -63,8 +63,8 @@ const showsDailyTokens = (span: QuotaHistorySpan) => span === 720 || span === 87
 const spanDays = (span: QuotaHistorySpan) => Math.max(Math.floor(span / 24), 1);
 
 const selectStyle = {
-  color: T.primary, background: "transparent", border: "1px solid rgba(127,127,127,0.3)",
-  borderRadius: 6, padding: "4px 7px", fontSize: fs(11), maxWidth: "100%",
+  color: T.primary, background: "var(--bg-panel)", border: "1px solid var(--border-subtle)",
+  borderRadius: 7, padding: "4px 8px", fontSize: fs(11), maxWidth: "100%",
 };
 
 function Controls({

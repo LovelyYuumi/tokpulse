@@ -6,23 +6,29 @@ import { Icon } from "./Icon";
 import { CARD_RADIUS, fill, fs, gradient, rgba, T, Theme, type RGB } from "./theme";
 
 const MONO = "var(--mono)";
+const DISPLAY = "var(--display)";
 
 export function Card({ tint, children }: { tint: RGB; children: ReactNode }) {
-  const layer = (color: string) => `linear-gradient(${color}, ${color}) padding-box`;
   return (
     <div
       className="card glass-card"
       style={{
         borderRadius: CARD_RADIUS,
-        border: "1px solid transparent",
-        background: [
-          "linear-gradient(180deg, var(--card-sheen), transparent 48%) padding-box",
-          layer(rgba(tint, 0.085)),
-          layer("var(--card-surface)"),
-          `linear-gradient(135deg, ${rgba(tint, 0.42)}, var(--card-border-end)) border-box`,
-        ].join(", "),
+        border: "1px solid var(--border-subtle)",
+        background: "var(--bg-panel)",
       }}
     >
+      <span
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 3,
+          background: rgba(tint, 0.92),
+        }}
+      />
       {children}
     </div>
   );
@@ -67,27 +73,31 @@ export function CardHead({
 }) {
   const provided = useContext(CardHeadTrailing);
   return (
-    <HStack gap={7}>
+    <HStack gap={8}>
       <span
         style={{
-          width: 8,
-          height: 8,
-          borderRadius: 4,
-          background: gradient(tint),
-          boxShadow: `0 0 6px ${rgba(tint, 0.65)}`,
+          width: 7,
+          height: 7,
+          borderRadius: 2,
+          background: rgba(tint),
+          boxShadow: `0 0 6px ${rgba(tint, 0.55)}`,
           flex: "none",
         }}
       />
-      <span className="card-title" style={{ fontSize: fs(14), fontWeight: 700, color: T.primary }}>{title}</span>
+      <span className="card-title" style={{ fontFamily: DISPLAY, fontSize: fs(13.5), fontWeight: 700, color: T.primary, letterSpacing: 0.1 }}>
+        {title}
+      </span>
       {sessions > 0 && (
         <span
           style={{
-            fontSize: fs(10),
-            fontWeight: 700,
+            fontSize: fs(9.5),
+            fontWeight: 600,
+            fontFamily: MONO,
             color: rgba(tint),
-            padding: "1.5px 6px",
-            borderRadius: 999,
-            background: rgba(tint, 0.14),
+            padding: "1px 6px",
+            borderRadius: 5,
+            border: `1px solid ${rgba(tint, 0.28)}`,
+            background: rgba(tint, 0.1),
             flexShrink: 0,
             fontVariantNumeric: "tabular-nums",
           }}
@@ -103,11 +113,11 @@ export function CardHead({
 
 export function CostHeadline({ value, caption }: { value: string; caption: string }) {
   return (
-    <HStack gap={7} align="baseline">
-      <span style={{ fontSize: fs(23), fontWeight: 700, color: T.primary, fontVariantNumeric: "tabular-nums", letterSpacing: -0.4 }}>
+    <HStack gap={8} align="baseline">
+      <span style={{ fontFamily: DISPLAY, fontSize: fs(23), fontWeight: 700, color: T.primary, fontVariantNumeric: "tabular-nums", letterSpacing: -0.5 }}>
         {value}
       </span>
-      <span style={{ fontSize: fs(10), color: T.tertiary }}>{caption}</span>
+      <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{caption}</span>
     </HStack>
   );
 }
@@ -128,25 +138,26 @@ export const metric = (icon: string, label: string, value: string, help?: string
 
 export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
   return (
-    <div data-metric={JSON.stringify([m.icon, m.label])} title={m.help} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-      <span
-        style={{
-          width: 21,
-          height: 21,
-          borderRadius: 11,
-          background: rgba(tint, 0.12),
-          color: rgba(tint),
-          display: "grid",
-          placeItems: "center",
-          flex: "none",
-        }}
-      >
-        <Icon name={m.icon} size={fs(10.5)} strokeWidth={2.6} />
-      </span>
-      <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-        <span style={{ fontSize: fs(9.5), color: T.tertiary, display: "flex", alignItems: "center", gap: 3, overflowWrap: "anywhere" }}>
+    <div
+      data-metric={JSON.stringify([m.icon, m.label])}
+      title={m.help}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        minWidth: 0,
+        padding: "7px 9px",
+        borderRadius: 8,
+        background: "var(--bg-panel-inset)",
+        border: "1px solid var(--border-subtle)",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        <span style={{ fontSize: fs(9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
+          <Icon name={m.icon} size={fs(9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
           {m.label}
-          {m.help && <Icon name="info.circle" size={fs(8.5)} strokeWidth={2} />}
+          {m.help && <Icon name="info.circle" size={fs(8)} strokeWidth={2} />}
         </span>
         <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
           {m.value}
@@ -179,14 +190,26 @@ function Ring({ value, tint, size, line }: { value: number; tint: RGB; size: num
 
 export function RingMetricCell({ value, label, tint }: { value: number; label: string; tint: RGB }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-      <Ring value={value} tint={tint} size={21} line={2.5} />
-      <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{label}</span>
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        minWidth: 0,
+        padding: "7px 9px",
+        borderRadius: 8,
+        background: "var(--bg-panel-inset)",
+        border: "1px solid var(--border-subtle)",
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: fs(9), color: T.tertiary }}>{label}</span>
         <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums" }}>
           {Math.round(value)}%
         </span>
       </div>
+      <Ring value={value} tint={tint} size={22} line={2.6} />
     </div>
   );
 }
@@ -198,7 +221,7 @@ export function MetricGrid({ top = [], hit = 0, extra = [], tint }: { top?: Metr
     ...extra.map((m) => ({ id: `metric:${JSON.stringify([m.icon, m.label])}`, metric: m })),
   ];
   return (
-    <div data-metric-grid style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 10, rowGap: 9 }}>
+    <div data-metric-grid style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 7 }}>
       {cells.map((cell) =>
         cell.metric ? (
           <MetricCell key={cell.id} m={cell.metric} tint={tint} />
@@ -210,19 +233,39 @@ export function MetricGrid({ top = [], hit = 0, extra = [], tint }: { top?: Metr
   );
 }
 
-export const ThinDivider = () => <div style={{ height: 1, background: fill(0.08), flex: "none" }} />;
+export const ThinDivider = () => <div style={{ height: 1, background: "var(--border-subtle)", flex: "none" }} />;
 
 export function MiniBar({ value, tint }: { value: number; tint: string }) {
   return (
-    <div style={{ height: 5, borderRadius: 3, background: fill(0.1), position: "relative", overflow: "hidden" }}>
+    <div
+      style={{
+        height: 6,
+        borderRadius: 3,
+        background: "var(--bg-panel-inset)",
+        border: "1px solid var(--border-subtle)",
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
       <div
         style={{
           position: "absolute",
           inset: 0,
           width: `max(3px, ${Math.min(100, Math.max(0, value))}%)`,
-          borderRadius: 3,
+          borderRadius: 2,
           background: tint,
           transition: "width 0.22s ease-out",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(90deg, transparent calc(25% - 0.5px), var(--bg-panel) calc(25% - 0.5px) calc(25% + 0.5px), transparent calc(25% + 0.5px), transparent calc(50% - 0.5px), var(--bg-panel) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px), transparent calc(75% - 0.5px), var(--bg-panel) calc(75% - 0.5px) calc(75% + 0.5px), transparent calc(75% + 0.5px))",
+          opacity: 0.7,
+          pointerEvents: "none",
         }}
       />
     </div>
@@ -291,7 +334,7 @@ export function QuotaRow({
           </>
         )}
       </HStack>
-      {!resetSince && <MiniBar value={pct} tint={low ? rgba(Theme.red) : gradient(tint, stale ? 0.4 : 1)} />}
+      {!resetSince && <MiniBar value={pct} tint={low ? rgba(Theme.red) : gradient(tint, stale ? 0.45 : 1)} />}
     </div>
   );
 }
@@ -336,12 +379,12 @@ export function QuotaStateNotice({
     <div
       style={{
         padding: 9,
-        borderRadius: 9,
+        borderRadius: 8,
         background: rgba(statusTint, 0.08),
-        boxShadow: `inset 0 0 0 0.5px ${rgba(statusTint, 0.2)}`,
+        border: `1px solid ${rgba(statusTint, 0.22)}`,
         display: "flex",
         flexDirection: "column",
-        gap: 6,
+        gap: 5,
       }}
     >
       <HStack gap={6} style={{ color: rgba(statusTint, 0.95) }}>
@@ -384,8 +427,9 @@ export function LabeledBadge({ label, value, tint }: { label: string; value: str
           fontFamily: MONO,
           color: T.secondary,
           padding: "2px 7px",
-          borderRadius: 999,
-          background: rgba(tint, 0.16),
+          borderRadius: 6,
+          border: `1px solid ${rgba(tint, 0.25)}`,
+          background: rgba(tint, 0.12),
         }}
       >
         {value}

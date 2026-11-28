@@ -1,27 +1,34 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CARDS } from "./cards/registry";
 import type { CardContext, CardSpec } from "./cards/spec";
-import { summarizeTelemetry } from "./hud/hudMetrics";
+import { appendPulseSample, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
 import { sortedUsageCards } from "./lib/cardOrder";
 import { call, inTauri } from "./lib/collector";
 import { fetchHudState, hudAlertThreshold, setHudVisible } from "./lib/hudPrefs";
 import { currentLanguage, L } from "./lib/i18n";
 import * as Fmt from "./lib/fmt";
 import { pushTrayMenu } from "./lib/native";
-import { getPref, usePrefsVersion } from "./lib/prefs";
+import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
+import { privacyMaskEnabled, setPrivacyMask } from "./lib/privacyMask";
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
 import { needsTrayCycleData } from "./lib/trayTokens";
+import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
 import { Icon, TokPulseLogo } from "./ui/Icon";
-import { Card, CardHeadTrailing } from "./ui/kit";
-import { fill, fs, rgba, T, Theme } from "./ui/theme";
+import { Card, CardHeadTrailing, MiniBar } from "./ui/kit";
+import { fs, rgba, T, Theme } from "./ui/theme";
 
 const DashboardPage = lazy(() => import("./pages/Dashboard"));
 const ProjectsPage = lazy(() => import("./pages/Projects"));
 const QuotaHistoryPage = lazy(() => import("./pages/QuotaHistory"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
+
+const HOME_VIEW_KEY = "homeViewMode";
+type HomeViewMode = "cards" | "signals";
+
+export type PanelMode = "cards" | "quotaHistory" | "dashboard" | "projects" | "settings";
 
 function Loading() {
   return (
@@ -32,56 +39,259 @@ function Loading() {
   );
 }
 
-export type PanelMode = "cards" | "quotaHistory" | "dashboard" | "projects" | "settings";
+function healthColorVar(health: HealthLevel): string {
+  switch (health) {
+    case "critical":
+      return "var(--status-critical)";
+    case "warn":
+      return "var(--status-warn)";
+    case "healthy":
+      return "var(--status-healthy)";
+    default:
+      return "var(--accent)";
+  }
+}
 
-function HeaderButton({ icon, active, tip, onClick }: { icon: string; active: boolean; tip: string; onClick: () => void }) {
+function NavRail({
+  mode,
+  setMode,
+  range,
+  copy,
+}: {
+  mode: PanelMode;
+  setMode: (m: PanelMode) => void;
+  range: RangeKey;
+  copy: Copy;
+}) {
+  const { usage, lastUpdated, refreshing, refresh } = useUsageStore();
+  const updater = useUpdater();
+  const [awake, setAwake] = useState(false);
+  const masked = privacyMaskEnabled();
+
+  useEffect(() => {
+    void call<boolean>("keep_awake_active").then((value) => setAwake(Boolean(value)));
+  }, []);
+
+  const toggleAwake = async () => {
+    const next = await call<boolean>("set_keep_awake", { on: !awake });
+    setAwake(next ?? !awake);
+  };
+
+  const navItems: { id: PanelMode; icon: string; label: string; badge?: boolean }[] = [
+    { id: "cards", icon: "waveform.path.ecg", label: L("实时脉搏") },
+    { id: "projects", icon: "folder", label: L("项目足迹") },
+    { id: "quotaHistory", icon: "chart.xyaxis.line", label: L("额度曲线") },
+    { id: "dashboard", icon: "chart.bar", label: L("数据面板") },
+    { id: "settings", icon: "gearshape", label: L("系统设置"), badge: Boolean(updater.available) },
+  ];
+
   return (
-    <button
-      type="button"
-      className={`header-button${active ? " active" : ""}`}
-      title={tip}
-      aria-label={tip}
-      aria-pressed={active}
-      onClick={onClick}
-      style={{ fontSize: fs(11) }}
-    >
-      <Icon name={icon} size={fs(14)} strokeWidth={2} />
-      <span>{tip}</span>
-    </button>
+    <aside className="nav-rail" aria-label="TokPulse">
+      <button type="button" className="plain rail-brand" onClick={() => setMode("cards")} title="TokPulse">
+        <TokPulseLogo size={26} />
+        <span className="rail-brand-text">
+          <span className="rail-brand-name">TokPulse</span>
+          <span className="rail-brand-sub">
+            <span className={`rail-live-dot${refreshing ? " busy" : ""}`} />
+            <span>{lastUpdated}</span>
+          </span>
+        </span>
+      </button>
+
+      <nav className="rail-nav">
+        {navItems.map((item) => {
+          const active = mode === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`rail-nav-btn${active ? " active" : ""}`}
+              title={item.label}
+              aria-current={active ? "page" : undefined}
+              onClick={() => setMode(item.id)}
+              style={{ fontSize: fs(11.5) }}
+            >
+              <Icon name={item.icon} size={fs(14)} strokeWidth={2.1} />
+              <span className="rail-nav-label">{item.label}</span>
+              {item.badge && <span className="rail-badge-dot" />}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="rail-bottom">
+        <button
+          type="button"
+          className={`rail-version-btn${updater.available ? " has-update" : ""}`}
+          onClick={() => (updater.available ? void updater.installUpdate() : setMode("settings"))}
+          title={
+            updater.available
+              ? L("发现新版本 v%@", updater.available.version)
+              : L("已是最新版 v%@", updater.currentVersion)
+          }
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <Icon name={updater.available ? "arrow.up.circle" : "shield.check"} size={12} />
+            <span className="rail-version-text">
+              {updater.available ? L("有新版本") : `v${updater.currentVersion}`}
+            </span>
+          </span>
+          {updater.available && <span className="rail-version-text">v{updater.available.version}</span>}
+        </button>
+
+        <div className="rail-dock">
+          <button
+            type="button"
+            className={`rail-dock-btn${masked ? " active" : ""}`}
+            title={masked ? L("隐私脱敏：已开启") : L("隐私脱敏：已关闭")}
+            aria-pressed={masked}
+            onClick={() => setPrivacyMask(!masked)}
+          >
+            <Icon name={masked ? "eye.off" : "eye"} size={13} />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-dock-btn${awake ? " active" : ""}`}
+            title={L("防休眠")}
+            aria-pressed={awake}
+            onClick={() => void toggleAwake()}
+          >
+            <Icon name={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} size={13} />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-dock-btn${copy.state.footer ? " active" : ""}`}
+            title={copy.state.footer ? L("已复制") : L("复制")}
+            onClick={async () => {
+              const { copyUsageImage, currentShareVisibility } = await import("./lib/share");
+              if (usage && (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated))) {
+                copy.markFooter();
+              }
+            }}
+          >
+            <Icon name={copy.state.footer ? "checkmark" : "photo.on.rectangle"} size={13} />
+          </button>
+
+          <button type="button" className="rail-dock-btn" title={L("立即刷新")} onClick={refresh}>
+            <Icon name="arrow.clockwise" size={13} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="rail-dock-btn danger"
+          style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: fs(10.5) }}
+          title={L("退出")}
+          onClick={() => void call("quit_app")}
+        >
+          <Icon name="power" size={12} />
+          <span className="rail-version-text">{L("退出")}</span>
+        </button>
+      </div>
+    </aside>
   );
 }
 
-function Header({ mode, setMode }: { mode: PanelMode; setMode: (m: PanelMode) => void }) {
-  const { lastUpdated } = useUsageStore();
-  const toggle = (target: PanelMode) => setMode(mode === target ? "cards" : target);
+function UpdateBanner() {
+  const updater = useUpdater();
+  if (!updater.available || updater.dismissed) return null;
+  const downloading = updater.status === "downloading";
+  const ready = updater.status === "ready";
+  const summaryNote = updater.available.notes
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^#+\s*|[-*]\s+/, "").trim())
+    .find(Boolean);
+
   return (
-    <div className="panel-header-wrap">
-      <header className="panel-header">
-        <button className="plain panel-brand" title={L("主页")} onClick={() => setMode("cards")}>
-          <TokPulseLogo size={26} />
-          <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-            <span style={{ fontSize: fs(15), fontWeight: 700, letterSpacing: 0.4, color: T.primary }}>TokPulse</span>
-            <span style={{ fontSize: fs(9), color: T.tertiary, whiteSpace: "nowrap" }}>{L("脉刻 · AI 遥测")}</span>
+    <div className="update-banner" role="status">
+      <div className="update-banner-meta">
+        <span className="update-pill">v{updater.available.version}</span>
+        <span style={{ fontWeight: 600 }}>
+          {ready
+            ? L("下载完成，正在重启…")
+            : downloading
+              ? L("正在下载更新 %@%%", updater.progress ?? 0)
+              : L("发现新版本 v%@", updater.available.version)}
+        </span>
+        {summaryNote && !downloading && (
+          <span style={{ color: T.secondary, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            · {summaryNote}
           </span>
+        )}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button
+          type="button"
+          className="update-action-btn"
+          disabled={downloading || ready}
+          onClick={() => void updater.installUpdate()}
+        >
+          <Icon name="download" size={12} strokeWidth={2.5} />
+          <span>{updater.available.mode === "native" ? L("立即更新并重启") : L("下载新版本")}</span>
         </button>
-        <span className="panel-updated" style={{ fontSize: fs(9.5) }}>{lastUpdated}</span>
-        <nav className="panel-navigation">
-          <HeaderButton icon="folder" active={mode === "projects"} tip={L("项目足迹")} onClick={() => toggle("projects")} />
-          <HeaderButton icon="chart.xyaxis.line" active={mode === "quotaHistory"} tip={L("额度曲线")} onClick={() => toggle("quotaHistory")} />
-          <HeaderButton icon="chart.bar" active={mode === "dashboard"} tip={L("数据面板")} onClick={() => toggle("dashboard")} />
-          <HeaderButton icon="gearshape" active={mode === "settings"} tip={L("设置")} onClick={() => toggle("settings")} />
-        </nav>
-      </header>
+        <button
+          type="button"
+          className="plain"
+          title={L("暂不提醒")}
+          onClick={updater.dismissUpdate}
+          style={{ color: T.tertiary, padding: 3, display: "grid", placeItems: "center" }}
+        >
+          <Icon name="xmark" size={13} />
+        </button>
+      </div>
     </div>
   );
 }
 
-function HeroStrip({ range }: { range: RangeKey }) {
+function Oscilloscope({ samples, accent }: { samples: number[]; accent: string }) {
+  const w = 280;
+  const h = 44;
+  const max = Math.max(25, ...samples);
+  const step = samples.length > 1 ? w / (samples.length - 1) : w;
+  const coords = samples.map((v, i) => {
+    const x = i * step;
+    const y = h - 4 - (v / max) * (h - 10);
+    return [x, y] as const;
+  });
+  const linePts = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const areaPts = coords.length
+    ? `0,${h} ${linePts} ${coords[coords.length - 1][0].toFixed(1)},${h}`
+    : `0,${h} ${w},${h}`;
+  const last = coords[coords.length - 1];
+
+  return (
+    <svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="scope-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={accent} stopOpacity="0.32" />
+          <stop offset="100%" stopColor={accent} stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+      <polygon points={areaPts} fill="url(#scope-fill)" />
+      <polyline fill="none" stroke={accent} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" points={linePts} />
+      {last && <circle cx={last[0]} cy={last[1]} r="2.8" fill={accent} />}
+    </svg>
+  );
+}
+
+function PulseStage({
+  range,
+  setRange,
+  samples,
+}: {
+  range: RangeKey;
+  setRange: (k: RangeKey) => void;
+  samples: number[];
+}) {
   const { usage } = useUsageStore();
   const [hudVisible, setHudVis] = useState(true);
   useEffect(() => {
     void fetchHudState().then((cfg) => setHudVis(cfg.visible));
   }, []);
+
   const threshold = hudAlertThreshold();
   const summary = useMemo(() => summarizeTelemetry(usage, threshold, range), [usage, threshold, range]);
 
@@ -91,74 +301,88 @@ function HeroStrip({ range }: { range: RangeKey }) {
   };
 
   const lowest = summary.lowestQuota;
-  const lowestColor =
-    lowest?.health === "critical" ? rgba(Theme.red) : lowest?.health === "warn" ? rgba(Theme.orange) : rgba(Theme.green);
+  const lowestColor = lowest ? healthColorVar(lowest.health) : "var(--accent)";
 
   return (
-    <section className="hero-strip" aria-label={L("实时遥测")}>
-      <div className="hero-tile">
-        <div className="hero-tile-head">
-          <span>{L("%@总用量", rangeLabel(range))}</span>
-          <Icon name="waveform.path.ecg" size={12} color={rgba(Theme.cyan)} />
+    <section className="pulse-stage" aria-label={L("实时脉搏波形")}>
+      <div className="pulse-stage-head">
+        <div className="pulse-stage-title">
+          <Icon name="waveform.path.ecg" size={14} color="var(--accent)" />
+          <span>{L("实时脉搏波形")}</span>
+          <span style={{ color: T.tertiary, fontFamily: "var(--mono)", fontSize: 10 }}>
+            · {L("%@ 款工具活跃", summary.tools.length)}
+          </span>
         </div>
-        <div className="hero-tile-value">{Fmt.human(summary.totalTodayTokens)}</div>
-        <div className="hero-tile-sub">{L("%@ 款工具活跃", summary.tools.length)}</div>
-      </div>
-
-      <div className="hero-tile">
-        <div className="hero-tile-head">
-          <span>{L("估算成本")}</span>
-          <Icon name="dollarsign.circle" size={12} color={rgba(Theme.claude)} />
-        </div>
-        <div className="hero-tile-value">{Fmt.dollars(summary.totalTodayCost)}</div>
-        <div className="hero-tile-sub">{L("按公开 API 单价折算")}</div>
-      </div>
-
-      <div className="hero-tile">
-        <div className="hero-tile-head">
-          <span>{L("输出速率")}</span>
-          <Icon name="gauge.medium" size={12} color={rgba(Theme.hermes)} />
-        </div>
-        <div className="hero-tile-value">{summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}</div>
-        <div className="hero-tile-sub">{summary.activeTpsTool ? summary.activeTpsTool : L("等待生成样本")}</div>
-      </div>
-
-      <div className="hero-tile">
-        <div className="hero-tile-head">
-          <span>{lowest ? lowest.name : L("悬浮胶囊")}</span>
-          {inTauri ? (
-            <button
-              type="button"
-              className="plain"
-              onClick={() => void toggleHud()}
-              style={{ fontSize: 10, color: hudVisible ? rgba(Theme.green) : T.tertiary, fontWeight: 600 }}
-            >
-              {hudVisible ? L("胶囊已开") : L("胶囊已藏")}
+        <div className="segmented" style={{ width: "min(390px, 100%)" }}>
+          {DISPLAY_RANGES.map((key) => (
+            <button key={key} className={`segment${key === range ? " on" : ""}`} style={{ fontSize: fs(11) }} onClick={() => setRange(key)}>
+              {rangeLabel(key)}
             </button>
-          ) : (
-            <Icon name="bell" size={12} color={lowestColor} />
-          )}
+          ))}
         </div>
-        <div className="hero-tile-value" style={{ color: lowest ? lowestColor : T.primary }}>
-          {lowest && lowest.remainingPct != null ? `${Math.round(lowest.remainingPct)}%` : "OK"}
+      </div>
+
+      <div className="pulse-stage-grid">
+        <div className="pulse-scope">
+          <div className="pulse-scope-top">
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("输出速率")}</span>
+              <span className="pulse-tps-val">
+                {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}
+              </span>
+            </div>
+            <span style={{ fontSize: fs(10), fontFamily: "var(--mono)", color: T.secondary }}>
+              {summary.activeTpsTool ? summary.activeTpsTool : L("等待生成样本")}
+            </span>
+          </div>
+          <Oscilloscope samples={samples} accent={summary.activeTps ? "#2dd4bf" : "#64748b"} />
         </div>
-        <div className="hero-tile-sub">
-          {lowest?.reset != null ? L("%@ 后重置", Fmt.countdown(lowest.reset)) : L("当前额度健康")}
+
+        <div className="pulse-kpi-grid">
+          <div className="pulse-kpi">
+            <div className="pulse-kpi-head">
+              <span>{L("%@总用量", rangeLabel(range))}</span>
+              <Icon name="cpu" size={11} color="var(--accent)" />
+            </div>
+            <div className="pulse-kpi-value">{Fmt.human(summary.totalTodayTokens)}</div>
+            <div className="pulse-kpi-sub">{L("%@ 款工具活跃", summary.tools.length)}</div>
+          </div>
+
+          <div className="pulse-kpi">
+            <div className="pulse-kpi-head">
+              <span>{L("估算成本")}</span>
+              <Icon name="dollarsign.circle" size={11} color={rgba(Theme.claude)} />
+            </div>
+            <div className="pulse-kpi-value">{Fmt.dollars(summary.totalTodayCost)}</div>
+            <div className="pulse-kpi-sub">{L("按公开 API 单价折算")}</div>
+          </div>
+
+          <div className="pulse-kpi">
+            <div className="pulse-kpi-head">
+              <span>{lowest ? lowest.name : L("悬浮胶囊")}</span>
+              {inTauri ? (
+                <button
+                  type="button"
+                  className="plain"
+                  onClick={() => void toggleHud()}
+                  style={{ fontSize: 10, color: hudVisible ? "var(--accent)" : T.tertiary, fontWeight: 600 }}
+                >
+                  {hudVisible ? L("胶囊已开") : L("胶囊已藏")}
+                </button>
+              ) : (
+                <Icon name="bell" size={11} color={lowestColor} />
+              )}
+            </div>
+            <div className="pulse-kpi-value" style={{ color: lowest ? lowestColor : T.primary }}>
+              {lowest && lowest.remainingPct != null ? `${Math.round(lowest.remainingPct)}%` : "OK"}
+            </div>
+            <div className="pulse-kpi-sub">
+              {lowest?.reset != null ? L("%@ 后重置", Fmt.countdown(lowest.reset)) : L("当前额度健康")}
+            </div>
+          </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function SegmentedTabs({ value, onChange }: { value: RangeKey; onChange: (k: RangeKey) => void }) {
-  return (
-    <div className="segmented" style={{ background: fill(0.05) }}>
-      {DISPLAY_RANGES.map((key) => (
-        <button key={key} className={`segment${key === value ? " on" : ""}`} style={{ fontSize: fs(12) }} onClick={() => onChange(key)}>
-          {rangeLabel(key)}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -204,17 +428,18 @@ function CardCopyButton({ spec, range, copy }: { spec: CardSpec; range: RangeKey
       title={done ? L("已复制图片") : L("复制此工具用量图")}
       onClick={onClick}
       style={{
-        width: 22,
-        height: 22,
-        borderRadius: 11,
+        width: 24,
+        height: 24,
+        borderRadius: 7,
         flex: "none",
         display: "grid",
         placeItems: "center",
-        background: fill(done ? 0.12 : 0.06),
+        border: "1px solid var(--border-subtle)",
+        background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
         color: done ? rgba(spec.tint) : T.tertiary,
       }}
     >
-      <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(10)} strokeWidth={2.6} />
+      <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(10)} strokeWidth={2.5} />
     </button>
   );
 }
@@ -232,10 +457,100 @@ function safe<T>(fn: () => T, fallback: T): T {
   }
 }
 
+function SignalTable({
+  cards,
+  metricsById,
+  renderCard,
+}: {
+  cards: CardSpec[];
+  metricsById: Map<string, HudToolEntry>;
+  renderCard: (spec: CardSpec) => React.ReactNode;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  return (
+    <div className="signal-table">
+      <div
+        className="signal-row"
+        style={{ paddingBlock: 4, cursor: "default", color: T.tertiary, fontSize: 10, fontWeight: 600 }}
+        aria-hidden="true"
+      >
+        <span>{L("工具")}</span>
+        <span>{L("用量")}</span>
+        <span className="signal-cost">{L("费用")}</span>
+        <span className="signal-tps">{L("速率")}</span>
+        <span>{L("额度水位")}</span>
+        <span />
+      </div>
+
+      {cards.map((spec) => {
+        const m = metricsById.get(spec.id);
+        const expanded = openId === spec.id;
+        const pct = m?.remainingPct;
+        const barColor = pct != null && pct <= 15 ? rgba(Theme.red) : rgba(spec.tint);
+        return (
+          <div key={spec.id} className="signal-item">
+            <button
+              type="button"
+              className="signal-row"
+              aria-expanded={expanded}
+              onClick={() => setOpenId(expanded ? null : spec.id)}
+            >
+              <span className="signal-strip" style={{ background: rgba(spec.tint, 0.9) }} />
+              <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <span style={{ width: 6, height: 6, borderRadius: 2, background: rgba(spec.tint), flex: "none" }} />
+                <span style={{ fontWeight: 600, fontSize: fs(12), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {cardName(spec)}
+                </span>
+              </span>
+              <span className="signal-mono">{m ? Fmt.human(m.todayTokens) : "—"}</span>
+              <span className="signal-mono signal-cost">{m ? Fmt.dollars(m.todayCost) : "—"}</span>
+              <span className="signal-mono signal-tps" style={{ color: m?.tps ? "var(--accent)" : T.tertiary }}>
+                {m?.tps ? Fmt.tps(m.tps) : "—"}
+              </span>
+              <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                {pct != null ? (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, fontFamily: "var(--mono)" }}>
+                      <span style={{ color: pct <= 15 ? rgba(Theme.red) : T.primary, fontWeight: 600 }}>
+                        {Math.round(pct)}%
+                      </span>
+                      {m?.reset != null && <span className="signal-sub">{Fmt.countdown(m.reset)}</span>}
+                    </div>
+                    <MiniBar value={pct} tint={barColor} />
+                  </>
+                ) : (
+                  <span className="signal-sub">—</span>
+                )}
+              </div>
+              <Icon name={expanded ? "chevron.down" : "chevron.right"} size={11} color={T.tertiary} />
+            </button>
+
+            {expanded && <div className="signal-drawer">{renderCard(spec)}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: RangeKey) => void; copy: Copy }) {
   const { usage, error, refreshing, previewing } = useUsageStore();
   const detail = useQuotaDetail();
   const prefsVersion = usePrefsVersion();
+  const [query, setQuery] = useState("");
+  const [viewMode, setViewMode] = useState<HomeViewMode>(() =>
+    getPref<string>(HOME_VIEW_KEY, "cards") === "signals" ? "signals" : "cards",
+  );
+  const [samples, setSamples] = useState<number[]>([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+  const threshold = hudAlertThreshold();
+  const liveSummary = useMemo(() => summarizeTelemetry(usage, threshold, range), [usage, threshold, range]);
+
+  useEffect(() => {
+    setSamples((prev) => appendPulseSample(prev, liveSummary.activeTps, 20));
+  }, [liveSummary.activeTps, usage]);
+
   useEffect(() => {
     if (
       usage &&
@@ -251,7 +566,7 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
 
   if (!usage) {
     return (
-      <div style={{ height: 120, display: "grid", placeItems: "center", color: T.secondary, fontSize: fs(12) }}>
+      <div style={{ height: 140, display: "grid", placeItems: "center", color: T.secondary, fontSize: fs(12) }}>
         {error ? (
           <span style={{ display: "flex", gap: 8, alignItems: "center", maxWidth: "100%" }}>
             <Icon name="exclamationmark.triangle.fill" color={rgba(Theme.claude)} size={fs(13)} />
@@ -268,8 +583,17 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
   const visible = CARDS.filter((spec) => getPref(spec.visibleKey, spec.visibleDefault));
   const shown = visible.filter((spec) => safe(() => spec.active(ctx), false));
   const ordered = sortedUsageCards(shown, usage, range);
+  const q = query.trim().toLowerCase();
+  const filtered = q ? ordered.filter((s) => cardName(s).toLowerCase().includes(q) || s.id.toLowerCase().includes(q)) : ordered;
   const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
-  const render = (spec: CardSpec) => (
+  const metricsById = new Map(liveSummary.tools.map((t) => [t.id, t]));
+
+  const switchView = (next: HomeViewMode) => {
+    setViewMode(next);
+    setPref(HOME_VIEW_KEY, next);
+  };
+
+  const renderCard = (spec: CardSpec) => (
     <Card key={`${spec.id}:${range}`} tint={spec.tint}>
       <CardHeadTrailing.Provider
         value={safe(() => spec.copyable?.(ctx) ?? true, false) ? <CardCopyButton spec={spec} range={range} copy={copy} /> : null}
@@ -281,61 +605,66 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
 
   return (
     <>
-      <HeroStrip range={range} />
-      <SegmentedTabs value={range} onChange={setRange} />
-      <div className={ordered.length === 1 ? "grid one" : "grid"}>{ordered.map(render)}</div>
-      {inactive.length > 0 && !refreshing && (
-        <div style={{ fontSize: fs(9), color: T.tertiary, textAlign: "center" }}>{L("未检测到本地数据: %@", inactive.join(" · "))}</div>
-      )}
-    </>
-  );
-}
+      <PulseStage range={range} setRange={setRange} samples={samples} />
 
-function FooterButton({ icon, label, onClick, active = false, tip }: { icon: string; label: string; onClick: () => void; active?: boolean; tip?: string }) {
-  return (
-    <button
-      className={`footer-button${active ? " active" : ""}`}
-      title={tip}
-      onClick={onClick}
-      style={active ? { color: rgba(Theme.cyan), background: rgba(Theme.cyan, 0.14) } : undefined}
-    >
-      <Icon name={icon} size={fs(11)} strokeWidth={2.4} />
-      <span style={{ fontSize: fs(11), fontWeight: 500 }}>{label}</span>
-    </button>
-  );
-}
-
-function Footer({ range, copy }: { range: RangeKey; copy: Copy }) {
-  const { usage, lastUpdated, refresh } = useUsageStore();
-  const [awake, setAwake] = useState(false);
-  useEffect(() => {
-    void call<boolean>("keep_awake_active").then((value) => setAwake(Boolean(value)));
-  }, []);
-  const toggleAwake = async () => {
-    const next = await call<boolean>("set_keep_awake", { on: !awake });
-    setAwake(next ?? !awake);
-  };
-  return (
-    <div className="panel-footer-wrap">
-      <footer className="panel-footer">
-        <span className="footer-note" style={{ fontSize: fs(9), color: T.tertiary }}>
-          {L("TokPulse 脉刻 · 成本按 API 价估算，非订阅实付")}
-        </span>
-        <div className="footer-actions">
-          <FooterButton icon={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} label={L("防休眠")} active={awake} onClick={toggleAwake} />
-          <FooterButton
-            icon={copy.state.footer ? "checkmark" : "photo.on.rectangle"}
-            label={copy.state.footer ? L("已复制") : L("复制")}
-            onClick={async () => {
-              const { copyUsageImage, currentShareVisibility } = await import("./lib/share");
-              if (usage && (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated))) copy.markFooter();
-            }}
+      <div className="monitor-toolbar">
+        <div className="search-field">
+          <Icon name="magnifyingglass" size={12} color={T.tertiary} />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={L("搜索工具名称…")}
+            aria-label={L("搜索工具名称…")}
           />
-          <FooterButton icon="arrow.clockwise" label={L("刷新")} onClick={refresh} />
-          <FooterButton icon="power" label={L("退出")} onClick={() => void call("quit_app")} />
+          {query && (
+            <button type="button" className="plain" title={L("清空搜索")} onClick={() => setQuery("")} style={{ color: T.tertiary }}>
+              <Icon name="xmark" size={11} />
+            </button>
+          )}
         </div>
-      </footer>
-    </div>
+
+        <div className="view-switch" role="tablist" aria-label={L("实时脉搏")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "cards"}
+            className={`view-switch-btn${viewMode === "cards" ? " on" : ""}`}
+            onClick={() => switchView("cards")}
+          >
+            <Icon name="square.grid.2x2" size={12} />
+            <span>{L("卡片")}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === "signals"}
+            className={`view-switch-btn${viewMode === "signals" ? " on" : ""}`}
+            onClick={() => switchView("signals")}
+          >
+            <Icon name="list" size={12} />
+            <span>{L("信号表")}</span>
+          </button>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div style={{ padding: 28, textAlign: "center", color: T.tertiary, fontSize: fs(11) }}>{L("没有匹配的工具")}</div>
+      ) : viewMode === "signals" ? (
+        <SignalTable cards={filtered} metricsById={metricsById} renderCard={renderCard} />
+      ) : (
+        <div className={filtered.length === 1 ? "grid one" : "grid"}>{filtered.map(renderCard)}</div>
+      )}
+
+      {inactive.length > 0 && !refreshing && (
+        <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center" }}>
+          {L("未检测到本地数据: %@", inactive.join(" · "))}
+        </div>
+      )}
+      <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center", opacity: 0.78 }}>
+        {L("成本按公开 API 单价估算，非订阅实付")}
+      </div>
+    </>
   );
 }
 
@@ -402,14 +731,16 @@ function Panel({ ready }: { ready: boolean }) {
   }, [mode, range, copy, ready]);
 
   return (
-    <div className="panel">
-      <Header mode={mode} setMode={setMode} />
-      <main className="panel-scroll" ref={scroll}>
-        <div className="panel-content">
-          <Suspense fallback={<Loading />}>{content}</Suspense>
-        </div>
-      </main>
-      <Footer range={range} copy={copy} />
+    <div className="app-shell">
+      <NavRail mode={mode} setMode={setMode} range={range} copy={copy} />
+      <div className="app-main">
+        <UpdateBanner />
+        <main className="panel-scroll" ref={scroll}>
+          <div className="panel-content">
+            <Suspense fallback={<Loading />}>{content}</Suspense>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
@@ -451,9 +782,11 @@ export default function App({ collectorReady }: { collectorReady: Promise<void> 
     };
   }, [collectorReady]);
   return (
-    <UsageProvider onUsage={onUsage} collectorReady={collectorReady}>
-      <TrayStatus />
-      <Panel ready={ready} />
-    </UsageProvider>
+    <UpdateProvider>
+      <UsageProvider onUsage={onUsage} collectorReady={collectorReady}>
+        <TrayStatus />
+        <Panel ready={ready} />
+      </UsageProvider>
+    </UpdateProvider>
   );
 }

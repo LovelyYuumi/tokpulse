@@ -3,7 +3,7 @@
 import { useState, type MouseEvent } from "react";
 import * as Fmt from "../../lib/fmt";
 import { L } from "../../lib/i18n";
-import { fs, T } from "../../ui/theme";
+import { fill, fs, T } from "../../ui/theme";
 import {
   AXIS_TICK,
   axisDate,
@@ -168,7 +168,7 @@ export function QuotaHistoryChart({
             );
           })}
           {hover && hover.sample.rows.length > 0 && (
-            <line x1={hover.x} x2={hover.x} y1={plotTop} y2={plotBottom} stroke="rgba(255, 255, 255, 0.32)" strokeWidth={1} />
+            <line x1={hover.x} x2={hover.x} y1={plotTop} y2={plotBottom} stroke={fill(0.32)} strokeWidth={1} />
           )}
           <rect
             x={plotLeft}

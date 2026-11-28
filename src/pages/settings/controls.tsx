@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Icon } from "../../ui/Icon";
-import { fill, fs, gradient, rgba, T, Theme, type RGB } from "../../ui/theme";
+import { fill, fs, gradient, rgba, T, type RGB } from "../../ui/theme";
 import "./settings.css";
 
 /** Icon.tsx 里没有的 SF Symbols，设置页自己映射。 */
@@ -46,29 +46,29 @@ export function SettingsSection({ icon, title, children }: { icon: string; title
         display: "flex",
         flexDirection: "column",
         gap: 8,
-        padding: 10,
-        borderRadius: 9,
-        background: "rgba(0, 0, 0, 0.16)",
-        boxShadow: "inset 0 0 0 0.7px rgba(255, 255, 255, 0.06)",
+        padding: 12,
+        borderRadius: 12,
+        background: "var(--bg-panel)",
+        border: "1px solid var(--border-subtle)",
         minWidth: 0,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <span
           style={{
-            width: 20,
-            height: 20,
-            borderRadius: 10,
+            width: 22,
+            height: 22,
+            borderRadius: 7,
             display: "grid",
             placeItems: "center",
             flex: "none",
-            background: rgba(Theme.claude, 0.1),
-            color: rgba(Theme.claude, 0.95),
+            background: "var(--accent-soft)",
+            color: "var(--accent)",
           }}
         >
-          <SIcon name={icon} size={fs(10)} strokeWidth={2.6} />
+          <SIcon name={icon} size={fs(10.5)} strokeWidth={2.4} />
         </span>
-        <span style={{ fontSize: fs(12), fontWeight: 600, color: T.secondary }}>{title}</span>
+        <span style={{ fontSize: fs(12), fontWeight: 600, color: T.primary }}>{title}</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>{children}</div>
     </div>

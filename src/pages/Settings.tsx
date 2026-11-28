@@ -17,6 +17,7 @@ import { HudSettingsSection } from "./settings/HudSettingsSection";
 import { DiagnosticsSection, PricingSection } from "./settings/MaintenanceSections";
 import { PrivacySection } from "./settings/PrivacySection";
 import { ProviderQuotaSection } from "./settings/ProviderQuotaSection";
+import { UpdateSection } from "./settings/UpdateSection";
 
 const GITHUB_URL = "https://github.com/LovelyYuumi/tokpulse";
 const UPSTREAM_URL = "https://github.com/cclank/tokei";
@@ -91,7 +92,7 @@ function SettingsHeader({ onClose }: { onClose?: () => void }) {
           <span style={{ fontSize: fs(15), fontWeight: 700, color: T.primary }}>{L("设置")}</span>
           {version && <span style={{ fontSize: fs(9), fontFamily: "var(--mono)", color: T.tertiary }}>v{version}</span>}
         </div>
-        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("悬浮胶囊、外观与引擎诊断")}</span>
+        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("外观、胶囊、自动更新与引擎诊断")}</span>
       </div>
       <div style={{ flex: 1 }} />
       <button className="st-circle" title="GitHub" onClick={() => void openExternal(GITHUB_URL)} style={{ width: 24, height: 24 }}>
@@ -304,6 +305,7 @@ export default function SettingsPage({ onClose }: { onClose?: () => void } = {})
           <PricingSection />
         </div>
         <div style={column}>
+          <UpdateSection />
           <AppearanceSection />
           <TrayQuotaSection />
           <PrivacySection />

@@ -5,6 +5,7 @@ import { HudCapsule } from "./hud/HudCapsule";
 import { call, inTauri } from "./lib/collector";
 import { prepareLanguage } from "./lib/i18n";
 import { getPref, setPref } from "./lib/prefs";
+import { applyPrivacyMaskAttr } from "./lib/privacyMask";
 import { UsageProvider } from "./lib/store";
 import { isHudSurface } from "./lib/surface";
 import { initThemeListener } from "./lib/themeMode";
@@ -14,6 +15,7 @@ import "./styles/global.css";
 
 document.documentElement.dataset.surface = isHudSurface ? "hud" : "panel";
 initThemeListener();
+applyPrivacyMaskAttr();
 
 async function syncCollectorConfig(): Promise<void> {
   if (!inTauri || isHudSurface) return;

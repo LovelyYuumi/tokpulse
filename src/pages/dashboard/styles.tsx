@@ -6,10 +6,10 @@ const CSS = `
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgb(var(--fg-rgb) / 0.18) transparent;
 }
 .dash-hscroll::-webkit-scrollbar { height: 6px; }
-.dash-hscroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.dash-hscroll::-webkit-scrollbar-thumb { background: rgb(var(--fg-rgb) / 0.18); border-radius: 3px; }
 .dash-hscroll::-webkit-scrollbar-track { background: transparent; }
 
 .dash-cell { transition: box-shadow 0.2s ease-out; }

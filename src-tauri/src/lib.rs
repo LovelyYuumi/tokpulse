@@ -132,6 +132,14 @@ fn keep_awake_active(state: tauri::State<'_, Mutex<power::KeepAwake>>) -> bool {
     state.lock().map(|keep| keep.active()).unwrap_or(false)
 }
 
+#[tauri::command]
+fn get_platform_info() -> (String, String) {
+    (
+        std::env::consts::OS.to_string(),
+        std::env::consts::ARCH.to_string(),
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -144,6 +152,8 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(power::KeepAwake::default()))
         .manage(daemon::DaemonState::default())
         .manage(watcher::FsWatcherState::default())
@@ -173,6 +183,7 @@ pub fn run() {
             quit_app,
             set_keep_awake,
             keep_awake_active,
+            get_platform_info,
             grok_auth::grok_bot_authorization_status,
             grok_auth::authorize_grok_bot,
             panel::open_main_window,

@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowDownCircle,
   ArrowUp,
+  ArrowUpCircle,
   ArrowUpRight,
   AudioWaveform,
   BarChart3,
@@ -24,6 +25,7 @@ import {
   Coffee,
   Copy,
   Cpu,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -42,6 +44,7 @@ import {
   LayoutGrid,
   LineChart,
   Link,
+  List,
   ListChecks,
   Lock,
   Maximize2,
@@ -61,6 +64,8 @@ import {
   Server,
   Settings,
   Shield,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Stethoscope,
@@ -114,6 +119,11 @@ const MAP: Record<string, LucideIcon> = {
   "arrow.triangle.2.circlepath": RefreshCw,
   "arrow.down.circle": ArrowDownCircle,
   "arrow.down.circle.fill": ArrowDownCircle,
+  "arrow.up.circle": ArrowUpCircle,
+  download: Download,
+  list: List,
+  "shield.check": ShieldCheck,
+  sliders: SlidersHorizontal,
   folder: Folder,
   "folder.fill": FolderOpen,
   "chart.xyaxis.line": LineChart,
@@ -207,22 +217,17 @@ export function Icon({
 export function TokPulseLogo({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <defs>
-        <linearGradient id="tp-ring" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#34d399" />
-          <stop offset="55%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#f472b6" />
-        </linearGradient>
-      </defs>
-      <rect x="1.5" y="1.5" width="29" height="29" rx="9" fill="url(#tp-ring)" fillOpacity="0.14" stroke="url(#tp-ring)" strokeOpacity="0.48" strokeWidth="1.3" />
-      <circle cx="16" cy="16" r="10.2" stroke="url(#tp-ring)" strokeWidth="2.1" strokeOpacity="0.85" />
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#13171E" stroke="rgba(45, 212, 191, 0.42)" strokeWidth="1.2" />
+      <path d="M5 10.5H27" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="0.75" />
+      <path d="M5 21.5H27" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="0.75" />
       <path
-        d="M7.5 16.5H11.5L13.6 11.8L16.1 20.5L18.7 10.6L20.7 16.9H24.5"
-        stroke="currentColor"
-        strokeWidth="2.1"
+        d="M5.5 16.5H10.2L12.6 10.4L15.7 21.6L18.8 9.2L21.3 17.1H26.5"
+        stroke="#2DD4BF"
+        strokeWidth="2.15"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      <circle cx="26.5" cy="17.1" r="1.7" fill="#2DD4BF" />
     </svg>
   );
 }
