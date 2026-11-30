@@ -34,21 +34,21 @@
 ## 核心特性
 
 ### 1. 悬浮贴边迷你胶囊（Floating Mini Capsule HUD）
-- **永不被菜单栏遮挡**：独立于系统顶栏之外的透明置顶浮窗，macOS 通过 `LSUIElement` + `set_visible_on_all_workspaces` 保证跨所有桌面空间可见；胶囊无外阴影、仅 1px 描边，透明度可在设置中调节。
+- **永不被菜单栏遮挡**：独立于系统顶栏之外的透明置顶浮窗，macOS（`NSPanel`）与 Windows（`WS_EX_TOOLWINDOW`）均支持**跨所有桌面空间与全屏应用常驻显示**；胶囊无外阴影、克制磨砂玻璃 + 1px 描边，透明度可在设置中调节。
 - **自由拖放、桌面固定与边缘磁吸**：默认可自由放置在桌面任意位置并记住坐标；点击胶囊图钉或设置开关即可锁定在当前桌面位置（防误触且不触发贴边）；拖动到屏幕左、右、上边缘（14px 逻辑阈值内）则自动吸附对齐。
-- **空闲自动半隐（Auto-Peek）**：贴边状态下鼠标离开 550ms 后自动收缩为细窄感应条（侧边 `28×88` / 顶部 `112×28`），悬停即平滑展开。
-- **实时脉搏与快捷交互**：
-  - 紧凑双行精密仪器布局（`408×88`）：顶行展示状态灯、工具与子额度窗口名称、剩余 % 与重置倒计时，底行集成实时 `tok/s` 胶囊、四分位刻度条、今日 Token/费用、迷你速率波形以及 `‹ 页码 ›` 切换；
-  - 鼠标滚轮或点击 `‹ / ›` 逐个遍历每一个活跃额度窗口（如 `Codex 5h/周`、`Gemini 周/5h`、`Claude/GPT 周/5h`），支持设置页开启「轮播跳过 100% 满额窗口」与 5s–30s 自动轮播；
-  - 剩余额度低于预警阈值（默认 20%，可在 5%–45% 间调节）时呈现红色脉动告警；
-  - 点击展开迷你抽屉（`408×304`），直接查看全部工具与窗口明细或一键打开主面板。
+- **空闲自动半隐（Auto-Peek）**：贴边状态下鼠标离开 550ms 后自动收缩为细窄感应条（侧边 `28×52`/`28×88`，顶部 `112×28`），悬停即平滑展开。
+- **双形态 + 原生右键菜单**：
+  - 默认**极简单行胶囊**（`380×52`）：一眼读取状态灯、工具与额度窗口、剩余 %、重置倒计时与今日 Token/费用（随设置「胶囊右侧芯片指标」实时切换），悬停即平滑切换为快捷操作钮；
+  - **双行精密仪表**（`408×88`）：集成实时 `tok/s`、四分位刻度条、今日 Token/费用、迷你速率波形与 `‹ 页码 ›` 切换；右键胶囊即可通过原生菜单在两种形态间切换、固定位置、展开详情（`408×304`）、打开状态栏弹层或主面板。
+  - 鼠标滚轮或点击 `‹ / ›` 逐个遍历活跃额度窗口（如 `Codex 5h/周`、`Antigravity Gemini 周/5h`、`Claude/GPT 周/5h`），剩余额度低于阈值时呈现红色脉动告警。
 
-### 2. 全局快捷键、菜单栏与系统托盘
+### 2. 全局快捷键、状态栏弹层与系统通知
 - **全局快捷键**（可在设置页自定义，即时生效）：
-  - `Ctrl/Cmd + P`：呼出 / 隐藏主面板
+  - `Ctrl/Cmd + P`：呼出 / 收起 **状态栏 / 托盘紧凑弹层**
   - `Ctrl/Cmd + Shift + H`：显示 / 隐藏悬浮胶囊
-- **macOS 菜单栏常驻读数**：应用以纯菜单栏形态运行（无 Dock 图标、启动不弹窗），菜单栏图标右侧直接显示额度百分比或 Token 用量（可在设置中切换与选择来源），点击图标打开主面板。
-- **系统托盘 / 状态栏弹层**：左键单击在菜单栏右下方弹出无边框主面板（点击外部自动收起，类似 Tokei 弹层），右键支持打开面板、显隐胶囊、立即刷新、进入设置、登录时自启与退出；Windows 上悬停托盘图标可查看完整明细（系统托盘不支持常驻文字）。
+- **macOS 菜单栏常驻读数 & Antigravity 支持**：应用以纯菜单栏形态运行（无 Dock 图标、启动不弹窗），菜单栏白色模板图标右侧可直接显示 Claude、Codex、Antigravity（Gemini 5h/周 & 3P 5h/周）、Kimi、Grok 的额度百分比或 Token 用量；Windows 上悬停托盘图标查看完整明细。
+- **468×680 紧凑状态栏弹层**：点击菜单栏/托盘图标或按 `Ctrl/Cmd + P` 即在菜单栏/任务栏锚点附近弹出单列磨砂弹层（点击外部自动收起、`Esc` 隐藏、`R` 立即刷新）；支持**星标常用工具置顶并直接展开详情**、6 档时间范围切换与顶部极简纯图标操作区。
+- **主动桌面系统通知（macOS & Windows）**：在工具额度跨过低额阈值或重置恢复满额（`>=95%`）时发送原生系统通知提醒。
 
 ### 3. 常驻热采集引擎（Warm Collector + FS Watcher）
 - **常驻 JSON-RPC Worker**（[`collector/daemon.py`](collector/daemon.py)）：启动后在内存中预加载 [`collector/usage.30s.py`](collector/usage.30s.py)，避免每次刷新重复冷启动 Python 解释器；异常退出时自动重启恢复，并支持冷启动降级兜底。
@@ -140,15 +140,15 @@ pnpm tauri dev            # 启动完整原生桌面应用（主面板 + 悬浮�
 
 pnpm build                # TypeScript 类型检查 + i18n 守卫校验 + Vite 打包
 pnpm check:i18n           # 单独检查未包裹的中文字符及 en.lproj key 一致性
-pnpm test                 # 前端 HUD 遥测单元测试 (tests/hud-metrics.test.mjs)
-python -m unittest tests.test_daemon -v        # Python 常驻 daemon JSON-RPC 测试
+pnpm test                 # 前端单测 (tests/*.test.mjs)
+python -m unittest tests.test_daemon tests.test_updater_manifest -v  # Python Daemon 与清单测试
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测试
 ```
 
 ### 构建安装包 & 自动发版
 - **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`。
 - **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（系统 Python3 或放入 `src-tauri/python/`）。
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.1.0 && git push origin v0.1.0`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.0 && git push origin v0.2.0`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
@@ -156,16 +156,17 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 
 如果你打算二次开发或使用 AI Coding Agent 协作维护本仓库，建议先阅读：
 
-- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、32 个 Tauri IPC 命令 / 7 个事件契约、i18n 守卫与常见坑点清单。
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、HUD 状态机、Python Daemon JSON-RPC 协议、双窗口数据流与打包流程。
-- [docs/DECISIONS.md](docs/DECISIONS.md)：核心架构决策记录（ADR-001 ~ ADR-007）。
+- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、42 个 Tauri IPC 命令 / 10 个事件契约、i18n 守卫与常见坑点清单。
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、HUD 状态机、Python Daemon JSON-RPC 协议、三窗口数据流与打包流程。
+- [docs/DECISIONS.md](docs/DECISIONS.md)：核心架构决策记录（ADR-001 ~ ADR-012）。
 
 ---
 
 ## 演进路线（Roadmap）
 
-- **v0.1.0（已实现）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪（Precision Telemetry Studio）专属界面（左 Rail / 示波主舞台 / 卡片与信号表双视图 / 隐私脱敏）、双轨应用内签名自动更新、零遥测与系统凭据库集成。
-- **后续规划（v0.2+）**：
+- **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
+- **v0.2.0（当前版本）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
+- **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；
   - 多设备安全同步、年度报告（Wrapped）与桌面健康提醒（久坐提醒）等可选增强功能。

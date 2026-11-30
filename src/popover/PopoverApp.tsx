@@ -1,25 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
 import { summarizeTelemetry, type HealthLevel } from "../hud/hudMetrics";
-import { sortedUsageCards } from "../lib/cardOrder";
+import { cardTokens, pinnedToolIds, sortedUsageCards, togglePinTool } from "../lib/cardOrder";
 import { call, inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
-import { fetchHudState, hudAlertThreshold, setHudVisible } from "../lib/hudPrefs";
+import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold, setHudVisible } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
-import { getPref, usePrefsVersion } from "../lib/prefs";
+import { fetchPlatformInfo } from "../lib/native";
+import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "../lib/privacyMask";
 import { loadQuotaDetail, useQuotaDetail } from "../lib/quotaDetail";
-import { formatToolQuotaHeading } from "../lib/quotaLabel";
+import { formatQuotaWindowLabel, formatToolQuotaHeading } from "../lib/quotaLabel";
 import { rangeLabel, useUsageStore } from "../lib/store";
 import { hidePopover, openMainWindow, openSettingsWindow } from "../lib/surface";
 import { DISPLAY_RANGES, type RangeKey } from "../lib/types";
 import { fetchSharedUpdateState, requestUpdateAction, type SharedUpdateState } from "../lib/updater";
 import { Icon, TokPulseLogo } from "../ui/Icon";
-import { Card, CardHeadTrailing } from "../ui/kit";
+import { CardHeadTrailing } from "../ui/kit";
 import { TipWrap } from "../ui/Tooltip";
 import { fs, rgba, T, Theme } from "../ui/theme";
 import "./popover.css";
+
+const POPOVER_WELCOME_DISMISSED_KEY = "popoverWelcomeDismissed";
 
 function healthColor(health: HealthLevel): string {
   switch (health) {
@@ -47,51 +50,102 @@ function safe<T>(fn: () => T, fallback: T): T {
   }
 }
 
+function formatShortcutLabel(shortcut: string, isMac: boolean): string {
+  return shortcut
+    .replace(/CommandOrControl/gi, isMac ? "⌘" : "Ctrl")
+    .replace(/Shift/gi, isMac ? "⇧" : "Shift")
+    .replace(/\+/g, isMac ? "" : "+");
+}
+
+function clearPopoverFocus(): void {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
+function blurPointer(e: ReactMouseEvent<HTMLElement>): void {
+  if (e.detail > 0) e.currentTarget.blur();
+}
+
 export function PopoverApp() {
   usePrefsVersion();
   const { usage, error, refreshing, previewing, lastUpdated, refresh } = useUsageStore();
   const detail = useQuotaDetail();
   const [range, setRange] = useState<RangeKey>("today");
   const [hudVisible, setHudVis] = useState(true);
+  const [panelShortcut, setPanelShortcut] = useState(DEFAULT_HUD_CONFIG.global_shortcut);
+  const [isMac, setIsMac] = useState(true);
   const [awake, setAwake] = useState(false);
   const [updateState, setUpdateState] = useState<SharedUpdateState | null>(null);
+  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
   const [copyFooter, setCopyFooter] = useState(false);
   const [copiedTool, setCopiedTool] = useState<string | null>(null);
   const copyTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const masked = privacyMaskEnabled();
+  const welcomeDismissed = getPref<boolean>(POPOVER_WELCOME_DISMISSED_KEY, false);
+  const pinned = pinnedToolIds();
+  const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
 
   useEffect(() => {
     loadQuotaDetail(false, true);
-    void fetchHudState().then((cfg) => setHudVis(cfg.visible));
+    void fetchHudState().then((cfg) => {
+      setHudVis(cfg.visible);
+      setPanelShortcut(cfg.global_shortcut || DEFAULT_HUD_CONFIG.global_shortcut);
+    });
+    void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
     void fetchSharedUpdateState().then((st) => st && setUpdateState(st));
     if (inTauri) {
       void call<boolean>("keep_awake_active").then((v) => setAwake(Boolean(v)));
     }
   }, []);
 
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         void hidePopover();
+        return;
+      }
+      if (
+        (e.key === "r" || e.key === "R") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
+      ) {
+        refreshRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
-    if (!inTauri) return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("blur", clearPopoverFocus);
+    if (!inTauri) {
+      return () => {
+        window.removeEventListener("keydown", onKey);
+        window.removeEventListener("blur", clearPopoverFocus);
+      };
+    }
 
     let disposed = false;
     let offs: (() => void)[] = [];
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       const listeners = await Promise.all([
-        listen<{ visible: boolean }>("tokpulse://hud-state", (e) => {
-          if (!disposed) setHudVis(e.payload.visible);
+        listen<{ visible: boolean; global_shortcut?: string }>("tokpulse://hud-state", (e) => {
+          if (disposed) return;
+          setHudVis(e.payload.visible);
+          if (e.payload.global_shortcut) setPanelShortcut(e.payload.global_shortcut);
         }),
         listen<SharedUpdateState>("tokpulse://update-state", (e) => {
           if (!disposed) setUpdateState(e.payload);
         }),
         listen("tokpulse://popover-shown", () => {
           if (disposed) return;
+          setOpenOverrides({});
+          clearPopoverFocus();
+          window.requestAnimationFrame(clearPopoverFocus);
           loadQuotaDetail(false, true);
           void call<boolean>("keep_awake_active").then((v) => {
             if (!disposed) setAwake(Boolean(v));
@@ -106,6 +160,7 @@ export function PopoverApp() {
       disposed = true;
       offs.forEach((off) => off());
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", clearPopoverFocus);
     };
   }, []);
 
@@ -113,6 +168,7 @@ export function PopoverApp() {
 
   const threshold = hudAlertThreshold();
   const summary = useMemo(() => summarizeTelemetry(usage, threshold, range), [usage, threshold, range]);
+  const metricsById = useMemo(() => new Map(summary.tools.map((t) => [t.id, t])), [summary.tools]);
 
   const toggleHud = async () => {
     const next = await setHudVisible(!hudVisible);
@@ -122,6 +178,20 @@ export function PopoverApp() {
   const toggleAwake = async () => {
     const next = await call<boolean>("set_keep_awake", { on: !awake });
     setAwake(next ?? !awake);
+  };
+
+  const toggleCardOpen = (id: string, currentlyOpen: boolean) => {
+    setOpenOverrides((prev) => ({ ...prev, [id]: !currentlyOpen }));
+  };
+
+  const handleTogglePin = (id: string) => {
+    togglePinTool(id);
+    setOpenOverrides((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const copySummaryImage = async () => {
@@ -169,7 +239,7 @@ export function PopoverApp() {
     : null;
   const visible = ctx ? CARDS.filter((spec) => getPref(spec.visibleKey, spec.visibleDefault)) : [];
   const shown = ctx ? visible.filter((spec) => safe(() => spec.active(ctx), false)) : [];
-  const ordered = usage ? sortedUsageCards(shown, usage, range) : [];
+  const ordered = usage ? sortedUsageCards(shown, usage, range, pinned) : [];
   const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
   const lowest = summary.lowestQuota;
   const hasUpdate = Boolean(updateState?.available_version);
@@ -179,7 +249,7 @@ export function PopoverApp() {
     if (updateState.mode === "native") {
       void requestUpdateAction("install");
     } else {
-      void openSettingsWindow();
+      void openSettingsWindow("system");
     }
   };
 
@@ -216,13 +286,15 @@ export function PopoverApp() {
               <TipWrap text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}>
                 <button
                   type="button"
-                  className={`popover-btn${hudVisible ? " active" : ""}`}
+                  className={`popover-btn icon-only${hudVisible ? " active" : ""}`}
                   aria-pressed={hudVisible}
-                  onClick={() => void toggleHud()}
+                  aria-label={hudVisible ? L("胶囊已开") : L("胶囊已藏")}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    void toggleHud();
+                  }}
                 >
-                  <span className={`pulse-hud-dot${hudVisible ? " on" : ""}`} />
-                  <Icon name="panel.top" size={11} />
-                  <span>{hudVisible ? L("胶囊已开") : L("胶囊已藏")}</span>
+                  <Icon name="panel.top" size={12} />
                 </button>
               </TipWrap>
             )}
@@ -230,11 +302,14 @@ export function PopoverApp() {
             <TipWrap text={L("打开主面板")}>
               <button
                 type="button"
-                className="popover-btn"
-                onClick={() => void openMainWindow(range)}
+                className="popover-btn icon-only"
+                aria-label={L("打开主面板")}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void openMainWindow(range);
+                }}
               >
-                <Icon name="arrow.up.right" size={11} />
-                <span>{L("主面板")}</span>
+                <Icon name="maximize" size={11.5} />
               </button>
             </TipWrap>
 
@@ -243,13 +318,40 @@ export function PopoverApp() {
                 type="button"
                 className="popover-btn icon-only"
                 aria-label={L("设置")}
-                onClick={() => void openSettingsWindow()}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void openSettingsWindow();
+                }}
               >
                 <Icon name="gearshape" size={12} />
               </button>
             </TipWrap>
           </div>
         </header>
+
+        {!welcomeDismissed && usage && (
+          <div className="popover-welcome" role="status">
+            <Icon name="sparkles" size={12} color="var(--accent)" />
+            <span className="popover-welcome-text">
+              {L(
+                "已自动识别 %@ 款工具 · 按 %@ 开状态栏弹层，右键悬浮胶囊可切极简/双行",
+                ordered.length,
+                formatShortcutLabel(panelShortcut, isMac),
+              )}
+            </span>
+            <TipWrap text={L("知道了")}>
+              <button
+                type="button"
+                className="plain"
+                aria-label={L("知道了")}
+                onClick={() => setPref(POPOVER_WELCOME_DISMISSED_KEY, true)}
+                style={{ color: T.tertiary, padding: 2, display: "grid", placeItems: "center" }}
+              >
+                <Icon name="xmark" size={12} />
+              </button>
+            </TipWrap>
+          </div>
+        )}
 
         <div className="popover-subbar">
           <div className="popover-tablist" role="tablist" aria-label={L("实时脉搏")}>
@@ -266,7 +368,10 @@ export function PopoverApp() {
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
                   className="popover-tab"
-                  onClick={() => setRange(key)}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    setRange(key);
+                  }}
                   onKeyDown={(e) => onTabKeyDown(idx, e)}
                 >
                   {rangeLabel(key)}
@@ -310,40 +415,119 @@ export function PopoverApp() {
               {L("今日暂无活跃工具数据")}
             </div>
           ) : (
-            <div className={ordered.length === 1 ? "popover-grid one" : "popover-grid"}>
-              {ordered.map((spec) => {
-                const done = copiedTool === spec.id;
-                const copyBtn = safe(() => spec.copyable?.(ctx!) ?? true, false) ? (
-                  <TipWrap text={done ? L("已复制图片") : L("复制此工具用量图")}>
+            ordered.map((spec) => {
+              const isPinned = pinnedSet.has(spec.id);
+              const isOpen = openOverrides[spec.id] ?? isPinned;
+              const m = metricsById.get(spec.id);
+              const tokens = m ? m.todayTokens : cardTokens(spec.id, usage, range);
+              const cost = m?.todayCost ?? 0;
+              const windows = m?.windows.slice(0, 2) ?? [];
+              const fallbackQuota =
+                windows.length === 0 && m?.remainingPct != null
+                  ? [{ id: "q", label: m.quotaLabel || L("额度"), remainingPct: m.remainingPct, reset: m.reset, health: m.health }]
+                  : [];
+              const quotaRows = windows.length ? windows : fallbackQuota;
+              const done = copiedTool === spec.id;
+
+              const copyBtn = safe(() => spec.copyable?.(ctx!) ?? true, false) ? (
+                <TipWrap text={done ? L("已复制图片") : L("复制此工具用量图")}>
+                  <button
+                    type="button"
+                    className="plain"
+                    onClick={() => void copySingleCard(spec)}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      flex: "none",
+                      display: "grid",
+                      placeItems: "center",
+                      border: "1px solid var(--border-subtle)",
+                      background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
+                      color: done ? rgba(spec.tint) : T.tertiary,
+                    }}
+                  >
+                    <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(9.5)} strokeWidth={2.4} />
+                  </button>
+                </TipWrap>
+              ) : null;
+
+              return (
+                <div key={`${spec.id}:${range}`} className="pop-card">
+                  <span className="pop-card-strip" style={{ background: rgba(spec.tint, 0.92) }} aria-hidden="true" />
+                  <div className="pop-card-head">
+                    <TipWrap text={isPinned ? L("取消置顶") : L("置顶常用工具")}>
+                      <button
+                        type="button"
+                        className={`pop-pin-btn${isPinned ? " pinned" : ""}`}
+                        aria-pressed={isPinned}
+                        aria-label={isPinned ? L("取消置顶") : L("置顶常用工具")}
+                        onClick={(e) => {
+                          blurPointer(e);
+                          handleTogglePin(spec.id);
+                        }}
+                      >
+                        <Icon name="star.fill" size={11} />
+                      </button>
+                    </TipWrap>
+
                     <button
                       type="button"
-                      className="plain"
-                      onClick={() => void copySingleCard(spec)}
-                      style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: 6,
-                        flex: "none",
-                        display: "grid",
-                        placeItems: "center",
-                        border: "1px solid var(--border-subtle)",
-                        background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
-                        color: done ? rgba(spec.tint) : T.tertiary,
+                      className="pop-expand-trigger"
+                      aria-expanded={isOpen}
+                      onClick={(e) => {
+                        blurPointer(e);
+                        toggleCardOpen(spec.id, isOpen);
                       }}
                     >
-                      <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(9.5)} strokeWidth={2.4} />
+                      <span className="pop-card-title">{cardName(spec)}</span>
+                      {m?.tps != null && <span className="pop-tps-mini">{Fmt.tps(m.tps)}</span>}
+                      <span className="pop-card-stats">
+                        <span>{tokens > 0 ? Fmt.human(tokens) : "—"}</span>
+                        {cost > 0 && <span className="pop-card-cost">· {Fmt.dollars(cost)}</span>}
+                      </span>
+                      <Icon
+                        name="chevron.right"
+                        size={11}
+                        style={{
+                          color: "var(--text-tertiary)",
+                          transform: isOpen ? "rotate(90deg)" : "none",
+                          transition: "transform 0.16s ease",
+                        }}
+                      />
                     </button>
-                  </TipWrap>
-                ) : null;
-                return (
-                  <Card key={`${spec.id}:${range}`} tint={spec.tint}>
-                    <CardHeadTrailing.Provider value={copyBtn}>
-                      {safe(() => spec.render(ctx!), <span style={{ color: T.tertiary, fontSize: fs(10) }}>{L("暂无数据")}</span>)}
-                    </CardHeadTrailing.Provider>
-                  </Card>
-                );
-              })}
-            </div>
+                  </div>
+
+                  {!isOpen && quotaRows.length > 0 && (
+                    <div className="pop-quotas">
+                      {quotaRows.map((q) => {
+                        const color = q.health === "critical" ? rgba(Theme.red) : rgba(spec.tint);
+                        return (
+                          <div key={q.id} className="pop-quota-row">
+                            <span className="pop-quota-lbl">{formatQuotaWindowLabel(q.label)}</span>
+                            <div className="pop-quota-bar">
+                              <div className="pop-quota-fill" style={{ width: `${Math.max(3, q.remainingPct)}%`, background: color }} />
+                            </div>
+                            <span className="pop-quota-pct" style={{ color: q.health === "critical" ? "var(--status-critical)" : T.primary }}>
+                              {Math.round(q.remainingPct)}%
+                            </span>
+                            {q.reset != null && <span className="pop-quota-reset">{Fmt.countdown(q.reset)}</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {isOpen && (
+                    <div className="pop-drawer">
+                      <CardHeadTrailing.Provider value={copyBtn}>
+                        {safe(() => spec.render(ctx!), <span style={{ color: T.tertiary, fontSize: fs(10) }}>{L("暂无数据")}</span>)}
+                      </CardHeadTrailing.Provider>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
 
           {inactive.length > 0 && !refreshing && (
@@ -373,7 +557,10 @@ export function PopoverApp() {
                 className={`popover-btn icon-only${masked ? " active" : ""}`}
                 aria-pressed={masked}
                 aria-label={L("隐私脱敏")}
-                onClick={() => setPrivacyMask(!masked)}
+                onClick={(e) => {
+                  blurPointer(e);
+                  setPrivacyMask(!masked);
+                }}
               >
                 <Icon name={masked ? "eye.off" : "eye"} size={12} />
               </button>
@@ -385,7 +572,10 @@ export function PopoverApp() {
                 className={`popover-btn icon-only${awake ? " active" : ""}`}
                 aria-pressed={awake}
                 aria-label={L("防休眠")}
-                onClick={() => void toggleAwake()}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void toggleAwake();
+                }}
               >
                 <Icon name={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} size={12} />
               </button>
@@ -396,18 +586,24 @@ export function PopoverApp() {
                 type="button"
                 className={`popover-btn icon-only${copyFooter ? " active" : ""}`}
                 aria-label={L("分享图")}
-                onClick={() => void copySummaryImage()}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void copySummaryImage();
+                }}
               >
                 <Icon name={copyFooter ? "checkmark" : "photo.on.rectangle"} size={12} />
               </button>
             </TipWrap>
 
-            <TipWrap text={L("立即刷新")}>
+            <TipWrap text={L("立即刷新")} shortcut="R">
               <button
                 type="button"
                 className="popover-btn icon-only"
                 aria-label={L("刷新")}
-                onClick={refresh}
+                onClick={(e) => {
+                  blurPointer(e);
+                  refresh();
+                }}
               >
                 <Icon name="arrow.clockwise" size={12} />
               </button>

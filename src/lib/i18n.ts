@@ -1,5 +1,5 @@
 // Bilingual localization (Chinese source + English table from localization/en.lproj/Localizable.strings).
-import { getPref, invalidatePrefs, setPref } from "./prefs";
+import { getPref, invalidatePrefs, onPrefChanged, setPref } from "./prefs";
 
 export type Lang = "zh" | "en";
 export type LangSetting = "system" | Lang;
@@ -123,8 +123,8 @@ export function setLanguage(value: LangSetting) {
   });
 }
 
-window.addEventListener("storage", (event) => {
-  if (event.key !== LANGUAGE_KEY && event.key !== null) return;
+onPrefChanged((key, fromRemote) => {
+  if (!fromRemote || (key !== LANGUAGE_KEY && key !== null)) return;
   void prepareLanguage().then(() => {
     dataPatterns = null;
     invalidatePrefs();

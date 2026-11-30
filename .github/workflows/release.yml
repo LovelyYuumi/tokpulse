@@ -37,7 +37,7 @@ jobs:
       - name: Run Python daemon tests
         env:
           PYTHONUTF8: "1"
-        run: python -m unittest tests.test_daemon -v
+        run: python -m unittest tests.test_daemon tests.test_updater_manifest -v
       - name: Build & test frontend
         run: |
           pnpm build

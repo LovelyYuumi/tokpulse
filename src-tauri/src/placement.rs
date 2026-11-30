@@ -399,5 +399,63 @@ mod tests {
         );
         assert_eq!(mac_y, 6);
         assert_eq!(mac_h, 500);
+
+        // Sleek 468px popover anchors cleanly on both macOS Retina and Windows bottom taskbar.
+        let mac_mon = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 3024.0,
+            height: 1964.0,
+        };
+        let mac_work = Bounds {
+            x: 0.0,
+            y: 74.0,
+            width: 3024.0,
+            height: 1890.0,
+        };
+        let (px468, py468, ph468) = position_popover_near_tray(
+            mac_mon,
+            mac_work,
+            None,
+            468.0 * 2.0,
+            680.0 * 2.0,
+            380.0 * 2.0,
+            2.0,
+            false,
+        );
+        assert_eq!(px468, (3024.0 - 468.0 * 2.0 - 20.0) as i32);
+        assert_eq!(py468, 86);
+        assert_eq!(ph468, 1360);
+
+        let win_mon = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let win_work = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1032.0,
+        };
+        let win_tray = Bounds {
+            x: 1780.0,
+            y: 1032.0,
+            width: 32.0,
+            height: 48.0,
+        };
+        let (wx468, wy468, wh468) = position_popover_near_tray(
+            win_mon,
+            win_work,
+            Some(win_tray),
+            468.0,
+            680.0,
+            380.0,
+            1.0,
+            true,
+        );
+        assert!(wx468 + 468 <= 1910);
+        assert_eq!(wy468, (1032.0 - wh468 as f64 - 6.0) as i32);
     }
 }

@@ -21,6 +21,6 @@ export function hidePopover() {
   return call("hide_popover");
 }
 
-export function openSettingsWindow() {
-  return call("open_settings_window");
+export function openSettingsWindow(tab?: string) {
+  return call("open_settings_window", tab ? { tab } : undefined);
 }

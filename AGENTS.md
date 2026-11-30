@@ -88,7 +88,7 @@ tokpulse/
 │   └── updater.test.mjs          # 版本比较与 GitHub Release 资源匹配单元测试
 ├── docs/
 │   ├── ARCHITECTURE.md           # 系统架构、协议与状态机深入说明
-│   └── DECISIONS.md              # 架构决策记录（ADR-001 ~ ADR-007）
+│   └── DECISIONS.md              # 架构决策记录（ADR-001 ~ ADR-012）
 └── .github/workflows/release.yml # GitHub Actions CI（win/mac 测试 + NSIS/DMG 打包与 Release）
 ```
 
@@ -98,25 +98,26 @@ tokpulse/
 
 ### 3.1 窗口职责划分
 - **`panel`（Leader，[src-tauri/tauri.conf.json](src-tauri/tauri.conf.json)）**：
-  - `url: "index.html"`，默认 `1040×760`（最小 `460×480`），恢复标准完整窗口装饰（`decorations: true`, `resizable: true`），关闭按钮 `prevent_close()` 后隐藏至托盘；通过托盘菜单“打开主面板”、弹层右上角“主面板”按钮或 `Cmd/Ctrl+P` 唤出。macOS 使用 `ActivationPolicy::Accessory`+`LSUIElement`（无 Dock 图标），菜单栏使用白色模板图标（`tray-template.png`）+ 右侧紧凑读数（`set_tray_title`）；Windows 托盘不支持常驻文字、仅 tooltip。
-  - **唯一权限**：只有 `panel` 可调用 `run_collector`、`run_collector_raw`、`publish_usage_snapshot`、`publish_update_state`。
+  - `url: "index.html"`，默认 `1040×760`（最小 `460×480`），恢复标准完整窗口装饰（`decorations: true`, `resizable: true`），关闭按钮 `prevent_close()` 后隐藏至托盘；通过托盘菜单“打开主面板”或弹层右上角最大化图标按钮唤出。macOS 使用 `ActivationPolicy::Accessory`+`LSUIElement`（无 Dock 图标），菜单栏使用白色模板图标（`tray-template.png`）+ 右侧紧凑读数（`set_tray_title`）；Windows 托盘不支持常驻文字、仅 tooltip。
+  - **唯一权限**：只有 `panel` 可调用 `run_collector`、`run_collector_raw`、`publish_usage_snapshot`、`publish_update_state`、`send_os_notification`。
 - **`popover`（Follower，状态栏 / 托盘紧凑弹层）**：
-  - `url: "index.html?surface=popover"`，默认 `660×720`（随屏幕 WorkArea 88% 自适应钳位），无边框透明置顶（`skipTaskbar: true`, `alwaysOnTop: true`, `shadow: true`）。
+  - `url: "index.html?surface=popover"`，默认 `468×680`（随屏幕 WorkArea 88% 自适应钳位，最小高度 `380`），无边框磨砂透明置顶（`skipTaskbar: true`, `alwaysOnTop: true`, `shadow: true`）。采用单列摘要优先卡片（`.pop-card`）配合星标直接展开详情、就地展开详情抽屉、范围下划线 Tab 与首启可关闭引导条，支持 `R` 立即刷新与 `Esc` 隐藏，以及全局快捷键 `Cmd/Ctrl+P` 唤出/收起。
   - 点击系统托盘/菜单栏图标左键时触发 `popover::toggle`：依据点击位置 `tray_rect` 与屏幕 WorkArea（macOS 菜单栏下方 / Windows 底部或顶部任务栏上方）智能定位弹出；失焦（`Focused(false)`）自动隐藏（附带 280ms 再次点击托盘防重开去抖）。
   - macOS 转为 `PopoverPanel`（`NonactivatingPanel`, `level=26`, `CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`），在全屏或任意 Space 点击菜单栏均不切桌面；Windows 施加 `WS_EX_TOOLWINDOW` 避免出现在任务栏与 Alt+Tab。
 - **`hud`（Follower，桌面悬浮胶囊）**：
   - `url: "index.html?surface=hud"`，初始 `visible: false` 由 `hud::init_window` 在完成原生窗口配置并定位后再显隐；透明无边框始终置顶（`decorations: false`, `transparent: true`, `alwaysOnTop: true`, `skipTaskbar: true`, `shadow: false`, `closable: false`）。
   - macOS 下启用 `macOSPrivateApi: true`（Cargo feature `macos-private-api`）；`src-tauri/Info.plist` 设 `LSUIElement=true`；并通过 `tauri-nspanel` 在隐藏态先转为 `NSPanel`（`HudPanel`），设置 `NSWindowStyleMask::NonactivatingPanel` + `level=25`（`Status`）+ `CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`，之后全程使用 `panel.show()`（`orderFrontRegardless`）/ `panel.hide()`，保证 release 模式下跨所有 Space 与全屏应用常驻可见（tauri#9556）。
   - Windows 下通过 `hud::apply_windows_tool_window` 附加 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，实现跨 Windows 虚拟桌面（`Win+Ctrl+Left/Right`）常驻且不占用 Alt+Tab。
-  - 胶囊无外阴影（`--hud-shadow: none`），仅保留 1px 描边；`.hud-stage` 的 `10px` 为透明几何留白。
-  - 4 种精确窗口尺寸（含 `.hud-stage` 的 `10px` 透明留白）：
-    - Compact：`408×88`
-    - Expanded：`408×304`
-    - Side Peek（左/右贴边半隐）：`28×88`
+  - 胶囊无外阴影（`--hud-shadow: none`），采用克制磨砂玻璃（`backdrop-filter: blur`）与 1px 描边；`.hud-stage` 的 `10px` 为透明几何留白；支持极简单行（默认 `minimal`）与双行仪表（`detailed`）双形态、悬停显示控制按钮与原生右键菜单（`hud_show_context_menu`）。
+  - 5 种精确窗口尺寸（含 `.hud-stage` 的 `10px` 透明留白）：
+    - Minimal Pill（默认单行胶囊）：`380×52`
+    - Detailed Compact（双行仪表）：`408×88`
+    - Expanded（详情抽屉）：`408×304`
+    - Side Peek（左/右贴边半隐）：`28×52`（极简）/ `28×88`（双行）
     - Top Peek（顶部贴边半隐）：`112×28`
   - `SNAP_THRESHOLD_LOGICAL = 14.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock；支持 `locked`（桌面固定模式，不响应拖拽与贴边）与 `WindowEvent::Moved` 释放去抖持久化坐标。
 
-### 3.2 已注册的全部 40 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
+### 3.2 已注册的全部 42 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
 
 | 分类 | Command 名称 | 说明 |
 | :--- | :--- | :--- |
@@ -129,17 +130,19 @@ tokpulse/
 | | `quit_app` | 停止 `watcher`，优雅关闭 Python `daemon`，退出进程 |
 | | `set_keep_awake` / `keep_awake_active` | 设置/查询系统防休眠状态 |
 | | `get_platform_info` | 返回 `(os, arch)` 元组供更新器匹配 GitHub Releases 安装包 |
+| | `send_os_notification` | 仅 `panel` 可调用；通过 `tauri-plugin-notification` 发送跨平台系统通知 |
 | **Grok 授权** | `grok_bot_authorization_status` / `authorize_grok_bot` | 检测或发起 Grok Bot 授权流程 |
 | **主面板与弹层** | `open_main_window` | 隐藏 `popover` 并显示聚焦 `panel`，校验可选 `range` 后发射 `tokpulse://open-home` |
 | | `hide_main_window` | 隐藏 `panel` 到托盘 |
 | | `hide_popover` | 隐藏状态栏/托盘 `popover` 弹层 |
-| | `open_settings_window` | 隐藏 `popover`，打开 `panel` 并跳转设置页 |
+| | `open_settings_window` | 隐藏 `popover`，打开 `panel` 并跳转设置页（支持可选 `tab` 分组参数） |
 | | `set_global_shortcuts` | 重新注册面板与 HUD 全局快捷键，失败自动回滚并持久化 `hud.json` |
 | **悬浮胶囊 HUD** | `hud_get_state` | 读取当前 `HudConfig` |
 | | `hud_set_visible` / `hud_toggle` | 设置/翻转胶囊可见性，持久化并广播 `tokpulse://hud-state` |
 | | `hud_set_size` | 按 `dock_edge` 锚定缩放窗口宽高并刷新坐标，避免展开溢出屏幕 |
 | | `hud_snap_to_edge` / `hud_undock` | 拖拽结束后检测 24px 贴边吸附 / 解除贴边并内缩 28px |
-| | `hud_update_prefs` | 更新 `auto_dock`、`auto_hide_docked` 并广播 `tokpulse://hud-state` |
+| | `hud_update_prefs` | 更新 `auto_dock`、`auto_hide_docked`、`locked` 并广播 `tokpulse://hud-state` |
+| | `hud_show_context_menu` | 弹出原生右击上下文菜单（切换胶囊形态/锁定/展开/打开弹层或主面板/隐藏） |
 | **快照与更新同步** | `get_usage_snapshot` | `hud`/`popover` 启动时拉取最新 `UsageSnapshot`（含递增 `revision`） |
 | | `publish_usage_snapshot` | 仅 `panel` 可调用；更新 `SnapshotStore` 并向 `hud` 与 `popover` 推送 `tokpulse://usage-state` |
 | | `request_usage_refresh` | 任意窗口向 `panel` 发射 `tokpulse://refresh` |

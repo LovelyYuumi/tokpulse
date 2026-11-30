@@ -14,13 +14,16 @@ import {
   hudCycleSeconds,
   hudOpacity,
   hudSkipFullWindows,
+  hudStyle,
   saveGlobalShortcuts,
   setHudCompactMetric,
+  setHudStyle,
   setHudVisible,
   undockHud,
   updateHudNativePrefs,
   type HudCompactMetric,
   type HudConfig,
+  type HudStyle,
 } from "../../lib/hudPrefs";
 import { L } from "../../lib/i18n";
 import { setPref, usePrefsVersion } from "../../lib/prefs";
@@ -58,6 +61,7 @@ export function HudSettingsSection() {
   }, []);
 
   const opacity = hudOpacity();
+  const styleMode = hudStyle();
   const threshold = hudAlertThreshold();
   const autoCycle = hudAutoCycle();
   const cycleSec = hudCycleSeconds();
@@ -100,6 +104,17 @@ export function HudSettingsSection() {
   return (
     <SettingsSection icon="panel.top" title={L("悬浮迷你胶囊 (HUD)")}>
       <ToggleRow title={L("显示桌面悬浮胶囊")} on={cfg.visible} disabled={!inTauri} onChange={(v) => void toggleVisible(v)} />
+      <StackedValue title={L("胶囊显示形态")}>
+        <Segmented<HudStyle>
+          label={L("胶囊显示形态")}
+          value={styleMode}
+          onChange={(v) => setHudStyle(v)}
+          options={[
+            { value: "minimal", label: L("极简单行") },
+            { value: "detailed", label: L("双行仪表") },
+          ]}
+        />
+      </StackedValue>
       <ToggleRow title={L("固定在当前桌面位置（锁定且不贴边）")} on={cfg.locked} disabled={!inTauri} onChange={(v) => void toggleLocked(v)} />
       <ToggleRow
         title={L("靠近屏幕边缘自动吸附")}
@@ -176,7 +191,7 @@ export function HudSettingsSection() {
       <StackedValue title={L("全局快捷键（如 CommandOrControl+P）")}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 64, fontSize: fs(9.5), color: T.tertiary }}>{L("主面板")}</span>
+            <span style={{ width: 64, fontSize: fs(9.5), color: T.tertiary }}>{L("状态栏弹层")}</span>
             <input className="st-input" value={panelKey} onChange={(e) => setPanelKey(e.target.value)} style={{ fontSize: fs(9.5) }} />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

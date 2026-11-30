@@ -1,5 +1,6 @@
 // 托盘的额度来源（Mac 版 MenuBarQuotaSource）：偏好键、默认值、名称与读数和 Mac 版一致。
 // Windows 通过托盘悬停提示展示数值；额度模式下由这些开关选择窗口。
+import { readAntigravityQuotaWindow } from "./antigravityQuota";
 import { L } from "./i18n";
 import * as Fmt from "./fmt";
 import { summarizeTelemetry } from "../hud/hudMetrics";
@@ -42,6 +43,10 @@ export const TRAY_QUOTA_SOURCES: TrayQuotaSource[] = [
   { id: "claudeFable", label: () => "Claude Fable", key: "menuBarQuotaClaudeFable", defaultEnabled: false, tint: Theme.orange, reading: (u) => read(u.claude, "qf", "qf_stale", "qf_reset") },
   { id: "codex5h", label: () => "Codex 5h", key: "menuBarQuotaCodex5h", defaultEnabled: false, tint: Theme.codex, reading: (u) => read(u.codex, "p5", "p5_stale", "r5") },
   { id: "codexWeek", label: () => L("Codex 周"), key: "menuBarQuotaCodex", defaultEnabled: true, tint: Theme.codex, reading: (u) => read(u.codex, "pw", "pw_stale", "rw") },
+  { id: "antigravity5h", label: () => "Antigravity 5h", key: "menuBarQuotaAntigravity5h", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "gemini-5h") },
+  { id: "antigravityWeek", label: () => L("Antigravity 周"), key: "menuBarQuotaAntigravityWeek", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "gemini-weekly") },
+  { id: "antigravity3p5h", label: () => "Antigravity 3P 5h", key: "menuBarQuotaAntigravity3p5h", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "3p-5h") },
+  { id: "antigravity3pWeek", label: () => L("Antigravity 3P 周"), key: "menuBarQuotaAntigravity3pWeek", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "3p-weekly") },
   { id: "kimi5h", label: () => "Kimi 5h", key: "menuBarQuotaKimi5h", defaultEnabled: false, tint: Theme.kimicode, reading: (u) => read(u.kimicode, "p5", "p5_stale", "r5") },
   { id: "kimiSubscription", label: () => L("Kimi 订阅"), key: "menuBarQuotaKimiSubscription", defaultEnabled: false, tint: Theme.kimicode, reading: (u) => read(u.kimicode, "pw", "pw_stale", "rw") },
   { id: "grok", label: () => "Grok", key: "menuBarQuotaGrok", defaultEnabled: false, tint: Theme.grok, reading: (u) => read(u.grok, "pct", "stale", "reset") },

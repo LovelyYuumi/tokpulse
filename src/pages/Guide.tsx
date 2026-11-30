@@ -1,136 +1,46 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { inTauri } from "../lib/collector";
 import { DEFAULT_HUD_CONFIG, fetchHudState, type HudConfig } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
 import { Icon } from "../ui/Icon";
-import { fs, rgba, T, Theme, type RGB } from "../ui/theme";
-
-const MONO = "var(--mono)";
-const DISPLAY = "var(--display)";
+import { fs, rgba, Theme, type RGB } from "../ui/theme";
+import "./guide.css";
 
 function formatAccelerator(acc: string): string {
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
   return acc
-    .replace(/CommandOrControl/gi, isMac ? "Cmd" : "Ctrl")
-    .replace(/\+/g, " + ");
+    .replace(/CommandOrControl/gi, isMac ? "⌘" : "Ctrl+")
+    .replace(/Shift\+/gi, isMac ? "⇧" : "Shift+")
+    .replace(/\+/g, isMac ? "" : "+")
+    .replace(/\+\+/g, "+");
 }
 
-function GuideSection({
+function FeatureTile({
   icon,
   tint,
   title,
-  subtitle,
-  children,
+  sub,
 }: {
   icon: string;
   tint: RGB;
   title: string;
-  subtitle?: string;
-  children: ReactNode;
+  sub: string;
 }) {
   return (
-    <section
-      className="card glass-card"
-      style={{
-        borderRadius: 12,
-        border: "1px solid var(--border-subtle)",
-        background: "var(--bg-panel)",
-        padding: "14px 16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-        <span
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 8,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: rgba(tint, 0.14),
-            border: `1px solid ${rgba(tint, 0.28)}`,
-            color: rgba(tint),
-            flex: "none",
-          }}
-        >
-          <Icon name={icon} size={fs(13)} strokeWidth={2.2} />
-        </span>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <h3 style={{ fontFamily: DISPLAY, fontSize: fs(13), fontWeight: 700, color: T.primary, margin: 0 }}>{title}</h3>
-          {subtitle && <span style={{ fontSize: fs(10.5), color: T.tertiary }}>{subtitle}</span>}
-        </div>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function GuideRow({
-  icon,
-  label,
-  desc,
-  badge,
-  tint = Theme.grok,
-}: {
-  icon?: string;
-  label: string;
-  desc: string;
-  badge?: string;
-  tint?: RGB;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 10,
-        padding: "8px 10px",
-        borderRadius: 8,
-        background: "var(--bg-panel-inset)",
-        border: "1px solid var(--border-subtle)",
-      }}
-    >
-      {icon && (
-        <span
-          style={{
-            width: 22,
-            height: 22,
-            borderRadius: 6,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: rgba(tint, 0.12),
-            color: rgba(tint),
-            flex: "none",
-            marginTop: 1,
-          }}
-        >
-          <Icon name={icon} size={fs(11)} strokeWidth={2.2} />
-        </span>
-      )}
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: fs(11.5), fontWeight: 600, color: T.primary }}>{label}</span>
-          {badge && (
-            <kbd
-              style={{
-                fontFamily: MONO,
-                fontSize: fs(9.5),
-                padding: "1px 6px",
-                borderRadius: 5,
-                background: "var(--bg-panel)",
-                border: "1px solid var(--border-default)",
-                color: T.secondary,
-              }}
-            >
-              {badge}
-            </kbd>
-          )}
-        </div>
-        <span style={{ fontSize: fs(10.5), color: T.secondary, lineHeight: 1.5 }}>{desc}</span>
+    <div className="guide-tile">
+      <span
+        className="guide-tile-icon"
+        style={{
+          background: rgba(tint, 0.14),
+          border: `1px solid ${rgba(tint, 0.28)}`,
+          color: rgba(tint),
+        }}
+      >
+        <Icon name={icon} size={fs(13)} strokeWidth={2.2} />
+      </span>
+      <div className="guide-tile-text">
+        <span className="guide-tile-title">{title}</span>
+        <span className="guide-tile-sub">{sub}</span>
       </div>
     </div>
   );
@@ -146,175 +56,181 @@ export default function GuidePage() {
     });
   }, []);
 
+  const panelShortcut = formatAccelerator(hudCfg.global_shortcut);
+  const hudShortcut = formatAccelerator(hudCfg.hud_shortcut);
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <header style={{ display: "flex", flexDirection: "column", gap: 4, padding: "2px 2px 4px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Icon name="book.open" size={fs(15)} color={rgba(Theme.green)} strokeWidth={2.2} />
-          <h2 style={{ fontFamily: DISPLAY, fontSize: fs(15), fontWeight: 700, color: T.primary, margin: 0 }}>
-            {L("使用指南与说明")}
-          </h2>
+    <div className="guide-page">
+      <header className="guide-head">
+        <div className="guide-head-left">
+          <span className="guide-head-badge">
+            <Icon name="book.open" size={fs(15)} strokeWidth={2.2} />
+          </span>
+          <div>
+            <h2 className="guide-head-title">{L("使用指南")}</h2>
+            <p className="guide-head-sub">{L("三窗联动 · 一眼掌握额度、速率与消耗")}</p>
+          </div>
         </div>
-        <p style={{ fontSize: fs(11), color: T.tertiary, margin: 0 }}>
-          {L("快速掌握 TokPulse 脉刻：悬浮胶囊操作、全局快捷键、界面按钮含义与指标计算口径")}
-        </p>
       </header>
 
-      <GuideSection
-        icon="panel.top"
-        tint={Theme.green}
-        title={L("悬浮迷你胶囊 (HUD)")}
-        subtitle={L("双行精密遥测仪表盘，始终置顶显示关键额度、生成速率与今日消耗")}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
-          <GuideRow
-            icon="dot.radiowaves.left.and.right"
-            tint={Theme.green}
-            label={L("顶部主信息行")}
-            desc={L("依次展示健康状态呼吸灯（绿正常 / 橙预警 / 红紧急）、工具与额度窗口名称、剩余百分比与距离重置的倒计时。")}
-          />
-          <GuideRow
-            icon="gauge.medium"
-            tint={Theme.cyan}
-            label={L("底部遥测脉搏行")}
-            desc={L("集成当前输出速率 tok/s、四分位刻度进度条、今日总用量与估算费用、迷你速率折线，以及 ‹ 页码 › 窗口切换按钮。")}
-          />
-          <GuideRow
-            icon="chevron.right"
-            tint={Theme.gemini}
-            label={L("逐窗口轮播与切换")}
-            desc={L("点击 ‹ / › 可在每一个活跃工具与子额度窗口之间切换（如 Codex 5h / 周、Gemini 周 / 5h、Claude/GPT 周 / 5h）；可在设置中开启「轮播跳过 100% 满额窗口」。")}
-          />
-          <GuideRow
-            icon="pin"
-            tint={Theme.orange}
-            label={L("自由拖放、桌面固定与贴边吸附")}
-            desc={L("胶囊默认可自由放置在桌面任意位置并记住坐标；点击图钉按钮可在桌面锁定防误触且不贴边；拖近左、右、上边缘 14px 时可自动吸附半隐，也可在设置中关闭自动吸附。")}
-          />
+      {/* Three Entry Surfaces */}
+      <div className="guide-surfaces">
+        <div className="guide-surface-card">
+          <div className="guide-surface-top">
+            <span className="guide-surface-id">
+              <span className="guide-icon-box" style={{ background: rgba(Theme.cyan, 0.14), color: rgba(Theme.cyan) }}>
+                <Icon name="menubar.rectangle" size={fs(13)} />
+              </span>
+              <span className="guide-surface-title">{L("状态栏弹层")}</span>
+            </span>
+            <kbd className="guide-kbd">{panelShortcut}</kbd>
+          </div>
+          <div className="guide-mockup" aria-hidden="true">
+            <div className="guide-mock-popover">
+              <div className="guide-mock-row">
+                <Icon name="star.fill" size={10} color={rgba(Theme.orange)} />
+                <div className="guide-mock-track">
+                  <div className="guide-mock-fill" style={{ width: "68%", background: rgba(Theme.gemini) }} />
+                </div>
+              </div>
+              <div className="guide-mock-row">
+                <Icon name="star.fill" size={10} color="var(--text-tertiary)" />
+                <div className="guide-mock-track">
+                  <div className="guide-mock-fill" style={{ width: "92%", background: rgba(Theme.codex) }} />
+                </div>
+              </div>
+            </div>
+          </div>
+          <span className="guide-surface-meta">{L("星标直展 · 一键速览")}</span>
         </div>
-      </GuideSection>
 
-      <GuideSection
-        icon="keyboard"
-        tint={Theme.cyan}
-        title={L("全局快捷键")}
-        subtitle={L("随时从任意应用呼出主面板或切换桌面胶囊，可在「系统设置 → 悬浮迷你胶囊」自定义")}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 8 }}>
-          <GuideRow
-            icon="waveform.path.ecg"
-            tint={Theme.green}
-            label={L("显示 / 隐藏主面板")}
-            badge={formatAccelerator(hudCfg.global_shortcut)}
-            desc={L("将 TokPulse 主窗口聚焦拉到屏幕前方，或隐藏回系统托盘后台继续监听。")}
-          />
-          <GuideRow
-            icon="panel.top"
-            tint={Theme.cyan}
-            label={L("显示 / 隐藏悬浮胶囊")}
-            badge={formatAccelerator(hudCfg.hud_shortcut)}
-            desc={L("一键切换桌面悬浮胶囊的可见状态，不影响主面板与文件监听守护进程。")}
-          />
+        <div className="guide-surface-card">
+          <div className="guide-surface-top">
+            <span className="guide-surface-id">
+              <span className="guide-icon-box" style={{ background: rgba(Theme.green, 0.14), color: rgba(Theme.green) }}>
+                <Icon name="panel.top" size={fs(13)} />
+              </span>
+              <span className="guide-surface-title">{L("桌面悬浮胶囊")}</span>
+            </span>
+            <kbd className="guide-kbd">{hudShortcut}</kbd>
+          </div>
+          <div className="guide-mockup" aria-hidden="true">
+            <div className="guide-mock-pill">
+              <span className="guide-mock-dot" style={{ background: rgba(Theme.green), boxShadow: `0 0 6px ${rgba(Theme.green, 0.7)}` }} />
+              <span style={{ color: "var(--text-secondary)" }}>Gemini</span>
+              <span style={{ color: rgba(Theme.green), marginLeft: "auto" }}>51%</span>
+              <span style={{ color: "var(--text-tertiary)", fontSize: 9 }}>· 35.2M</span>
+            </div>
+          </div>
+          <span className="guide-surface-meta">{L("跨桌面常驻 · 右键切形态")}</span>
         </div>
-      </GuideSection>
 
-      <GuideSection
-        icon="sliders"
-        tint={Theme.gemini}
-        title={L("界面按钮与视图图鉴")}
-        subtitle={L("左侧导航栏切换视图，左下角工具区提供常用快捷控制")}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 8 }}>
-          <GuideRow
-            icon="eye.off"
-            tint={Theme.gemini}
-            label={L("隐私脱敏")}
-            desc={L("对邮箱、账号名、项目路径与部分标识进行打码脱敏，适合截屏、录屏或远程共享屏幕。")}
-          />
-          <GuideRow
-            icon="cup.and.saucer.fill"
-            tint={Theme.orange}
-            label={L("防休眠")}
-            desc={L("阻止操作系统在长任务执行或监控期间进入自动休眠，再次点击即可恢复默认电源策略。")}
-          />
-          <GuideRow
-            icon="photo.on.rectangle"
-            tint={Theme.green}
-            label={L("分享图")}
-            desc={L("生成包含各 AI 工具当前用量与费用摘要的卡片截图并复制到剪贴板，方便快速汇报或分享。")}
-          />
-          <GuideRow
-            icon="arrow.clockwise"
-            tint={Theme.cyan}
-            label={L("立即刷新")}
-            desc={L("手动触发一轮完整采集（扫描本地 CLI/IDE 会话日志并查询已配置的远端额度接口）。")}
-          />
-          <GuideRow
-            icon="square.grid.2x2"
-            tint={Theme.grok}
-            label={L("卡片 / 信号表双视图")}
-            desc={L("卡片视图适合直观查看工具详细分布与子额度；信号表视图支持横向对比全部工具的 Token、费用、速率与重置时间。")}
-          />
-          <GuideRow
-            icon="folder.fill"
-            tint={Theme.orange}
-            label={L("项目足迹 / 额度曲线 / 数据面板")}
-            desc={L("分别提供按代码仓库维度的消耗排行、7 天额度变化历史，以及跨模型、跨供应商与 90 天热力图分析。")}
-          />
+        <div className="guide-surface-card">
+          <div className="guide-surface-top">
+            <span className="guide-surface-id">
+              <span className="guide-icon-box" style={{ background: rgba(Theme.gemini, 0.14), color: rgba(Theme.gemini) }}>
+                <Icon name="waveform.path.ecg" size={fs(13)} />
+              </span>
+              <span className="guide-surface-title">{L("全景主面板")}</span>
+            </span>
+            <span className="guide-kbd">33+ AI</span>
+          </div>
+          <div className="guide-mockup" aria-hidden="true">
+            <svg width="100%" height="28" viewBox="0 0 180 28" preserveAspectRatio="none">
+              <polyline
+                fill="none"
+                stroke={rgba(Theme.cyan)}
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points="2,22 24,20 44,11 66,18 90,6 116,15 142,8 178,12"
+              />
+            </svg>
+          </div>
+          <span className="guide-surface-meta">{L("项目足迹 · 趋势复盘")}</span>
         </div>
-      </GuideSection>
+      </div>
 
-      <GuideSection
-        icon="info.circle"
-        tint={Theme.orange}
-        title={L("指标口径说明")}
-        subtitle={L("所有指标均标注悬浮解释，鼠标悬停在卡片数据格上也可随时查看当前样本数")}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 8 }}>
-          <GuideRow
-            icon="gauge.medium"
-            label={L("平均输出速度 (tok/s)")}
-            desc={L("输出 token 总数除以有效生成耗时。若部分 CLI 日志未记录首字时刻，将标注为「含等待」并按整个请求耗时估算。")}
-          />
-          <GuideRow
-            icon="timer"
-            label={L("TTFT 中位数")}
-            desc={L("Time To First Token，即发出请求到收到第一个回复 token 的延迟中位数，用来评估模型响应敏捷度。")}
-          />
-          <GuideRow
-            icon="bolt.fill"
-            label="Cache Hit"
-            desc={L("命中提示词缓存（Prompt Cache）的输入 token 占比。命中率越高，长上下文推理延迟越低、折算成本越省。")}
-          />
-          <GuideRow
-            icon="dollarsign.circle"
-            label={L("估算成本 ($)")}
-            desc={L("按内置模型公开 API 单价目录折算（订阅制如 Codex Pro / Claude Max 同样折算等效 API 价值，并非实际扣费账单）。")}
-          />
-        </div>
-      </GuideSection>
+      {/* 8 Icon Tiles */}
+      <div className="guide-mosaic">
+        <FeatureTile icon="star.fill" tint={Theme.orange} title={L("星标置顶")} sub={L("弹层直接展开详情")} />
+        <FeatureTile icon="bell" tint={Theme.cyan} title={L("主动提醒")} sub={L("低额预警 · 满血恢复")} />
+        <FeatureTile icon="pin" tint={Theme.orange} title={L("贴边与锁位")} sub={L("14px 吸附 · 防误触固定")} />
+        <FeatureTile icon="eye.off" tint={Theme.gemini} title={L("隐私脱敏")} sub={L("一键隐藏账号与邮箱")} />
+        <FeatureTile icon="cup.and.saucer.fill" tint={Theme.orange} title={L("防休眠")} sub={L("长任务不断线")} />
+        <FeatureTile icon="photo.on.rectangle" tint={Theme.green} title={L("一键战报")} sub={L("复制分享图到剪贴板")} />
+        <FeatureTile icon="arrow.up.circle" tint={Theme.cyan} title={L("自动更新")} sub={L("签名包一键热升级")} />
+        <FeatureTile icon="shield.check" tint={Theme.green} title={L("本地零遥测")} sub={L("数据绝不上传第三方")} />
+      </div>
 
-      <GuideSection
-        icon="shield.check"
-        tint={Theme.green}
-        title={L("隐私与零遥测保证")}
-        subtitle={L("本地优先架构，您的提示词、代码路径与使用记录不会上传到任何第三方服务器")}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 8 }}>
-          <GuideRow
-            icon="lock"
-            tint={Theme.green}
-            label={L("纯本地采集与系统密钥链")}
-            desc={L("所有本地日志均由常驻 Python 守护进程在本机只读扫描；API Key 仅保存在系统安全凭据库（Windows 凭据管理器 / macOS Keychain）。")}
-          />
-          <GuideRow
-            icon="shield.check"
-            tint={Theme.green}
-            label={L("零遥测 · 可审计")}
-            desc={L("TokPulse 彻底移除所有远程心跳与分析上报，仅在手动检查更新或您主动配置远端额度接口时发起必要的只读请求。")}
-          />
+      {/* Compact Visual Cheat-Sheet */}
+      <div className="guide-bottom">
+        <div className="guide-sheet">
+          <div className="guide-sheet-head">
+            <Icon name="keyboard" size={fs(13)} color={rgba(Theme.cyan)} />
+            <span>{L("快捷操作")}</span>
+          </div>
+          <div className="guide-chip-list">
+            <span className="guide-chip">
+              <span className="guide-chip-key">{panelShortcut}</span>
+              <span>{L("弹层")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">{hudShortcut}</span>
+              <span>{L("胶囊")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">R</span>
+              <span>{L("刷新")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">Esc</span>
+              <span>{L("收起")}</span>
+            </span>
+            <span className="guide-chip">
+              <Icon name="panel.top" size={11} color={rgba(Theme.green)} />
+              <span>{L("右键胶囊切形态")}</span>
+            </span>
+          </div>
         </div>
-      </GuideSection>
+
+        <div className="guide-sheet">
+          <div className="guide-sheet-head">
+            <Icon name="gauge.medium" size={fs(13)} color={rgba(Theme.green)} />
+            <span>{L("灯色与指标")}</span>
+          </div>
+          <div className="guide-chip-list">
+            <span className="guide-chip">
+              <span className="guide-mock-dot" style={{ background: rgba(Theme.green) }} />
+              <span>{L("充足")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-mock-dot" style={{ background: rgba(Theme.orange) }} />
+              <span>{L("偏低")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-mock-dot" style={{ background: rgba(Theme.red) }} />
+              <span>{L("预警")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">tok/s</span>
+              <span>{L("速率")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">TTFT</span>
+              <span>{L("首字")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">Hit</span>
+              <span>{L("缓存")}</span>
+            </span>
+            <span className="guide-chip">
+              <span className="guide-chip-key">$</span>
+              <span>{L("估价")}</span>
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

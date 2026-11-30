@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CARDS } from "./cards/registry";
 import type { CardContext, CardSpec } from "./cards/spec";
-import { appendPulseSample, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
-import { sortedUsageCards } from "./lib/cardOrder";
+import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
+import { isToolPinned, pinnedToolIds, sortedUsageCards, togglePinTool } from "./lib/cardOrder";
 import { call, inTauri } from "./lib/collector";
 import { fetchHudState, hudAlertThreshold, setHudVisible } from "./lib/hudPrefs";
 import { currentLanguage, L } from "./lib/i18n";
@@ -10,6 +10,13 @@ import * as Fmt from "./lib/fmt";
 import { fetchPlatformInfo, pushTrayMenu, pushTrayTitle } from "./lib/native";
 import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "./lib/privacyMask";
+import {
+  createEmptyQuotaAlertTracker,
+  evaluateQuotaAlerts,
+  notifyLowQuotaEnabled,
+  notifyQuotaResetEnabled,
+  sendOsNotification,
+} from "./lib/quotaAlerts";
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
 import { formatQuotaWindowLabel, formatToolQuotaHeading } from "./lib/quotaLabel";
@@ -18,6 +25,7 @@ import { trayMenuBarTitle } from "./lib/trayQuota";
 import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
+import type { SettingsTab } from "./pages/Settings";
 import { Icon, TokPulseLogo } from "./ui/Icon";
 import { Card, CardHeadTrailing, MiniBar } from "./ui/kit";
 import { TipWrap } from "./ui/Tooltip";
@@ -500,6 +508,35 @@ function CardCopyButton({ spec, range, copy }: { spec: CardSpec; range: RangeKey
   );
 }
 
+function CardPinButton({ spec }: { spec: CardSpec }) {
+  usePrefsVersion();
+  const pinned = isToolPinned(spec.id);
+  return (
+    <TipWrap text={pinned ? L("取消置顶") : L("置顶常用工具")}>
+      <button
+        type="button"
+        className="plain"
+        aria-pressed={pinned}
+        aria-label={pinned ? L("取消置顶") : L("置顶常用工具")}
+        onClick={() => togglePinTool(spec.id)}
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 7,
+          flex: "none",
+          display: "grid",
+          placeItems: "center",
+          border: "1px solid var(--border-subtle)",
+          background: pinned ? rgba(Theme.orange, 0.16) : "var(--bg-panel-inset)",
+          color: pinned ? rgba(Theme.orange) : T.tertiary,
+        }}
+      >
+        <Icon name="star.fill" size={fs(10)} strokeWidth={2.2} />
+      </button>
+    </TipWrap>
+  );
+}
+
 function cardName(spec: CardSpec) {
   return typeof spec.name === "function" ? spec.name() : spec.name;
 }
@@ -522,21 +559,24 @@ function SignalTable({
   metricsById: Map<string, HudToolEntry>;
   renderCard: (spec: CardSpec) => React.ReactNode;
 }) {
+  usePrefsVersion();
   const [openId, setOpenId] = useState<string | null>(null);
 
   return (
     <div className="signal-table">
-      <div
-        className="signal-row"
-        style={{ paddingBlock: 4, cursor: "default", color: T.tertiary, fontSize: 10, fontWeight: 600 }}
-        aria-hidden="true"
-      >
-        <span>{L("工具")}</span>
-        <span>{L("用量")}</span>
-        <span className="signal-cost">{L("费用")}</span>
-        <span className="signal-tps">{L("速率")}</span>
-        <span>{L("额度水位")}</span>
-        <span />
+      <div style={{ display: "flex", alignItems: "center", paddingRight: 32 }}>
+        <div
+          className="signal-row"
+          style={{ flex: 1, minWidth: 0, paddingBlock: 4, cursor: "default", color: T.tertiary, fontSize: 10, fontWeight: 600 }}
+          aria-hidden="true"
+        >
+          <span>{L("工具")}</span>
+          <span>{L("用量")}</span>
+          <span className="signal-cost">{L("费用")}</span>
+          <span className="signal-tps">{L("速率")}</span>
+          <span>{L("额度水位")}</span>
+          <span />
+        </div>
       </div>
 
       {cards.map((spec) => {
@@ -544,44 +584,71 @@ function SignalTable({
         const expanded = openId === spec.id;
         const pct = m?.remainingPct;
         const barColor = pct != null && pct <= 15 ? rgba(Theme.red) : rgba(spec.tint);
+        const pinned = isToolPinned(spec.id);
         return (
           <div key={spec.id} className="signal-item">
-            <button
-              type="button"
-              className="signal-row"
-              aria-expanded={expanded}
-              onClick={() => setOpenId(expanded ? null : spec.id)}
-            >
+            <div style={{ display: "flex", alignItems: "center", position: "relative" }}>
               <span className="signal-strip" style={{ background: rgba(spec.tint, 0.9) }} />
-              <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                <span style={{ width: 6, height: 6, borderRadius: 2, background: rgba(spec.tint), flex: "none" }} />
-                <span style={{ fontWeight: 600, fontSize: fs(12), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {cardName(spec)}
+              <button
+                type="button"
+                className="signal-row"
+                style={{ flex: 1, minWidth: 0 }}
+                aria-expanded={expanded}
+                onClick={() => setOpenId(expanded ? null : spec.id)}
+              >
+                <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: 2, background: rgba(spec.tint), flex: "none" }} />
+                  <span style={{ fontWeight: 600, fontSize: fs(12), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {cardName(spec)}
+                  </span>
                 </span>
-              </span>
-              <span className="signal-mono">{m ? Fmt.human(m.todayTokens) : "—"}</span>
-              <span className="signal-mono signal-cost">{m ? Fmt.dollars(m.todayCost) : "—"}</span>
-              <span className="signal-mono signal-tps" style={{ color: m?.tps ? "var(--accent)" : T.tertiary }}>
-                {m?.tps ? Fmt.tps(m.tps) : "—"}
-              </span>
-              <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-                {pct != null ? (
-                  <>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 10, fontFamily: "var(--mono)" }}>
-                      <span style={{ color: pct <= 15 ? rgba(Theme.red) : T.primary, fontWeight: 600 }}>
-                        {m?.quotaLabel ? `${formatQuotaWindowLabel(m.quotaLabel)} · ` : ""}
-                        {Math.round(pct)}%
-                      </span>
-                      {m?.reset != null && <span className="signal-sub">{Fmt.countdown(m.reset)}</span>}
-                    </div>
-                    <MiniBar value={pct} tint={barColor} />
-                  </>
-                ) : (
-                  <span className="signal-sub">—</span>
-                )}
+                <span className="signal-mono">{m ? Fmt.human(m.todayTokens) : "—"}</span>
+                <span className="signal-mono signal-cost">{m ? Fmt.dollars(m.todayCost) : "—"}</span>
+                <span className="signal-mono signal-tps" style={{ color: m?.tps ? "var(--accent)" : T.tertiary }}>
+                  {m?.tps ? Fmt.tps(m.tps) : "—"}
+                </span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                  {pct != null ? (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 10, fontFamily: "var(--mono)" }}>
+                        <span style={{ color: pct <= 15 ? rgba(Theme.red) : T.primary, fontWeight: 600 }}>
+                          {m?.quotaLabel ? `${formatQuotaWindowLabel(m.quotaLabel)} · ` : ""}
+                          {Math.round(pct)}%
+                        </span>
+                        {m?.reset != null && <span className="signal-sub">{Fmt.countdown(m.reset)}</span>}
+                      </div>
+                      <MiniBar value={pct} tint={barColor} />
+                    </>
+                  ) : (
+                    <span className="signal-sub">—</span>
+                  )}
+                </div>
+                <Icon name={expanded ? "chevron.down" : "chevron.right"} size={11} color={T.tertiary} />
+              </button>
+
+              <div style={{ paddingRight: 10, display: "flex", alignItems: "center", flex: "none" }}>
+                <TipWrap text={pinned ? L("取消置顶") : L("置顶常用工具")}>
+                  <button
+                    type="button"
+                    className="plain"
+                    aria-pressed={pinned}
+                    aria-label={pinned ? L("取消置顶") : L("置顶常用工具")}
+                    onClick={() => togglePinTool(spec.id)}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      display: "grid",
+                      placeItems: "center",
+                      background: pinned ? rgba(Theme.orange, 0.16) : "transparent",
+                      color: pinned ? rgba(Theme.orange) : T.tertiary,
+                    }}
+                  >
+                    <Icon name="star.fill" size={fs(10)} />
+                  </button>
+                </TipWrap>
               </div>
-              <Icon name={expanded ? "chevron.down" : "chevron.right"} size={11} color={T.tertiary} />
-            </button>
+            </div>
 
             {expanded && <div className="signal-drawer">{renderCard(spec)}</div>}
           </div>
@@ -639,7 +706,7 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
   const ctx: CardContext = { usage, range, rangeLabel: rangeLabel(range), refreshing, previewing, pref: getPref, quotaDetail: detail.payload };
   const visible = CARDS.filter((spec) => getPref(spec.visibleKey, spec.visibleDefault));
   const shown = visible.filter((spec) => safe(() => spec.active(ctx), false));
-  const ordered = sortedUsageCards(shown, usage, range);
+  const ordered = sortedUsageCards(shown, usage, range, pinnedToolIds());
   const q = query.trim().toLowerCase();
   const filtered = q ? ordered.filter((s) => cardName(s).toLowerCase().includes(q) || s.id.toLowerCase().includes(q)) : ordered;
   const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
@@ -653,7 +720,12 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
   const renderCard = (spec: CardSpec) => (
     <Card key={`${spec.id}:${range}`} tint={spec.tint}>
       <CardHeadTrailing.Provider
-        value={safe(() => spec.copyable?.(ctx) ?? true, false) ? <CardCopyButton spec={spec} range={range} copy={copy} /> : null}
+        value={
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <CardPinButton spec={spec} />
+            {safe(() => spec.copyable?.(ctx) ?? true, false) ? <CardCopyButton spec={spec} range={range} copy={copy} /> : null}
+          </div>
+        }
       >
         {safe(() => spec.render(ctx), <span style={{ color: T.tertiary, fontSize: fs(10) }}>{L("暂无数据")}</span>)}
       </CardHeadTrailing.Provider>
@@ -731,12 +803,20 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
   );
 }
 
+const SETTINGS_TABS: SettingsTab[] = ["general", "hud", "tools", "system"];
+
+function normalizeSettingsTab(raw: unknown): SettingsTab {
+  return typeof raw === "string" && SETTINGS_TABS.includes(raw as SettingsTab) ? (raw as SettingsTab) : "general";
+}
+
 function Panel({ ready }: { ready: boolean }) {
   const [mode, setMode] = useState<PanelMode>("cards");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [range, setRange] = useState<RangeKey>(() => {
     const value = new URLSearchParams(window.location.search).get("range") as RangeKey;
     return DISPLAY_RANGES.includes(value) ? value : "today";
   });
+  const { refresh } = useUsageStore();
   const copy = useCopyFeedback();
   const scroll = useRef<HTMLElement>(null);
   usePrefsVersion();
@@ -752,7 +832,18 @@ function Panel({ ready }: { ready: boolean }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMode("cards");
+      if (event.key === "Escape") {
+        setMode("cards");
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      if (event.key === "r" || event.key === "R") {
+        event.preventDefault();
+        void refresh();
+      }
     };
     window.addEventListener("keydown", onKey);
     let disposed = false;
@@ -760,7 +851,10 @@ function Panel({ ready }: { ready: boolean }) {
     if (inTauri) {
       void import("@tauri-apps/api/event").then(async ({ listen }) => {
         const listeners = await Promise.all([
-          listen("tokpulse://open-settings", () => setMode("settings")),
+          listen<string | null>("tokpulse://open-settings", (event) => {
+            if (event.payload) setSettingsTab(normalizeSettingsTab(event.payload));
+            setMode("settings");
+          }),
           listen<RangeKey | null>("tokpulse://open-home", (event) => {
             setMode("cards");
             if (event.payload && DISPLAY_RANGES.includes(event.payload)) setRange(event.payload);
@@ -775,13 +869,13 @@ function Panel({ ready }: { ready: boolean }) {
       off.forEach((unlisten) => unlisten());
       window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [refresh]);
 
   const content = useMemo(() => {
     if (!ready && mode !== "cards") return <Loading />;
     switch (mode) {
       case "settings":
-        return <SettingsPage onClose={() => setMode("cards")} />;
+        return <SettingsPage onClose={() => setMode("cards")} initialTab={settingsTab} />;
       case "dashboard":
         return <DashboardPage />;
       case "projects":
@@ -793,7 +887,7 @@ function Panel({ ready }: { ready: boolean }) {
       default:
         return <CardsPage range={range} setRange={setRange} copy={copy} />;
     }
-  }, [mode, range, copy, ready]);
+  }, [mode, settingsTab, range, copy, ready]);
 
   return (
     <div className="app-shell">
@@ -836,6 +930,44 @@ function TrayStatus() {
   return null;
 }
 
+function QuotaAlertWatcher() {
+  const { usage, refreshing, previewing } = useUsageStore();
+  const prefsVersion = usePrefsVersion();
+  const trackerRef = useRef(createEmptyQuotaAlertTracker());
+
+  useEffect(() => {
+    if (!usage || refreshing || previewing) return;
+    const threshold = hudAlertThreshold();
+    const lowEnabled = notifyLowQuotaEnabled();
+    const resetEnabled = notifyQuotaResetEnabled();
+    const tools = summarizeTelemetry(usage, threshold, "today").tools;
+    const items = buildHudCycleItems(tools, false);
+    const { next, events } = evaluateQuotaAlerts(trackerRef.current, items, {
+      lowEnabled,
+      resetEnabled,
+      threshold,
+    });
+    trackerRef.current = next;
+    for (const ev of events) {
+      const heading = formatToolQuotaHeading(ev.toolName, ev.windowLabel);
+      if (ev.kind === "low") {
+        const title = L("额度不足预警 · %@", heading);
+        const body =
+          ev.reset != null
+            ? L("当前剩余 %@%%，距重置还有 %@", Math.round(ev.remainingPct), Fmt.countdown(ev.reset))
+            : L("当前剩余 %@%%，请留意切换备用渠道", Math.round(ev.remainingPct));
+        void sendOsNotification(title, body);
+      } else {
+        const title = L("额度满血恢复 · %@", heading);
+        const body = L("%@ 已重置至 %@%%，可以继续放心使用", heading, Math.round(ev.remainingPct));
+        void sendOsNotification(title, body);
+      }
+    }
+  }, [usage, refreshing, previewing, prefsVersion]);
+
+  return null;
+}
+
 export default function App({ collectorReady }: { collectorReady: Promise<void> }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -856,6 +988,7 @@ export default function App({ collectorReady }: { collectorReady: Promise<void> 
     <UpdateProvider>
       <UsageProvider onUsage={onUsage} collectorReady={collectorReady}>
         <TrayStatus />
+        <QuotaAlertWatcher />
         <Panel ready={ready} />
       </UsageProvider>
     </UpdateProvider>

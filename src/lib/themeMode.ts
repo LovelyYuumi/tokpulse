@@ -1,11 +1,11 @@
-import { getPref, setPref } from "./prefs";
+import { getPref, onPrefChanged, setPref } from "./prefs";
 
 export type ThemeMode = "dark" | "light" | "system";
 export const THEME_MODE_KEY = "tokpulseThemeMode";
 
 export function selectedThemeMode(): ThemeMode {
-  const raw = getPref<string>(THEME_MODE_KEY, "dark");
-  return raw === "light" || raw === "system" ? raw : "dark";
+  const raw = getPref<string>(THEME_MODE_KEY, "system");
+  return raw === "dark" || raw === "light" || raw === "system" ? raw : "system";
 }
 
 export function resolvedTheme(mode: ThemeMode = selectedThemeMode()): "dark" | "light" {
@@ -34,9 +34,11 @@ export function initThemeListener() {
   const mq = window.matchMedia?.("(prefers-color-scheme: light)");
   const onChange = () => applyTheme();
   mq?.addEventListener?.("change", onChange);
-  window.addEventListener("storage", onChange);
+  const offPref = onPrefChanged((key) => {
+    if (key === null || key === THEME_MODE_KEY) applyTheme();
+  });
   return () => {
     mq?.removeEventListener?.("change", onChange);
-    window.removeEventListener("storage", onChange);
+    offPref();
   };
 }

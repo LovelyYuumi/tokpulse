@@ -31,6 +31,7 @@ pub fn hide(app: &AppHandle) {
     }
 }
 
+#[allow(dead_code)]
 pub fn toggle(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
@@ -77,7 +78,7 @@ fn apply_shortcuts(app: &AppHandle, panel_sc: &str, hud_sc: &str) -> Result<(), 
         manager
             .on_shortcut(panel_key.as_str(), |app, _shortcut, event| {
                 if event.state == ShortcutState::Pressed {
-                    toggle(app);
+                    crate::popover::toggle(app, None);
                 }
             })
             .map_err(|e| format!("Failed to register panel shortcut ({panel_key}): {e}"))?;

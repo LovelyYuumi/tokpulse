@@ -8,9 +8,9 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, W
 use crate::placement::{position_popover_near_tray, Bounds};
 
 pub const LABEL: &str = "popover";
-const WIDTH_LOGICAL: f64 = 660.0;
-const HEIGHT_LOGICAL: f64 = 720.0;
-const MIN_HEIGHT_LOGICAL: f64 = 420.0;
+const WIDTH_LOGICAL: f64 = 468.0;
+const HEIGHT_LOGICAL: f64 = 680.0;
+const MIN_HEIGHT_LOGICAL: f64 = 380.0;
 
 #[cfg(target_os = "macos")]
 tauri_nspanel::tauri_panel! {
@@ -197,7 +197,11 @@ pub fn show(app: &AppHandle, tray_rect: Option<Rect>) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };
-    position_popover(app, &window, tray_rect);
+    let effective_rect = tray_rect.or_else(|| {
+        app.tray_by_id("main")
+            .and_then(|tray| tray.rect().ok().flatten())
+    });
+    position_popover(app, &window, effective_rect);
 
     if let Some(state) = app.try_state::<PopoverState>() {
         if let Ok(mut timing) = state.0.lock() {
@@ -261,14 +265,14 @@ pub fn toggle(app: &AppHandle, tray_rect: Option<Rect>) {
 
     if let Some(state) = app.try_state::<PopoverState>() {
         if let Ok(mut timing) = state.0.lock() {
-            if timing
-                .last_hidden_at
-                .is_some_and(|ts| ts.elapsed() < Duration::from_millis(280))
-            {
-                timing.last_hidden_at = None;
+            let skip_reopen = tray_rect.is_some()
+                && timing
+                    .last_hidden_at
+                    .is_some_and(|ts| ts.elapsed() < Duration::from_millis(280));
+            timing.last_hidden_at = None;
+            if skip_reopen {
                 return;
             }
-            timing.last_hidden_at = None;
         }
     }
 
@@ -281,9 +285,9 @@ pub fn hide_popover(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn open_settings_window(app: AppHandle) -> Result<(), String> {
+pub fn open_settings_window(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     hide(&app, false);
     crate::panel::show(&app);
-    app.emit_to(crate::panel::LABEL, "tokpulse://open-settings", ())
+    app.emit_to(crate::panel::LABEL, "tokpulse://open-settings", tab)
         .map_err(|e| e.to_string())
 }

@@ -17,6 +17,7 @@ export interface HudConfig {
 }
 
 export type HudCompactMetric = "both" | "tokens" | "cost";
+export type HudStyle = "minimal" | "detailed";
 
 export const HUD_OPACITY_KEY = "hudOpacity";
 export const HUD_ALERT_THRESHOLD_KEY = "hudAlertThreshold";
@@ -24,6 +25,7 @@ export const HUD_AUTO_CYCLE_KEY = "hudAutoCycle";
 export const HUD_CYCLE_SECONDS_KEY = "hudCycleSeconds";
 export const HUD_COMPACT_METRIC_KEY = "hudCompactMetric";
 export const HUD_SKIP_FULL_KEY = "hudSkipFullWindows";
+export const HUD_STYLE_KEY = "hudStyle";
 
 export const DEFAULT_HUD_CONFIG: HudConfig = {
   visible: true,
@@ -39,8 +41,17 @@ export const DEFAULT_HUD_CONFIG: HudConfig = {
 };
 
 export function hudOpacity(): number {
-  const val = getPref<number>(HUD_OPACITY_KEY, 0.94);
-  return Number.isFinite(val) ? Math.min(1, Math.max(0.55, val)) : 0.94;
+  const val = getPref<number>(HUD_OPACITY_KEY, 0.90);
+  return Number.isFinite(val) ? Math.min(1, Math.max(0.55, val)) : 0.90;
+}
+
+export function hudStyle(): HudStyle {
+  const val = getPref<string>(HUD_STYLE_KEY, "minimal");
+  return val === "detailed" ? "detailed" : "minimal";
+}
+
+export function setHudStyle(style: HudStyle) {
+  setPref(HUD_STYLE_KEY, style);
 }
 
 export function hudSkipFullWindows(): boolean {
@@ -114,4 +125,18 @@ export async function saveGlobalShortcuts(globalShortcut: string, hudShortcut: s
     hudShortcut,
   });
   return updated ?? DEFAULT_HUD_CONFIG;
+}
+
+export interface HudContextLabels {
+  switch_mode: string;
+  toggle_lock: string;
+  toggle_expand: string;
+  open_popover: string;
+  open_panel: string;
+  hide_hud: string;
+}
+
+export async function showHudContextMenu(labels: HudContextLabels): Promise<void> {
+  if (!inTauri) return;
+  await call("hud_show_context_menu", { labels });
 }

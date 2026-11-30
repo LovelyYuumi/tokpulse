@@ -148,10 +148,9 @@ export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
           justifyContent: "space-between",
           gap: 8,
           minWidth: 0,
-          padding: "7px 9px",
-          borderRadius: 8,
+          padding: "8px 10px",
+          borderRadius: 9,
           background: "var(--bg-panel-inset)",
-          border: "1px solid var(--border-subtle)",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
@@ -199,10 +198,9 @@ export function RingMetricCell({ value, label, tint }: { value: number; label: s
         justifyContent: "space-between",
         gap: 8,
         minWidth: 0,
-        padding: "7px 9px",
-        borderRadius: 8,
+        padding: "8px 10px",
+        borderRadius: 9,
         background: "var(--bg-panel-inset)",
-        border: "1px solid var(--border-subtle)",
       }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
@@ -11,7 +11,10 @@ import {
   hudCycleSeconds,
   hudOpacity,
   hudSkipFullWindows,
+  hudStyle,
   setHudSize,
+  setHudStyle,
+  showHudContextMenu,
   undockHud,
   updateHudNativePrefs,
   type HudConfig,
@@ -26,11 +29,14 @@ import { TipWrap } from "../ui/Tooltip";
 import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
 import "./hud.css";
 
+const MINIMAL_W = 380;
+const MINIMAL_H = 52;
 const COMPACT_W = 408;
 const COMPACT_H = 88;
 const EXPANDED_W = 408;
 const EXPANDED_H = 304;
 const PEEK_SIDE_W = 28;
+const PEEK_SIDE_MIN_H = 52;
 const PEEK_SIDE_H = 88;
 const PEEK_TOP_W = 112;
 const PEEK_TOP_H = 28;
@@ -90,6 +96,7 @@ export function HudCapsule() {
   const leaveTimer = useRef<number | undefined>(undefined);
 
   const opacity = hudOpacity();
+  const styleMode = hudStyle();
   const threshold = hudAlertThreshold();
   const autoCycle = hudAutoCycle();
   const cycleSec = hudCycleSeconds();
@@ -111,21 +118,35 @@ export function HudCapsule() {
     setPulseSamples((prev) => appendPulseSample(prev, summary.activeTps));
   }, [summary.activeTps, usage]);
 
+  const styleModeRef = useRef(styleMode);
+  styleModeRef.current = styleMode;
+
   useEffect(() => {
     void fetchHudState().then(setHudCfg);
     if (!inTauri) return;
     let disposed = false;
-    let unlisten: (() => void) | undefined;
+    let offs: (() => void)[] = [];
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const off = await listen<HudConfig>("tokpulse://hud-state", (e) => {
-        if (!disposed) setHudCfg(e.payload);
-      });
-      if (disposed) off();
-      else unlisten = off;
+      const listeners = await Promise.all([
+        listen<HudConfig>("tokpulse://hud-state", (e) => {
+          if (!disposed) setHudCfg(e.payload);
+        }),
+        listen<string>("tokpulse://hud-action", (e) => {
+          if (disposed) return;
+          if (e.payload === "toggle-mode") {
+            setHudStyle(styleModeRef.current === "minimal" ? "detailed" : "minimal");
+            setExpanded(false);
+          } else if (e.payload === "toggle-expand") {
+            setExpanded((v) => !v);
+          }
+        }),
+      ]);
+      if (disposed) listeners.forEach((off) => off());
+      else offs = listeners;
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      offs.forEach((off) => off());
     };
   }, []);
 
@@ -144,8 +165,12 @@ export function HudCapsule() {
     : isPeek
       ? hudCfg.dock_edge === "top"
         ? "peek-top"
-        : "peek-side"
-      : "compact";
+        : styleMode === "minimal"
+          ? "peek-side-min"
+          : "peek-side"
+      : styleMode === "minimal"
+        ? "minimal"
+        : "compact";
 
   // Sync native window size only when display mode changes (avoids mid-drag resizes).
   useEffect(() => {
@@ -154,14 +179,18 @@ export function HudCapsule() {
       void setHudSize(true, EXPANDED_W, EXPANDED_H);
     } else if (sizeKey === "peek-top") {
       void setHudSize(false, PEEK_TOP_W, PEEK_TOP_H);
+    } else if (sizeKey === "peek-side-min") {
+      void setHudSize(false, PEEK_SIDE_W, PEEK_SIDE_MIN_H);
     } else if (sizeKey === "peek-side") {
       void setHudSize(false, PEEK_SIDE_W, PEEK_SIDE_H);
+    } else if (sizeKey === "minimal") {
+      void setHudSize(false, MINIMAL_W, MINIMAL_H);
     } else {
       void setHudSize(false, COMPACT_W, COMPACT_H);
     }
   }, [sizeKey]);
 
-  const startDrag = async (e: React.MouseEvent) => {
+  const startDrag = async (e: ReactMouseEvent) => {
     if (hudCfg.locked || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     if (!inTauri) return;
     try {
@@ -169,6 +198,19 @@ export function HudCapsule() {
     } catch {
       // Ignore drag cancellation
     }
+  };
+
+  const onContextMenu = (e: ReactMouseEvent) => {
+    if (!inTauri) return;
+    e.preventDefault();
+    void showHudContextMenu({
+      switch_mode: styleMode === "minimal" ? L("切换为双行仪表") : L("切换为极简单行"),
+      toggle_lock: hudCfg.locked ? L("解锁桌面移动") : L("固定在当前桌面"),
+      toggle_expand: expanded ? L("收起详情抽屉") : L("展开详情抽屉"),
+      open_popover: L("打开状态栏弹层"),
+      open_panel: L("打开主面板"),
+      hide_hud: L("隐藏悬浮胶囊"),
+    });
   };
 
   const toggleLocked = async () => {
@@ -203,7 +245,7 @@ export function HudCapsule() {
   if (isPeek) {
     const vertical = hudCfg.dock_edge === "left" || hudCfg.dock_edge === "right";
     return (
-      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
         <TipWrap text={L("悬停或点击展开悬浮胶囊")}>
           <button
             type="button"
@@ -215,7 +257,7 @@ export function HudCapsule() {
             <span
               style={{
                 width: vertical ? 3 : 24,
-                height: vertical ? 24 : 3,
+                height: vertical ? (styleMode === "minimal" ? 14 : 24) : 3,
                 borderRadius: 99,
                 background: accent,
                 opacity: 0.86,
@@ -229,7 +271,7 @@ export function HudCapsule() {
 
   if (expanded) {
     return (
-      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
         <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`}>
           <div className={`hud-exp-head${hudCfg.locked ? " is-locked" : ""}`} onMouseDown={startDrag}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
@@ -361,6 +403,94 @@ export function HudCapsule() {
 
   const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
   const displayTps = activeItem ? activeItem.tps : summary.activeTps;
+  const pctLabel = activeItem
+    ? activeItem.remainingPct != null
+      ? `${Math.round(activeItem.remainingPct)}%`
+      : Fmt.human(activeItem.todayTokens)
+    : refreshing
+      ? "…"
+      : "0";
+
+  if (styleMode === "minimal") {
+    return (
+      <div
+        className="hud-stage"
+        style={stageStyle}
+        onMouseEnter={onEnter}
+        onMouseLeave={onLeave}
+        onContextMenu={onContextMenu}
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) > 4 || Math.abs(e.deltaX) > 4) cycleWindow(e.deltaY > 0 ? 1 : -1);
+        }}
+      >
+        <div
+          className={`hud-pill minimal${overallHealth === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
+          onMouseDown={startDrag}
+        >
+          <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
+          <span className="hud-name" style={{ fontSize: 11.5 }}>{compactLabel}</span>
+          <span className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`} style={{ fontSize: 12 }}>
+            {pctLabel}
+          </span>
+
+          <div className="hud-minimal-right">
+            {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
+            <span className="hud-stat">{compactStatText}</span>
+            {displayTps != null && <span className="hud-tps-pill">{Fmt.tps(displayTps)}</span>}
+          </div>
+
+          <div className="hud-minimal-actions">
+            {cycleItems.length > 1 && (
+              <>
+                <TipWrap text={L("上一个窗口")}>
+                  <button
+                    type="button"
+                    className="hud-icon-btn is-sm"
+                    aria-label={L("上一个窗口")}
+                    onClick={() => cycleWindow(-1)}
+                  >
+                    <Icon name="chevron.left" size={10} />
+                  </button>
+                </TipWrap>
+                <TipWrap text={L("下一个窗口")}>
+                  <button
+                    type="button"
+                    className="hud-icon-btn is-sm"
+                    aria-label={L("下一个窗口")}
+                    onClick={() => cycleWindow(1)}
+                  >
+                    <Icon name="chevron.right" size={10} />
+                  </button>
+                </TipWrap>
+              </>
+            )}
+            <TipWrap text={hudCfg.locked ? L("已固定在桌面（点击解锁移动）") : L("固定在当前桌面位置（锁定且不贴边）")}>
+              <button
+                type="button"
+                className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
+                aria-pressed={hudCfg.locked}
+                aria-label={hudCfg.locked ? L("解锁移动") : L("固定桌面")}
+                onClick={() => void toggleLocked()}
+              >
+                <Icon name="pin" size={10} />
+              </button>
+            </TipWrap>
+            <TipWrap text={L("展开详情")}>
+              <button
+                type="button"
+                className="hud-icon-btn is-sm"
+                aria-label={L("展开详情")}
+                onClick={() => setExpanded(true)}
+              >
+                <Icon name="maximize" size={10} />
+              </button>
+            </TipWrap>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const tpsTooltip =
     displayTps == null
       ? L("当前模型池今日暂无输出速率样本")
@@ -381,6 +511,7 @@ export function HudCapsule() {
       style={stageStyle}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
+      onContextMenu={onContextMenu}
       onWheel={(e) => {
         if (Math.abs(e.deltaY) > 4 || Math.abs(e.deltaX) > 4) cycleWindow(e.deltaY > 0 ? 1 : -1);
       }}
@@ -392,16 +523,8 @@ export function HudCapsule() {
         <div className="hud-row-top">
           <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
           <span className="hud-name">{compactLabel}</span>
-          <span
-            className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`}
-          >
-            {activeItem
-              ? activeItem.remainingPct != null
-                ? `${Math.round(activeItem.remainingPct)}%`
-                : Fmt.human(activeItem.todayTokens)
-              : refreshing
-                ? "…"
-                : "0"}
+          <span className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`}>
+            {pctLabel}
           </span>
           {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
           <TipWrap
@@ -413,7 +536,7 @@ export function HudCapsule() {
           >
             <button
               type="button"
-              className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
+              className={`hud-icon-btn is-sm hud-pin-btn${hudCfg.locked ? " is-pinned" : ""}`}
               aria-pressed={hudCfg.locked}
               aria-label={
                 hudCfg.locked

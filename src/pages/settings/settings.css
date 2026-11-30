@@ -161,3 +161,128 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.st-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.st-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.st-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.st-tab:hover {
+  color: var(--text-primary);
+}
+
+.st-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.st-tab[aria-selected="true"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.st-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  border-block-end: 2px solid var(--accent);
+  border-radius: 2px;
+}
+
+.st-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 760px;
+}
+
+.st-sub-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 2px 2px 0;
+}
+
+.st-more-tools {
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgb(var(--fg-rgb) / 0.025);
+  overflow: hidden;
+}
+
+.st-more-tools summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.st-more-tools summary::-webkit-details-marker {
+  display: none;
+}
+
+.st-more-tools summary::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  flex: none;
+}
+
+.st-more-tools[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.st-more-tools summary:hover {
+  color: var(--text-primary);
+  background: rgb(var(--fg-rgb) / 0.04);
+}
+
+.st-more-tools summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.st-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 10px 10px;
+  border-top: 1px solid var(--border-subtle);
+}

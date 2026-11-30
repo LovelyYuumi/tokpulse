@@ -76,3 +76,14 @@
   - **Rust 侧 CORS-free 自动更新**：`tauri-plugin-updater` `check()` 返回 `null` 时直接判定 `upToDate`；当本地未签名包或缺失平台条目触发异常时，走 Rust `reqwest` Command `check_release_fallback` 请求静态 `latest.json`（绕过 WebView CORS 且支持系统代理），并增加每 4 小时后台周期性检查与托盘菜单“检查更新”直达。
   - **视觉与快捷键细节**：`--hud-shadow: none` 去外阴影；`--hud-surface` 移入 `.hud-stage` 与 `--hud-alpha` 同作用域；主面板默认快捷键改 `CommandOrControl+P` 并通过 `shortcuts_version` 一次性迁移。
 - **收益**：macOS 与 Windows 均获得原生紧凑的状态栏/托盘弹层、真正跨桌面/全屏常驻的悬浮胶囊，以及稳定无 403/CORS 阻断的自动更新体验。
+
+## ADR-012：v0.2.0 极简磨砂体验升级、双形态悬浮胶囊、4 分组设置与主动系统通知
+
+- **背景**：完成跨桌面常驻与状态栏弹层基础架构后，从日常使用体验审视仍存在视觉层级过重（卡片内外嵌套边框较多）、状态栏弹层信息密度过大（`660px` 宽双列卡片）、悬浮胶囊占屏偏高（`408×88`）、设置页 33 个工具开关一次性铺开难找重点，以及缺少低额度/重置满血主动提醒等痛点。
+- **决策**：
+  - **状态栏弹层瘦身为 `468×680` 单列摘要优先**：采用渐进披露 `.pop-card`，首屏聚焦工具名称、核心用量、额度水位条与重置倒计时，点击就地展开完整详情，并加入可关闭的首次使用引导条与 `R` 刷新/`Esc` 隐藏快捷键。
+  - **HUD 胶囊双形态与原生右键菜单**：默认切换为单行极简药丸（`308×52`，`minimal`），悬停时才渐显切换/锁位/展开按钮，保留双行仪表形态（`408×88`，`detailed`）；新增 `hud_show_context_menu` 在 macOS/Windows 原生右键直接切换形态、锁定、展开、开弹层或主面板。
+  - **克制磨砂玻璃与跟随系统主题**：`index.html` 声明 `<meta name="color-scheme" content="light dark" />`，主题默认改为 `"system"`，减少嵌套盒框线并引入轻量磨砂玻璃（`backdrop-filter: blur`）统一面板、弹层与胶囊材质。
+  - **常用工具星标置顶 + 4 分组设置页**：引入 `PINNED_TOOLS_KEY` 在主面板与弹层间同步星标置顶排序；设置页重构为 `常规与外观` / `胶囊与托盘` / `工具与额度` / `更新与诊断` 4 个键盘可导航 Tab，`AgentsSection` 自动把本机已检测到日志的工具提至顶部，其余工具收纳至带搜索框的原生 `<details>` 折叠区。
+  - **主动额度系统通知（macOS + Windows）**：接入 `tauri-plugin-notification` 与 `send_os_notification`，配合纯状态机 [`src/lib/quotaAlertLogic.ts`](../src/lib/quotaAlertLogic.ts) 在首次采样静默建基后，于越过低额度阈值（按 5 分钟重置桶或 4 小时冷却去重）与重置满额（`>=95%`）时推送原生系统通知。
+- **收益**：软件在首次上手、日常常驻轻量陪伴与主动防断档方面形成完整闭环，同时保持全部新增交互逻辑在 macOS 与 Windows 双端表现一致。

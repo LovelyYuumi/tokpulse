@@ -332,7 +332,7 @@ pub fn init_window(app: &AppHandle) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let phys_size = window
         .outer_size()
-        .unwrap_or(PhysicalSize::new((408.0 * scale) as u32, (88.0 * scale) as u32));
+        .unwrap_or(PhysicalSize::new((380.0 * scale) as u32, (52.0 * scale) as u32));
 
     if let Some((work, mon_scale)) = work_bounds(&window) {
         let (x, y) = match (cfg.x, cfg.y) {
@@ -390,8 +390,8 @@ fn on_hud_moved(app: &AppHandle, px: i32, py: i32) {
                 if let Some((work, scale)) = work_bounds(&window) {
                     let threshold = SNAP_THRESHOLD_LOGICAL * scale;
                     let size = window.outer_size().unwrap_or(PhysicalSize::new(
-                        (408.0 * scale) as u32,
-                        (88.0 * scale) as u32,
+                        (380.0 * scale) as u32,
+                        (52.0 * scale) as u32,
                     ));
                     let left_edge = match guard.dock_edge {
                         DockEdge::Left => (px as f64 - work.x).abs() > threshold,
@@ -556,7 +556,7 @@ pub fn hud_set_size(
         .unwrap_or(PhysicalPosition::new(cfg.x.unwrap_or(40), cfg.y.unwrap_or(40)));
     let cur_size = window
         .outer_size()
-        .unwrap_or(PhysicalSize::new((408.0 * scale) as u32, (88.0 * scale) as u32));
+        .unwrap_or(PhysicalSize::new((380.0 * scale) as u32, (52.0 * scale) as u32));
 
     let new_w = (width * scale).round().max(16.0);
     let new_h = (height * scale).round().max(16.0);
@@ -644,7 +644,7 @@ pub fn hud_undock(app: AppHandle, state: tauri::State<'_, HudState>) -> Result<H
             .unwrap_or(PhysicalPosition::new(cfg.x.unwrap_or(40), cfg.y.unwrap_or(40)));
         let size = window
             .outer_size()
-            .unwrap_or(PhysicalSize::new((408.0 * scale) as u32, (88.0 * scale) as u32));
+            .unwrap_or(PhysicalSize::new((380.0 * scale) as u32, (52.0 * scale) as u32));
         let inset = (28.0 * scale).round();
         let (x, y) = clamp_position(
             Bounds {
@@ -718,6 +718,60 @@ pub fn hud_update_prefs(
     state.save_config(&cfg)?;
     let _ = app.emit("tokpulse://hud-state", &cfg);
     Ok(cfg)
+}
+
+#[derive(Deserialize)]
+pub struct HudContextLabels {
+    pub switch_mode: String,
+    pub toggle_lock: String,
+    pub toggle_expand: String,
+    pub open_popover: String,
+    pub open_panel: String,
+    pub hide_hud: String,
+}
+
+#[tauri::command]
+pub fn hud_show_context_menu(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    labels: HudContextLabels,
+) -> Result<(), String> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+
+    let switch_mode = MenuItem::with_id(&app, "hud_ctx_mode", labels.switch_mode, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let toggle_lock = MenuItem::with_id(&app, "hud_ctx_lock", labels.toggle_lock, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let toggle_expand =
+        MenuItem::with_id(&app, "hud_ctx_expand", labels.toggle_expand, true, None::<&str>)
+            .map_err(|e| e.to_string())?;
+    let sep1 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let open_popover =
+        MenuItem::with_id(&app, "hud_ctx_popover", labels.open_popover, true, None::<&str>)
+            .map_err(|e| e.to_string())?;
+    let open_panel =
+        MenuItem::with_id(&app, "hud_ctx_panel", labels.open_panel, true, None::<&str>)
+            .map_err(|e| e.to_string())?;
+    let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let hide_hud = MenuItem::with_id(&app, "hud_ctx_hide", labels.hide_hud, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+
+    let menu = Menu::with_items(
+        &app,
+        &[
+            &switch_mode,
+            &toggle_lock,
+            &toggle_expand,
+            &sep1,
+            &open_popover,
+            &open_panel,
+            &sep2,
+            &hide_hud,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    window.popup_menu(&menu).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

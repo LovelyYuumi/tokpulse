@@ -1,4 +1,23 @@
-import { getRange, totalTokens, type RangeKey, type Ranges, type TokenUsageRange, type Usage } from "./types";
+import { getPref, setPref } from "./prefs.ts";
+import { getRange, totalTokens, type RangeKey, type Ranges, type TokenUsageRange, type Usage } from "./types.ts";
+
+export const PINNED_TOOLS_KEY = "pinnedToolCards";
+
+export function pinnedToolIds(): string[] {
+  const raw = getPref<unknown>(PINNED_TOOLS_KEY, []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is string => typeof v === "string" && v.length > 0);
+}
+
+export function isToolPinned(id: string): boolean {
+  return pinnedToolIds().includes(id);
+}
+
+export function togglePinTool(id: string): void {
+  const cur = pinnedToolIds();
+  const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+  setPref(PINNED_TOOLS_KEY, next);
+}
 
 interface UsageRange extends TokenUsageRange {
   cached?: number;
@@ -58,10 +77,26 @@ export function cardTokens(id: string, usage: Usage, range: RangeKey): number {
   }
 }
 
-/** Keep equal totals stable and leave the registry/visible-card arrays untouched. */
-export function sortedUsageCards<T extends { id: string }>(cards: T[], usage: Usage, range: RangeKey): T[] {
-  return cards.map((card, index) => {
-    const tokens = cardTokens(card.id, usage, range);
-    return { card, index, tokens: Number.isFinite(tokens) ? Math.max(0, tokens) : 0 };
-  }).sort((a, b) => b.tokens - a.tokens || a.index - b.index).map(({ card }) => card);
+/** Keep pinned cards at front in pinned order, then sort remaining by tokens desc stably. */
+export function sortedUsageCards<T extends { id: string }>(
+  cards: T[],
+  usage: Usage,
+  range: RangeKey,
+  pinnedIds: string[] = [],
+): T[] {
+  const pinRank = new Map<string, number>();
+  pinnedIds.forEach((id, i) => pinRank.set(id, i));
+  return cards
+    .map((card, index) => {
+      const tokens = cardTokens(card.id, usage, range);
+      const pin = pinRank.get(card.id);
+      return {
+        card,
+        index,
+        pin: pin ?? Number.MAX_SAFE_INTEGER,
+        tokens: Number.isFinite(tokens) ? Math.max(0, tokens) : 0,
+      };
+    })
+    .sort((a, b) => a.pin - b.pin || b.tokens - a.tokens || a.index - b.index)
+    .map(({ card }) => card);
 }

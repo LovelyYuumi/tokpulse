@@ -153,6 +153,25 @@ fn get_platform_info() -> (String, String) {
     )
 }
 
+#[tauri::command]
+fn send_os_notification(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    if window.label() != panel::LABEL {
+        return Err("Notifications belong to the main window".into());
+    }
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -167,6 +186,27 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "hud_ctx_mode" => {
+                let _ = app.emit_to(hud::HUD_LABEL, "tokpulse://hud-action", "toggle-mode");
+            }
+            "hud_ctx_lock" => {
+                let state = app.state::<hud::HudState>();
+                let locked = state.0.lock().map(|g| g.locked).unwrap_or(false);
+                let _ = hud::hud_update_prefs(app.clone(), state, None, None, Some(!locked));
+            }
+            "hud_ctx_expand" => {
+                let _ = app.emit_to(hud::HUD_LABEL, "tokpulse://hud-action", "toggle-expand");
+            }
+            "hud_ctx_popover" => popover::toggle(app, None),
+            "hud_ctx_panel" => panel::show(app),
+            "hud_ctx_hide" => {
+                let state = app.state::<hud::HudState>();
+                let _ = hud::hud_set_visible(app.clone(), state, false);
+            }
+            _ => {}
+        })
         .manage(Mutex::new(power::KeepAwake::default()))
         .manage(daemon::DaemonState::default())
         .manage(watcher::FsWatcherState::default())
@@ -185,6 +225,7 @@ pub fn run() {
             set_keep_awake,
             keep_awake_active,
             get_platform_info,
+            send_os_notification,
             grok_auth::grok_bot_authorization_status,
             grok_auth::authorize_grok_bot,
             panel::open_main_window,
@@ -199,6 +240,7 @@ pub fn run() {
             hud::hud_snap_to_edge,
             hud::hud_undock,
             hud::hud_update_prefs,
+            hud::hud_show_context_menu,
             snapshot::get_usage_snapshot,
             snapshot::publish_usage_snapshot,
             snapshot::request_usage_refresh,
@@ -316,11 +358,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => {
                 panel::show(app);
-                let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", ());
+                let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", None::<String>);
             }
             "check_update" => {
                 panel::show(app);
-                let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", ());
+                let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", Some("system"));
                 let _ = app.emit_to(panel::LABEL, "tokpulse://update-action", "check");
             }
             "autostart" => {

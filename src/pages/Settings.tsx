@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CARDS } from "../cards/registry";
-import type { CardSpec } from "../cards/spec";
+import type { CardContext, CardSpec } from "../cards/spec";
 import { inTauri } from "../lib/collector";
 import { L, selectedLanguage, setLanguage, type LangSetting } from "../lib/i18n";
 import { autostartEnabled, fetchPlatformInfo, openExternal, setAutostart } from "../lib/native";
 import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
-import { useUsageStore } from "../lib/store";
+import {
+  notifyLowQuotaEnabled,
+  notifyQuotaResetEnabled,
+  setNotifyLowQuotaEnabled,
+  setNotifyQuotaResetEnabled,
+} from "../lib/quotaAlerts";
+import { useQuotaDetail } from "../lib/quotaDetail";
+import { rangeLabel, useUsageStore } from "../lib/store";
 import { selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
 import { TRAY_QUOTA_SOURCES, trayQuotaEnabled } from "../lib/trayQuota";
 import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
@@ -112,8 +119,20 @@ function SettingsHeader({ onClose }: { onClose?: () => void }) {
   );
 }
 
+function safeActive(spec: CardSpec, ctx: CardContext): boolean {
+  try {
+    return spec.active(ctx);
+  } catch {
+    return false;
+  }
+}
+
 function AgentsSection() {
-  const { refresh } = useUsageStore();
+  const { usage, refresh, refreshing, previewing } = useUsageStore();
+  const detail = useQuotaDetail();
+  const [query, setQuery] = useState("");
+  const allCards = settingsCards();
+
   const toggle = (spec: CardSpec, enabled: boolean) => {
     setPref(spec.visibleKey, enabled);
     const configKey = CARD_CONFIG_KEYS[spec.visibleKey];
@@ -128,19 +147,108 @@ function AgentsSection() {
       void writeCollectorFlag(configKey, enabled).then(refresh);
     }
   };
+
+  if (!usage) {
+    return (
+      <SettingsSection icon="square.grid.2x2" title={L("显示卡片")}>
+        <ToggleGrid>
+          {allCards.map((spec) => (
+            <TintToggleRow
+              key={spec.id}
+              name={cardLabel(spec)}
+              tint={spec.tint}
+              on={getPref(spec.visibleKey, spec.visibleDefault)}
+              onChange={(enabled) => toggle(spec, enabled)}
+            />
+          ))}
+        </ToggleGrid>
+      </SettingsSection>
+    );
+  }
+
+  const ctx: CardContext = {
+    usage,
+    range: "all",
+    rangeLabel: rangeLabel("all"),
+    refreshing,
+    previewing,
+    pref: getPref,
+    quotaDetail: detail.payload,
+  };
+  const detected = allCards.filter((spec) => safeActive(spec, ctx));
+  const other = allCards.filter((spec) => !safeActive(spec, ctx));
+  const q = query.trim().toLowerCase();
+  const filteredOther = q
+    ? other.filter((spec) => cardLabel(spec).toLowerCase().includes(q) || spec.id.toLowerCase().includes(q))
+    : other;
+
   return (
     <SettingsSection icon="square.grid.2x2" title={L("显示卡片")}>
-      <ToggleGrid>
-        {settingsCards().map((spec) => (
-          <TintToggleRow
-            key={spec.id}
-            name={cardLabel(spec)}
-            tint={spec.tint}
-            on={getPref(spec.visibleKey, spec.visibleDefault)}
-            onChange={(enabled) => toggle(spec, enabled)}
-          />
-        ))}
-      </ToggleGrid>
+      <div className="st-sub-label">{L("本机已检测到 (%@)", detected.length)}</div>
+      {detected.length > 0 ? (
+        <ToggleGrid>
+          {detected.map((spec) => (
+            <TintToggleRow
+              key={spec.id}
+              name={cardLabel(spec)}
+              tint={spec.tint}
+              on={getPref(spec.visibleKey, spec.visibleDefault)}
+              onChange={(enabled) => toggle(spec, enabled)}
+            />
+          ))}
+        </ToggleGrid>
+      ) : (
+        <Note>{L("暂未检测到本地工具日志，可在下方展开启用或等待采集完成。")}</Note>
+      )}
+      {other.length > 0 && (
+        <details className="st-more-tools">
+          <summary>{L("其余支持的工具 (%@)", other.length)}</summary>
+          <div className="st-more-body">
+            <input
+              type="search"
+              className="st-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={L("搜索其余支持的工具…")}
+              aria-label={L("搜索其余支持的工具…")}
+              style={{ fontSize: fs(10) }}
+            />
+            {filteredOther.length > 0 ? (
+              <ToggleGrid>
+                {filteredOther.map((spec) => (
+                  <TintToggleRow
+                    key={spec.id}
+                    name={cardLabel(spec)}
+                    tint={spec.tint}
+                    on={getPref(spec.visibleKey, spec.visibleDefault)}
+                    onChange={(enabled) => toggle(spec, enabled)}
+                  />
+                ))}
+              </ToggleGrid>
+            ) : (
+              <Note>{L("无匹配的工具卡片")}</Note>
+            )}
+          </div>
+        </details>
+      )}
+    </SettingsSection>
+  );
+}
+
+function NotificationSection() {
+  return (
+    <SettingsSection icon="bell" title={L("系统通知提醒")}>
+      <ToggleRow
+        title={L("低额度预警系统通知")}
+        on={notifyLowQuotaEnabled()}
+        onChange={setNotifyLowQuotaEnabled}
+      />
+      <ToggleRow
+        title={L("额度满血恢复系统通知")}
+        on={notifyQuotaResetEnabled()}
+        onChange={setNotifyQuotaResetEnabled}
+      />
+      <Note>{L("跨过设定低额度阈值或重置满额后，发送系统原生桌面通知；同一重置周期内不重复打扰。")}</Note>
     </SettingsSection>
   );
 }
@@ -299,28 +407,98 @@ function SystemSection() {
   );
 }
 
-const column = { display: "flex", flexDirection: "column", gap: 11, minWidth: 0 } as const;
+export type SettingsTab = "general" | "hud" | "tools" | "system";
 
-export default function SettingsPage({ onClose }: { onClose?: () => void } = {}) {
+const TAB_ITEMS: { id: SettingsTab; icon: string; label: () => string }[] = [
+  { id: "general", icon: "textformat.size", label: () => L("常规与外观") },
+  { id: "hud", icon: "panel.top", label: () => L("胶囊与托盘") },
+  { id: "tools", icon: "square.grid.2x2", label: () => L("工具与额度") },
+  { id: "system", icon: "gearshape.2", label: () => L("更新与诊断") },
+];
+
+export default function SettingsPage({
+  onClose,
+  initialTab = "general",
+}: {
+  onClose?: () => void;
+  initialTab?: SettingsTab;
+} = {}) {
   usePrefsVersion();
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const onTabKeyDown = (event: React.KeyboardEvent, index: number) => {
+    let nextIndex = -1;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % TAB_ITEMS.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + TAB_ITEMS.length) % TAB_ITEMS.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = TAB_ITEMS.length - 1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    setTab(TAB_ITEMS[nextIndex].id);
+    tabRefs.current[nextIndex]?.focus();
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <SettingsHeader onClose={onClose} />
-      <div className="settings-columns">
-        <div style={column}>
-          <HudSettingsSection />
-          <AgentsSection />
-          <ProviderQuotaSection />
-          <PricingSection />
-        </div>
-        <div style={column}>
-          <UpdateSection />
-          <AppearanceSection />
-          <TrayQuotaSection />
-          <PrivacySection />
-          <DiagnosticsSection />
-          <SystemSection />
-        </div>
+      <div className="st-tabs" role="tablist" aria-label={L("设置分组")}>
+        {TAB_ITEMS.map((item, idx) => {
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`st-tab-${item.id}`}
+              aria-controls={`st-panel-${item.id}`}
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              className="st-tab"
+              onClick={() => setTab(item.id)}
+              onKeyDown={(e) => onTabKeyDown(e, idx)}
+            >
+              <Icon name={item.icon} size={fs(11)} strokeWidth={2.1} />
+              <span>{item.label()}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="st-panel" role="tabpanel" id={`st-panel-${tab}`} aria-labelledby={`st-tab-${tab}`}>
+        {tab === "general" && (
+          <>
+            <AppearanceSection />
+            <NotificationSection />
+            <PrivacySection />
+          </>
+        )}
+        {tab === "hud" && (
+          <>
+            <HudSettingsSection />
+            <TrayQuotaSection />
+          </>
+        )}
+        {tab === "tools" && (
+          <>
+            <AgentsSection />
+            <ProviderQuotaSection />
+            <PricingSection />
+          </>
+        )}
+        {tab === "system" && (
+          <>
+            <UpdateSection />
+            <DiagnosticsSection />
+            <SystemSection />
+          </>
+        )}
       </div>
     </div>
   );

@@ -32,21 +32,20 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 ## Key Features
 
 ### 1. Floating Edge-Docking Capsule (HUD)
-- **Independent Desktop Overlay**: Transparent, frameless, always-on-top capsule (`hud` window) that stays visible across all macOS Spaces (`LSUIElement` + `set_visible_on_all_workspaces`). No outer drop shadow — just a 1px border — with adjustable opacity in Settings.
+- **Independent Desktop Overlay**: Transparent, frameless frosted-glass capsule (`hud` window) with zero outer drop shadow and a 1px border — always visible across all macOS Spaces & fullscreen apps (`NSPanel` NonactivatingPanel) and Windows virtual desktops (`WS_EX_TOOLWINDOW`).
 - **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 14 logical pixels of the left, right, or top work-area edge to dock cleanly.
-- **Auto-Peek When Idle**: Docked capsules automatically shrink into a slim edge tab (`28×88` side / `112×28` top) 550 ms after the pointer leaves, then smoothly expand on hover.
-- **Live Pulse & Quick Controls**:
-  - Dual-row precision instrument layout (`408×88`): top row displays health LED, tool + quota window label, remaining %, and reset countdown; bottom row pairs live `tok/s` pill, calibrated tick bar, today's tokens & cost, mini sparkline, and `‹ idx/total ›` window pager;
-  - Scroll wheel or click `‹ / ›` to cycle across **every active quota window** (e.g. `Codex 5h/week`, `Gemini week/5h`, `Claude/GPT week/5h`), with optional "Skip 100% full windows" toggle and 5s–30s auto-cycling;
-  - Red pulsing alert indicator when remaining quota drops below threshold (default 20%, configurable 5%–45%);
-  - Expand drawer (`408×304`) for instant per-window breakdown, top active tools, and one-click access to the full dashboard.
+- **Auto-Peek When Idle**: Docked capsules shrink into a slim edge tab (`28×52` / `28×88` side, `112×28` top) 550 ms after the pointer leaves, then expand smoothly on hover.
+- **Dual-Mode + Native Context Menu**:
+  - Defaults to the **Minimal Single-Row Pill** (`380×52`) showing health dot, active quota window, remaining %, reset countdown, and today's tokens/cost (live-synced with your HUD compact metric setting), swapping cleanly to action icons on hover;
+  - Switchable to the **Detailed Gauge** (`408×88`) with `tok/s`, calibrated tick bar, sparkline, and `‹ idx/total ›` pager via right-click native context menu or Settings, plus an expandable detail drawer (`408×304`).
 
-### 2. Global Shortcuts, Menu Bar & System Tray
+### 2. Global Shortcuts, Status Bar Popover & Proactive Alerts
 - **Customizable Global Hotkeys** (editable in Settings with instant re-registration):
-  - `CommandOrControl+P`: Toggle main dashboard window
+  - `CommandOrControl+P`: Toggle **Status Bar / Tray Popover**
   - `CommandOrControl+Shift+H`: Toggle floating HUD capsule
-- **macOS Menu Bar Readout**: TokPulse runs as a pure menu bar app (no Dock icon, no window on launch); the menu bar icon shows remaining quota percentages or token usage right next to it (switchable in Settings), with click-to-open dashboard.
-- **System Tray / Menu-bar Popover**: Left-click drops a borderless dashboard panel just below the menu bar (dismisses on outside click, Tokei-style); right-click menu provides Open Panel, Toggle HUD, Refresh Now, Settings, Launch at Login, and Quit. On Windows, hover the tray icon for full details (the system tray has no persistent text area).
+- **macOS Menu Bar Readout & Antigravity Quotas**: Runs as a pure menu bar app (`LSUIElement`, no Dock icon); display Claude, Codex, Antigravity (`5h`, `Week`, `3P 5h`, `3P Week`), Kimi, or Grok quota % or token usage right beside the template icon. On Windows, hover the tray icon for full breakdown.
+- **468×680 Progressive-Disclosure Popover**: Left-click the tray/menu-bar icon or press `CommandOrControl+P` to open a single-column frosted popover anchored near the tray icon (`Esc` to hide, `R` to refresh). **Starred tools jump to the top and open directly in full detail.**
+- **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
 ### 3. Warm Persistent Collector Engine
 - **Resident JSON-RPC Worker** ([`collector/daemon.py`](collector/daemon.py)): Preloads [`collector/usage.30s.py`](collector/usage.30s.py) once in memory, eliminating repeated cold-start latency, with automatic crash recovery and cold fallback.
@@ -108,7 +107,7 @@ Installers are built via GitHub Actions (or locally from source):
 | Hover docked slim peek tab | Smoothly expands back to compact pill or hover drawer |
 | Mouse wheel / arrows on HUD | Cycle across active AI tools |
 | Hover HUD → click Undock | Detach capsule back to free-floating mode |
-| `CommandOrControl+P` | Toggle main dashboard panel globally |
+| `CommandOrControl+P` | Toggle status bar / tray popover globally |
 | `CommandOrControl+Shift+H` | Toggle floating HUD capsule globally |
 
 ### Local Data Directories
@@ -134,8 +133,8 @@ pnpm tauri dev            # Full native app (panel + floating HUD + tray + warm 
 
 pnpm build                # TypeScript check + i18n guard + Vite bundle
 pnpm check:i18n           # Check for unwrapped CJK strings and en.lproj parity
-pnpm test                 # Frontend HUD metrics unit tests (tests/hud-metrics.test.mjs)
-python -m unittest tests.test_daemon -v        # Python warm daemon JSON-RPC tests
+pnpm test                 # Frontend unit tests (tests/*.test.mjs)
+python -m unittest tests.test_daemon tests.test_updater_manifest -v  # Python daemon & manifest tests
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 ```
 
@@ -148,16 +147,17 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 
 ## Developer & Memory Docs
 
-- [AGENTS.md](AGENTS.md): Persistent context for AI coding agents & contributors (invariants, full 32-command / 7-event Tauri IPC map, guardrails, verification checklist).
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): System architecture diagrams, HUD state machine, Python daemon JSON-RPC spec, and dual-window lifecycle.
-- [docs/DECISIONS.md](docs/DECISIONS.md): Architecture Decision Records (ADR-001 through ADR-007).
+- [AGENTS.md](AGENTS.md): Persistent context for AI coding agents & contributors (invariants, full 42-command / 10-event Tauri IPC map, guardrails, verification checklist).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): System architecture diagrams, HUD state machine, Python daemon JSON-RPC spec, and three-window lifecycle.
+- [docs/DECISIONS.md](docs/DECISIONS.md): Architecture Decision Records (ADR-001 through ADR-012).
 
 ---
 
 ## Roadmap
 
-- **v0.1.0 (Delivered)**: Cross-platform Tauri 2 dual-window desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI (left rail, oscilloscope stage, Cards/Signals dual view, privacy mask), dual-track signed auto-updater, zero telemetry & OS keyring integration.
-- **Planned (v0.2+)**:
+- **v0.1.0 (Released)**: Cross-platform Tauri 2 desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI, dual-track signed auto-updater, zero telemetry & OS keyring integration.
+- **v0.2.0 (Current)**: Three-window architecture (`468×680` single-column progressive-disclosure popover via tray click or `Cmd/Ctrl+P`), true cross-desktop & fullscreen HUD/popover (`NSPanel` on macOS, `WS_EX_TOOLWINDOW` on Windows), dual-mode Minimal/Detailed HUD + native right-click menu, starred tools auto-expanding in popover, Antigravity menu bar quota switches, proactive OS notifications, 4-tab Settings, Rust CORS-free updater fallback, and visual icon-driven Guide.
+- **Planned (v0.3+)**:
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
   - Multi-device sync, Wrapped yearly recap, and optional posture/break reminders.
