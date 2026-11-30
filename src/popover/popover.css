@@ -1,0 +1,311 @@
+/* Compact Status-Bar / Tray Popover Surface */
+.popover-stage {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  display: flex;
+  background: transparent;
+}
+
+.popover-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--bg-root);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .popover-shell {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Header */
+.popover-head {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.popover-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.popover-brand-title {
+  font-family: var(--display);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.popover-brand-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popover-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.popover-update-pill {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.popover-update-pill:hover {
+  background: var(--accent);
+  color: #091314;
+}
+
+.popover-btn {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.popover-btn:hover {
+  background: var(--bg-panel-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.popover-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.popover-btn.icon-only {
+  width: 25px;
+  padding: 0;
+  justify-content: center;
+}
+
+.popover-btn.danger:hover {
+  color: var(--status-critical);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* Range Tabs & Inline Telemetry Strip */
+.popover-subbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-panel-inset);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.popover-tablist {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.popover-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.popover-tab {
+  position: relative;
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.popover-tab:hover {
+  color: var(--text-primary);
+  background: rgb(var(--fg-rgb) / 0.04);
+}
+
+.popover-tab[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.popover-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 7px 0;
+  border-block-end: 2px solid var(--accent);
+}
+
+.popover-telemetry-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.popover-chip {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.popover-chip.tps {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Scrollable Card Grid */
+.popover-scroll {
+  --scrollbar-thumb: #4b5563;
+  --scrollbar-track: #101318;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-gradient);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root[data-theme="light"] .popover-scroll {
+  --scrollbar-thumb: #64748b;
+  --scrollbar-track: #e3e6ec;
+}
+
+@supports not (scrollbar-color: auto) {
+  .popover-scroll {
+    scrollbar-width: auto;
+  }
+  .popover-scroll::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  .popover-scroll::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+  }
+  .popover-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+.popover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.popover-grid.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.popover-grid .card {
+  padding: 12px 13px 12px 15px;
+}
+
+/* Footer */
+.popover-foot {
+  height: 38px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--bg-rail);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.popover-foot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popover-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}

@@ -59,3 +59,20 @@
 - **背景**：初版延续了 Tokei 的顶部导航+底层渐变边框卡片布局，视觉辨识度不足。
 - **决策**：重构为左导航 Rail + 顶部「实时脉搏示波主舞台」+ 「卡片 / 信号表」双视图 + 一键隐私脱敏，统一采用哑光炭岩深色（`#0E1013` / `#161A20`）与精密陶瓷浅色（`#ECEEF2` / `#F8F9FB`）配青碧信号色 `#2DD4BF`，将品牌色收敛为左侧 3px 细信号条与刻度水位条。
 - **收益**：在视觉上与 Tokei 彻底拉开差距，同时新增高密度信号巡检表与截图防泄漏隐私开关，更贴合专业遥测仪表定位。
+
+## ADR-010：macOS 回归纯菜单栏形态（Accessory 无 Dock + 菜单栏数字），Windows 维持托盘 + HUD
+
+- **背景**：用户期望 macOS 端体验贴近上游 Tokei（顶部菜单栏常驻读数），而当前实现只能通过托盘图标开关独立主面板窗口；同时 ADR-002 的刘海遮挡顾虑依然成立。
+- **决策**：macOS 采用 `ActivationPolicy::Accessory`（无 Dock 图标）、启动不自动弹面板，通过托盘 `set_title` 在菜单栏图标右侧展示紧凑读数（复用「额度百分比 / Token 用量」设置，最多两个指标）；保留 HUD 胶囊作为常驻可视化。Windows 系统托盘不支持图标旁常驻文字（Tauri `set_title` 在 Windows 为 no-op），维持 tooltip 明细 + 左键开面板 + HUD 胶囊的组合。
+- **收益**：macOS 获得与 Tokei 一致的菜单栏读数习惯，Windows 保持平台原生交互；HUD 不删除，ADR-002 的核心价值（不被刘海遮挡的一眼可见性）仍然成立。
+
+## ADR-011：v0.2.0 跨平台状态栏紧凑弹层、跨桌面常驻与 Rust 零 CORS 自动更新
+
+- **背景**：v0.1.0 实机暴露多类痛点：HUD 在 macOS 切 Space/全屏后丢失（`hud` 以 `visible: true` 先映射为普通 `NSWindow` 再调用 `window.show()`，且 Windows 缺少 `WS_EX_TOOLWINDOW` 跨虚拟桌面支持）；点击菜单栏/托盘直接弹出 1040×760 大主面板显得臃肿；WebView `fetch(latest.json)` 因 GitHub 302 重定向无 CORS 响应头必败而触发 GitHub API 403 限流；透明度滑块作用域失效；`Shift+T` 快捷键不顺手。
+- **决策**：
+  - **三窗口分层（`panel` + `popover` + `hud`）**：新增独立 `popover` 紧凑弹层（`660×720` 无边框透明窗，含 6 档时间范围 Tab、双列工具卡片与底部快捷栏），点击菜单栏/托盘图标按 `tray_rect` 与屏幕 WorkArea 自动定位弹出（macOS 菜单栏下方 / Windows 任务栏上方），失焦自动收起（280ms 重开防抖）；完整 `panel` 恢复原生窗口装饰与常规多页面面板。
+  - **跨桌面常驻（macOS + Windows）**：`hud` 在 `tauri.conf.json` 改为 `visible: false`，macOS 启动时在隐藏态先转为 `HudPanel` 并施加 `NSWindowStyleMask::NonactivatingPanel` + `PanelLevel::Status`（25）+ `CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`，显隐改用 `panel.show()`（`orderFrontRegardless`）与 `panel.hide()`（`popover` 同理使用 `PopoverPanel`，`level=26`）；Windows 对 `hud` 与 `popover` 施加 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，实现跨 Windows 虚拟桌面驻留与任务栏/Alt+Tab 隐身。
+  - **macOS 模板托盘图标**：生成 44×44 纯白透明底 `tray-template.png` 并调用 `.icon_templated(...)` 自动适配深/浅菜单栏。
+  - **Rust 侧 CORS-free 自动更新**：`tauri-plugin-updater` `check()` 返回 `null` 时直接判定 `upToDate`；当本地未签名包或缺失平台条目触发异常时，走 Rust `reqwest` Command `check_release_fallback` 请求静态 `latest.json`（绕过 WebView CORS 且支持系统代理），并增加每 4 小时后台周期性检查与托盘菜单“检查更新”直达。
+  - **视觉与快捷键细节**：`--hud-shadow: none` 去外阴影；`--hud-surface` 移入 `.hud-stage` 与 `--hud-alpha` 同作用域；主面板默认快捷键改 `CommandOrControl+P` 并通过 `shortcuts_version` 一次性迁移。
+- **收益**：macOS 与 Windows 均获得原生紧凑的状态栏/托盘弹层、真正跨桌面/全屏常驻的悬浮胶囊，以及稳定无 403/CORS 阻断的自动更新体验。

@@ -7,13 +7,14 @@ import { call, inTauri } from "./lib/collector";
 import { fetchHudState, hudAlertThreshold, setHudVisible } from "./lib/hudPrefs";
 import { currentLanguage, L } from "./lib/i18n";
 import * as Fmt from "./lib/fmt";
-import { pushTrayMenu } from "./lib/native";
+import { fetchPlatformInfo, pushTrayMenu, pushTrayTitle } from "./lib/native";
 import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "./lib/privacyMask";
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
 import { formatQuotaWindowLabel, formatToolQuotaHeading } from "./lib/quotaLabel";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
+import { trayMenuBarTitle } from "./lib/trayQuota";
 import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
@@ -310,6 +311,20 @@ function PulseStage({
   const [hudVisible, setHudVis] = useState(true);
   useEffect(() => {
     void fetchHudState().then((cfg) => setHudVis(cfg.visible));
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const off = await listen<{ visible: boolean }>("tokpulse://hud-state", (e) => {
+        if (!disposed) setHudVis(e.payload.visible);
+      });
+      if (disposed) off();
+      else unlisten = off;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
   const threshold = hudAlertThreshold();
@@ -804,14 +819,20 @@ function TrayStatus() {
   const { usage, refreshing, previewing } = useUsageStore();
   const detail = useQuotaDetail();
   const prefsVersion = usePrefsVersion();
+  const [menuBarTitle, setMenuBarTitle] = useState(false);
+  useEffect(() => {
+    void fetchPlatformInfo().then(([os]) => setMenuBarTitle(os === "macos"));
+  }, []);
   useEffect(() => {
     if (usage && !refreshing && !previewing && needsTrayCycleData()) {
       loadQuotaDetail();
     }
   }, [usage, refreshing, previewing, prefsVersion]);
   useEffect(() => {
-    if (usage && inTauri) pushTrayTooltip(usage, detail.payload);
-  }, [usage, detail.payload, prefsVersion]);
+    if (!usage || !inTauri) return;
+    void pushTrayTooltip(usage, detail.payload);
+    if (menuBarTitle) void pushTrayTitle(trayMenuBarTitle(usage, detail.payload));
+  }, [usage, detail.payload, prefsVersion, menuBarTitle]);
   return null;
 }
 

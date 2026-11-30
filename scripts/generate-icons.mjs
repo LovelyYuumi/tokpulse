@@ -179,15 +179,66 @@ function buildICNS(entries) {
   return Buffer.concat([hdr, ...chunks]);
 }
 
+function renderTrayTemplate(size = 44) {
+  // 44x44 RGBA PNG (22pt @2x for macOS menu bar template icon):
+  // Pure white (255, 255, 255, alpha) crisp ECG waveform inside an open rounded badge.
+  const buf = Buffer.alloc(size * size * 4);
+  const aa = 2.4 / size;
+  const pulsePts = [
+    [-0.50, 0.04],
+    [-0.25, 0.04],
+    [-0.12, -0.26],
+    [0.03, 0.30],
+    [0.18, -0.34],
+    [0.31, 0.06],
+    [0.50, 0.04],
+  ];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = ((y + 0.5) / size) * 2 - 1;
+
+      // Rounded squircle frame stroke, slightly opened on left/right center where pulse enters/exits
+      const dBox = sdRoundedRect(nx, ny, 0.78, 0.28);
+      const frameRing = Math.abs(dBox) - 0.072;
+      const inGap = Math.abs(ny - 0.04) < 0.22 && Math.abs(nx) > 0.44;
+      const frameAlpha = inGap ? 0 : 1 - smoothstep(-aa, aa, frameRing);
+
+      // Crisp ECG pulse waveform
+      let minSeg = 9;
+      for (let i = 0; i < pulsePts.length - 1; i++) {
+        minSeg = Math.min(
+          minSeg,
+          distToSegment(nx, ny, pulsePts[i][0], pulsePts[i][1], pulsePts[i + 1][0], pulsePts[i + 1][1]),
+        );
+      }
+      const waveAlpha = 1 - smoothstep(-aa, aa, minSeg - 0.078);
+
+      const alpha = Math.max(frameAlpha, waveAlpha);
+      if (alpha <= 0) continue;
+
+      const idx = (y * size + x) * 4;
+      buf[idx] = 255;
+      buf[idx + 1] = 255;
+      buf[idx + 2] = 255;
+      buf[idx + 3] = Math.min(255, Math.max(0, Math.round(alpha * 255)));
+    }
+  }
+  return encodePNG(size, buf);
+}
+
 const p32 = renderIcon(32);
 const p64 = renderIcon(64);
 const p128 = renderIcon(128);
 const p256 = renderIcon(256);
 const p512 = renderIcon(512);
+const trayTemplate = renderTrayTemplate(44);
 
 fs.writeFileSync(path.join(outDir, "32x32.png"), p32);
 fs.writeFileSync(path.join(outDir, "128x128.png"), p128);
 fs.writeFileSync(path.join(outDir, "128x128@2x.png"), p256);
+fs.writeFileSync(path.join(outDir, "tray-template.png"), trayTemplate);
 fs.writeFileSync(path.join(outDir, "icon.ico"), buildICO([
   { size: 32, png: p32 },
   { size: 64, png: p64 },

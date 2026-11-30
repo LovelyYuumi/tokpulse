@@ -788,7 +788,7 @@
 "低额度预警 %@%%" = "Low-quota alert %@%%";
 "自动轮播活跃工具 (%@s)" = "Auto-cycle active tools (%@s)";
 "轮播间隔 %@s" = "Cycle interval %@s";
-"全局快捷键（如 CommandOrControl+Shift+T）" = "Global shortcuts (e.g. CommandOrControl+Shift+T)";
+"全局快捷键（如 CommandOrControl+P）" = "Global shortcuts (e.g. CommandOrControl+P)";
 "主面板" = "Main Panel";
 "应用快捷键" = "Apply Shortcuts";
 "悬浮胶囊独立于系统顶栏之外，支持自由拖动与边缘自动半隐，解决状态栏图标过多被遮挡的问题。" = "Lives outside the system menu bar with free dragging and edge auto-peek so crowded top bars never hide your quotas.";
@@ -933,3 +933,5 @@
 "当前模型池今日平均输出速率：%@" = "Today's avg output speed for this pool: %@";
 "当前工具今日平均输出速率" = "Today's avg output speed for this tool";
 "今日全部工具汇总用量与估算费用" = "Today's combined tokens & estimated cost across all tools";
+"上次检查 %@" = "Last checked %@";
+"点击更新到 v%@" = "Click to update to v%@";

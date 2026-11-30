@@ -3,7 +3,7 @@ import { CARDS } from "../cards/registry";
 import type { CardSpec } from "../cards/spec";
 import { inTauri } from "../lib/collector";
 import { L, selectedLanguage, setLanguage, type LangSetting } from "../lib/i18n";
-import { autostartEnabled, openExternal, setAutostart } from "../lib/native";
+import { autostartEnabled, fetchPlatformInfo, openExternal, setAutostart } from "../lib/native";
 import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
 import { useUsageStore } from "../lib/store";
 import { selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
@@ -194,8 +194,12 @@ function AppearanceSection() {
 
 export function TrayQuotaSection() {
   const content = trayContent();
+  const [mac, setMac] = useState(false);
+  useEffect(() => {
+    void fetchPlatformInfo().then(([os]) => setMac(os === "macos"));
+  }, []);
   return (
-    <SettingsSection icon="menubar.rectangle" title={L("托盘提示")}>
+    <SettingsSection icon="menubar.rectangle" title={mac ? L("菜单栏") : L("托盘提示")}>
       <StackedValue title={L("显示内容")}>
         <Segmented
           label={L("显示内容")}

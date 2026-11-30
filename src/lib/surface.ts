@@ -1,7 +1,12 @@
 import { call, inTauri } from "./collector";
 import type { RangeKey } from "./types";
 
-export const isHudSurface = new URLSearchParams(window.location.search).get("surface") === "hud";
+const rawSurface = new URLSearchParams(window.location.search).get("surface");
+export const surfaceMode: "hud" | "popover" | "panel" =
+  rawSurface === "hud" ? "hud" : rawSurface === "popover" ? "popover" : "panel";
+
+export const isHudSurface = surfaceMode === "hud";
+export const isPopoverSurface = surfaceMode === "popover";
 
 export function openMainWindow(range: RangeKey = "today") {
   if (inTauri) return call("open_main_window", { range });
@@ -10,4 +15,12 @@ export function openMainWindow(range: RangeKey = "today") {
 
 export function hideMainWindow() {
   return call("hide_main_window");
+}
+
+export function hidePopover() {
+  return call("hide_popover");
+}
+
+export function openSettingsWindow() {
+  return call("open_settings_window");
 }

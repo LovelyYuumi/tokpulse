@@ -3,25 +3,19 @@ mod grok_auth;
 mod hud;
 mod panel;
 mod placement;
+mod popover;
 mod power;
 mod snapshot;
 mod store;
+mod updater;
 mod watcher;
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-
-struct StartupWindow {
-    manual: bool,
-    shown: AtomicBool,
-}
 
 #[tauri::command]
 async fn run_collector(
@@ -68,12 +62,14 @@ async fn run_collector_raw(
 
 #[tauri::command]
 fn get_engine_diagnostics(
+    app: AppHandle,
     daemon_state: tauri::State<'_, daemon::DaemonState>,
     watcher_state: tauri::State<'_, watcher::FsWatcherState>,
 ) -> serde_json::Value {
     serde_json::json!({
         "daemon": daemon_state.stats(),
         "watcher": watcher_state.status(),
+        "hud": hud::diagnostics(&app),
     })
 }
 
@@ -84,11 +80,24 @@ fn set_tray_tooltip(app: AppHandle, text: String) {
     }
 }
 
+// 菜单栏文字仅 macOS 支持；Windows 托盘没有等价的常驻文本区域。
+#[tauri::command]
+fn set_tray_title(app: AppHandle, text: String) {
+    #[cfg(target_os = "macos")]
+    if let Some(tray) = app.tray_by_id("main") {
+        let title = (!text.is_empty()).then_some(text);
+        let _ = tray.set_title(title.as_deref());
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, text);
+}
+
 struct TrayMenu {
     open: MenuItem<Wry>,
     hud_toggle: MenuItem<Wry>,
     refresh: MenuItem<Wry>,
     settings: MenuItem<Wry>,
+    check_update: MenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
@@ -101,6 +110,7 @@ fn set_tray_menu_labels(
     hud: String,
     refresh: String,
     settings: String,
+    check_update: Option<String>,
     autostart: String,
     quit: String,
 ) {
@@ -108,6 +118,9 @@ fn set_tray_menu_labels(
     let _ = menu.hud_toggle.set_text(hud);
     let _ = menu.refresh.set_text(refresh);
     let _ = menu.settings.set_text(settings);
+    if let Some(label) = check_update {
+        let _ = menu.check_update.set_text(label);
+    }
     let _ = menu.autostart.set_text(autostart);
     let _ = menu
         .autostart
@@ -148,7 +161,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            Some(vec!["--autostart"]),
+            None,
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -158,27 +171,15 @@ pub fn run() {
         .manage(daemon::DaemonState::default())
         .manage(watcher::FsWatcherState::default())
         .manage(hud::HudState::load())
+        .manage(popover::PopoverState::default())
         .manage(snapshot::SnapshotStore::default())
-        .manage(StartupWindow {
-            manual: !std::env::args().any(|arg| arg == "--autostart"),
-            shown: AtomicBool::new(false),
-        })
-        .on_page_load(|webview, payload| {
-            if webview.label() == panel::LABEL
-                && payload.event() == tauri::webview::PageLoadEvent::Finished
-            {
-                let app = webview.app_handle();
-                let startup = app.state::<StartupWindow>();
-                if startup.manual && !startup.shown.swap(true, Ordering::SeqCst) {
-                    panel::show(app);
-                }
-            }
-        })
+        .manage(updater::UpdateStateStore::default())
         .invoke_handler(tauri::generate_handler![
             run_collector,
             run_collector_raw,
             get_engine_diagnostics,
             set_tray_tooltip,
+            set_tray_title,
             set_tray_menu_labels,
             quit_app,
             set_keep_awake,
@@ -189,6 +190,8 @@ pub fn run() {
             panel::open_main_window,
             panel::hide_main_window,
             panel::set_global_shortcuts,
+            popover::hide_popover,
+            popover::open_settings_window,
             hud::hud_get_state,
             hud::hud_set_visible,
             hud::hud_toggle,
@@ -199,6 +202,10 @@ pub fn run() {
             snapshot::get_usage_snapshot,
             snapshot::publish_usage_snapshot,
             snapshot::request_usage_refresh,
+            updater::check_release_fallback,
+            updater::get_update_state,
+            updater::publish_update_state,
+            updater::request_update_action,
             store::read_tokei_file,
             store::write_tokei_file,
             store::read_tokpulse_file,
@@ -210,8 +217,14 @@ pub fn run() {
             store::delete_secret,
         ])
         .setup(|app| {
+            // 纯菜单栏应用：无 Dock 图标，界面通过菜单栏/托盘与 HUD 胶囊触达。
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            app.handle().plugin(tauri_nspanel::init())?;
             build_tray(app.handle())?;
             hud::init_window(app.handle());
+            popover::init_window(app.handle());
             panel::register_shortcuts(app.handle());
 
             let watcher_handle = app.handle().clone();
@@ -230,10 +243,6 @@ pub fn run() {
                 });
             }
 
-            let startup = app.state::<StartupWindow>();
-            if startup.manual && !startup.shown.swap(true, Ordering::SeqCst) {
-                panel::show(app.handle());
-            }
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -245,6 +254,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let hud_toggle = MenuItem::with_id(app, "hud", "显示/隐藏悬浮胶囊", true, None::<&str>)?;
     let refresh = MenuItem::with_id(app, "refresh", "立即刷新", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
+    let check_update = MenuItem::with_id(app, "check_update", "检查更新", true, None::<&str>)?;
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let autostart = CheckMenuItem::with_id(
         app,
@@ -263,6 +273,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &hud_toggle,
             &refresh,
             &settings,
+            &check_update,
             &autostart,
             &separator,
             &quit,
@@ -273,16 +284,27 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         hud_toggle,
         refresh: refresh.clone(),
         settings: settings.clone(),
+        check_update: check_update.clone(),
         autostart: autostart.clone(),
         quit: quit.clone(),
     });
 
+    #[cfg(target_os = "macos")]
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))
+        .unwrap_or_else(|_| app.default_window_icon().cloned().expect("bundle icon"));
+    #[cfg(not(target_os = "macos"))]
     let icon = app.default_window_icon().cloned().expect("bundle icon");
-    TrayIconBuilder::with_id("main")
-        .icon(icon)
+
+    let builder = TrayIconBuilder::with_id("main")
         .tooltip("TokPulse")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(icon);
+
+    builder
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => panel::show(app),
             "hud" => {
@@ -295,6 +317,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "settings" => {
                 panel::show(app);
                 let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", ());
+            }
+            "check_update" => {
+                panel::show(app);
+                let _ = app.emit_to(panel::LABEL, "tokpulse://open-settings", ());
+                let _ = app.emit_to(panel::LABEL, "tokpulse://update-action", "check");
             }
             "autostart" => {
                 let launcher = app.autolaunch();
@@ -317,10 +344,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
+                rect,
                 ..
             } = event
             {
-                panel::toggle(tray.app_handle());
+                popover::toggle(tray.app_handle(), Some(rect));
             }
         })
         .build(app)?;

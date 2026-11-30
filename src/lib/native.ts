@@ -66,9 +66,14 @@ export async function pushTrayMenu(): Promise<void> {
     hud: L("显示/隐藏悬浮胶囊"),
     refresh: L("立即刷新"),
     settings: L("设置"),
+    checkUpdate: L("检查更新"),
     autostart: L("登录时启动"),
     quit: L("退出"),
   });
+}
+
+export async function pushTrayTitle(text: string): Promise<void> {
+  await call("set_tray_title", { text });
 }
 
 export async function openExternal(url: string): Promise<void> {

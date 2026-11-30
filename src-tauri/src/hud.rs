@@ -14,6 +14,20 @@ pub const HUD_LABEL: &str = "hud";
 const HUD_CONFIG_FILE: &str = "hud.json";
 const SNAP_THRESHOLD_LOGICAL: f64 = 14.0;
 
+// HUD转为NSPanel（Tokei同款），才能跨所有Space/全屏显示；普通NSWindow在release模式不跨Space。
+#[cfg(target_os = "macos")]
+tauri_nspanel::tauri_panel! {
+    panel!(HudPanel {
+        config: {
+            can_become_key_window: false,
+            can_become_main_window: false,
+            is_floating_panel: true,
+            hides_on_deactivate: false,
+            becomes_key_only_if_needed: true
+        }
+    })
+}
+
 struct HudMoveTracker {
     programmatic: Mutex<Option<(Instant, i32, i32)>>,
     move_seq: AtomicU64,
@@ -78,6 +92,10 @@ pub enum DockEdge {
     Top,
 }
 
+pub const DEFAULT_PANEL_SHORTCUT: &str = "CommandOrControl+P";
+pub const DEFAULT_HUD_SHORTCUT: &str = "CommandOrControl+Shift+H";
+const LEGACY_PANEL_SHORTCUT: &str = "CommandOrControl+Shift+T";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HudConfig {
@@ -91,6 +109,10 @@ pub struct HudConfig {
     pub locked: bool,
     pub global_shortcut: String,
     pub hud_shortcut: String,
+    /// 内建快捷键默认值版本；0 表示旧版配置，加载时做一次性迁移。
+    /// 字段级 default 覆盖容器级 default，确保旧文件缺失该字段时读为 0。
+    #[serde(default)]
+    pub shortcuts_version: u32,
 }
 
 impl Default for HudConfig {
@@ -104,21 +126,38 @@ impl Default for HudConfig {
             auto_hide_docked: true,
             auto_dock: true,
             locked: false,
-            global_shortcut: "CommandOrControl+Shift+T".into(),
-            hud_shortcut: "CommandOrControl+Shift+H".into(),
+            global_shortcut: DEFAULT_PANEL_SHORTCUT.into(),
+            hud_shortcut: DEFAULT_HUD_SHORTCUT.into(),
+            shortcuts_version: 1,
         }
     }
+}
+
+fn normalize_shortcuts(cfg: &mut HudConfig) -> bool {
+    if cfg.shortcuts_version >= 1 {
+        return false;
+    }
+    if cfg.global_shortcut.trim() == LEGACY_PANEL_SHORTCUT {
+        cfg.global_shortcut = DEFAULT_PANEL_SHORTCUT.into();
+    }
+    cfg.shortcuts_version = 1;
+    true
 }
 
 pub struct HudState(pub Mutex<HudConfig>);
 
 impl HudState {
     pub fn load() -> Self {
-        let cfg = store::read_tokpulse_file(HUD_CONFIG_FILE.into())
+        let mut cfg = store::read_tokpulse_file(HUD_CONFIG_FILE.into())
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str::<HudConfig>(&s).ok())
             .unwrap_or_default();
+        if normalize_shortcuts(&mut cfg) {
+            if let Ok(text) = serde_json::to_string_pretty(&cfg) {
+                let _ = store::write_tokpulse_file(HUD_CONFIG_FILE.into(), text);
+            }
+        }
         Self(Mutex::new(cfg))
     }
 
@@ -146,14 +185,147 @@ fn work_bounds(window: &tauri::WebviewWindow) -> Option<(Bounds, f64)> {
     ))
 }
 
+#[cfg(windows)]
+pub(crate) fn apply_windows_tool_window(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let raw = hwnd.0 as _;
+    unsafe {
+        let ex = GetWindowLongW(raw, GWL_EXSTYLE);
+        let next = (ex | WS_EX_TOOLWINDOW as i32) & !(WS_EX_APPWINDOW as i32);
+        if next != ex {
+            SetWindowLongW(raw, GWL_EXSTYLE, next);
+            SetWindowPos(
+                raw,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn hud_collection_behavior() -> tauri_nspanel::objc2_app_kit::NSWindowCollectionBehavior {
+    use tauri_nspanel::objc2_app_kit::NSWindowCollectionBehavior;
+    NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::FullScreenAuxiliary
+        | NSWindowCollectionBehavior::IgnoresCycle
+}
+
+#[cfg(target_os = "macos")]
+fn configure_hud_panel(panel: &tauri_nspanel::PanelHandle<tauri::Wry>) {
+    use tauri_nspanel::objc2_app_kit::NSWindowStyleMask;
+    use tauri_nspanel::PanelLevel;
+    if let Err(err) = panel.add_style_mask(NSWindowStyleMask::NonactivatingPanel) {
+        eprintln!("TokPulse HUD styleMask failed: {err}");
+    }
+    panel.set_floating_panel(true);
+    panel.set_hides_on_deactivate(false);
+    panel.set_has_shadow(false);
+    panel.set_released_when_closed(false);
+    panel.set_level(PanelLevel::Status.value());
+    panel.set_collection_behavior(hud_collection_behavior());
+}
+
+fn show_hud_native(app: &AppHandle, window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_nspanel::{ManagerExt, PanelLevel};
+        if let Ok(panel) = app.get_webview_panel(HUD_LABEL) {
+            panel.set_level(PanelLevel::Status.value());
+            panel.set_collection_behavior(hud_collection_behavior());
+            panel.show();
+            return;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    let _ = window.show();
+}
+
+fn hide_hud_native(app: &AppHandle, window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_nspanel::ManagerExt;
+        if let Ok(panel) = app.get_webview_panel(HUD_LABEL) {
+            panel.hide();
+            return;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    let _ = window.hide();
+}
+
+pub fn diagnostics(app: &AppHandle) -> serde_json::Value {
+    let visible = app
+        .get_webview_window(HUD_LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_nspanel::objc2_app_kit::{NSWindowCollectionBehavior, NSWindowStyleMask};
+        use tauri_nspanel::ManagerExt;
+        if let Ok(panel) = app.get_webview_panel(HUD_LABEL) {
+            let ns_panel = panel.as_panel();
+            let style = ns_panel.styleMask();
+            let behavior = ns_panel.collectionBehavior();
+            return serde_json::json!({
+                "panel": true,
+                "level": ns_panel.level(),
+                "style_mask": style.bits(),
+                "nonactivating": style.contains(NSWindowStyleMask::NonactivatingPanel),
+                "collection_behavior": behavior.bits(),
+                "all_spaces": behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces),
+                "fullscreen_aux": behavior.contains(NSWindowCollectionBehavior::FullScreenAuxiliary),
+                "visible": panel.is_visible(),
+            });
+        }
+        return serde_json::json!({
+            "panel": false,
+            "visible": visible,
+        });
+    }
+    #[cfg(windows)]
+    {
+        return serde_json::json!({
+            "tool_window": true,
+            "visible": visible,
+        });
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        serde_json::json!({
+            "visible": visible,
+        })
+    }
+}
+
 pub fn init_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(HUD_LABEL) else {
         return;
     };
     #[cfg(target_os = "macos")]
     {
-        let _ = window.set_visible_on_all_workspaces(true);
+        use tauri_nspanel::WebviewWindowExt;
+        match window.to_panel::<HudPanel>() {
+            Ok(panel) => configure_hud_panel(&panel),
+            Err(_) => {
+                let _ = window.set_visible_on_all_workspaces(true);
+            }
+        }
     }
+    #[cfg(windows)]
+    apply_windows_tool_window(&window);
 
     let state = app.state::<HudState>();
     let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -185,9 +357,9 @@ pub fn init_window(app: &AppHandle) {
     }
 
     if cfg.visible {
-        let _ = window.show();
+        show_hud_native(app, &window);
     } else {
-        let _ = window.hide();
+        hide_hud_native(app, &window);
     }
 
     if let Ok(mut guard) = state.0.lock() {
@@ -336,9 +508,9 @@ pub fn hud_set_visible(
     cfg.visible = visible;
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
         if visible {
-            let _ = window.show();
+            show_hud_native(&app, &window);
         } else {
-            let _ = window.hide();
+            hide_hud_native(&app, &window);
         }
     }
     if let Ok(mut guard) = state.0.lock() {
@@ -569,5 +741,24 @@ mod tests {
         assert!(!cfg.locked);
         assert_eq!(cfg.dock_edge, DockEdge::Right);
         assert_eq!(cfg.x, Some(1892));
+    }
+
+    #[test]
+    fn legacy_default_shortcut_migrates_to_cmd_p_once() {
+        let raw = r#"{
+            "global_shortcut": "CommandOrControl+Shift+T",
+            "hud_shortcut": "CommandOrControl+Shift+H"
+        }"#;
+        let mut cfg: HudConfig = serde_json::from_str(raw).expect("parse legacy hud.json");
+        assert_eq!(cfg.shortcuts_version, 0);
+        assert!(normalize_shortcuts(&mut cfg));
+        assert_eq!(cfg.global_shortcut, DEFAULT_PANEL_SHORTCUT);
+        assert_eq!(cfg.shortcuts_version, 1);
+        assert!(!normalize_shortcuts(&mut cfg));
+
+        // 迁移完成后，用户手动设回旧组合键不应再被覆盖
+        cfg.global_shortcut = "CommandOrControl+Shift+T".into();
+        assert!(!normalize_shortcuts(&mut cfg));
+        assert_eq!(cfg.global_shortcut, "CommandOrControl+Shift+T");
     }
 }

@@ -8,6 +8,7 @@ use crate::hud::{self, HudState};
 pub const LABEL: &str = "panel";
 
 pub fn show(app: &AppHandle) {
+    crate::popover::hide(app, false);
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };

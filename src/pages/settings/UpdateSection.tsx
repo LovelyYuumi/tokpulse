@@ -7,6 +7,9 @@ export function UpdateSection() {
   const updater = useUpdater();
   const checking = updater.status === "checking";
   const downloading = updater.status === "downloading";
+  const lastCheckedLabel = updater.lastCheckedAt
+    ? new Date(updater.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : null;
 
   return (
     <SettingsSection icon="arrow.up.circle" title={L("版本与自动更新")}>
@@ -22,9 +25,16 @@ export function UpdateSection() {
           border: "1px solid var(--border-subtle)",
         }}
       >
-        <span style={{ fontSize: fs(11), fontFamily: "var(--mono)", fontWeight: 600, color: T.primary }}>
-          {L("当前版本 v%@", updater.currentVersion)}
-        </span>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: fs(11), fontFamily: "var(--mono)", fontWeight: 600, color: T.primary }}>
+            {L("当前版本 v%@", updater.currentVersion)}
+          </span>
+          {lastCheckedLabel && (
+            <span style={{ fontSize: fs(9), fontFamily: "var(--mono)", color: T.tertiary }}>
+              {L("上次检查 %@", lastCheckedLabel)}
+            </span>
+          )}
+        </div>
         {updater.available ? (
           <span
             style={{

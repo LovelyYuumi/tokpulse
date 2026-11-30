@@ -173,7 +173,7 @@ export function HudSettingsSection() {
         </div>
       )}
 
-      <StackedValue title={L("全局快捷键（如 CommandOrControl+Shift+T）")}>
+      <StackedValue title={L("全局快捷键（如 CommandOrControl+P）")}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 64, fontSize: fs(9.5), color: T.tertiary }}>{L("主面板")}</span>

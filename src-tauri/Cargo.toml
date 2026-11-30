@@ -1,6 +1,6 @@
 [package]
 name = "tokpulse"
-version = "0.1.0"
+version = "0.2.0"
 description = "TokPulse (脉刻) — Floating HUD & Dashboard for AI Coding Agent Token Usage, Quotas & Speed"
 authors = ["Yuumi"]
 license = "MIT"
@@ -26,6 +26,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = "2.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = "0.9"
@@ -33,7 +38,12 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_System_Power", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Power",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 codegen-units = 1

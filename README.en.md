@@ -32,7 +32,7 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 ## Key Features
 
 ### 1. Floating Edge-Docking Capsule (HUD)
-- **Independent Desktop Overlay**: Transparent, frameless, always-on-top capsule (`hud` window) that stays visible across all macOS Spaces (`set_visible_on_all_workspaces`).
+- **Independent Desktop Overlay**: Transparent, frameless, always-on-top capsule (`hud` window) that stays visible across all macOS Spaces (`LSUIElement` + `set_visible_on_all_workspaces`). No outer drop shadow — just a 1px border — with adjustable opacity in Settings.
 - **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 14 logical pixels of the left, right, or top work-area edge to dock cleanly.
 - **Auto-Peek When Idle**: Docked capsules automatically shrink into a slim edge tab (`28×88` side / `112×28` top) 550 ms after the pointer leaves, then smoothly expand on hover.
 - **Live Pulse & Quick Controls**:
@@ -41,11 +41,12 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
   - Red pulsing alert indicator when remaining quota drops below threshold (default 20%, configurable 5%–45%);
   - Expand drawer (`408×304`) for instant per-window breakdown, top active tools, and one-click access to the full dashboard.
 
-### 2. Global Shortcuts & System Tray
+### 2. Global Shortcuts, Menu Bar & System Tray
 - **Customizable Global Hotkeys** (editable in Settings with instant re-registration):
-  - `CommandOrControl+Shift+T`: Toggle main dashboard window
+  - `CommandOrControl+P`: Toggle main dashboard window
   - `CommandOrControl+Shift+H`: Toggle floating HUD capsule
-- **System Tray**: Left-click toggles the dashboard; right-click menu provides Open Panel, Toggle HUD, Refresh Now, Settings, Launch at Login, and Quit.
+- **macOS Menu Bar Readout**: TokPulse runs as a pure menu bar app (no Dock icon, no window on launch); the menu bar icon shows remaining quota percentages or token usage right next to it (switchable in Settings), with click-to-open dashboard.
+- **System Tray / Menu-bar Popover**: Left-click drops a borderless dashboard panel just below the menu bar (dismisses on outside click, Tokei-style); right-click menu provides Open Panel, Toggle HUD, Refresh Now, Settings, Launch at Login, and Quit. On Windows, hover the tray icon for full details (the system tray has no persistent text area).
 
 ### 3. Warm Persistent Collector Engine
 - **Resident JSON-RPC Worker** ([`collector/daemon.py`](collector/daemon.py)): Preloads [`collector/usage.30s.py`](collector/usage.30s.py) once in memory, eliminating repeated cold-start latency, with automatic crash recovery and cold fallback.
@@ -107,7 +108,7 @@ Installers are built via GitHub Actions (or locally from source):
 | Hover docked slim peek tab | Smoothly expands back to compact pill or hover drawer |
 | Mouse wheel / arrows on HUD | Cycle across active AI tools |
 | Hover HUD → click Undock | Detach capsule back to free-floating mode |
-| `CommandOrControl+Shift+T` | Toggle main dashboard panel globally |
+| `CommandOrControl+P` | Toggle main dashboard panel globally |
 | `CommandOrControl+Shift+H` | Toggle floating HUD capsule globally |
 
 ### Local Data Directories

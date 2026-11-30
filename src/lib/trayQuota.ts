@@ -1,12 +1,14 @@
 // 托盘的额度来源（Mac 版 MenuBarQuotaSource）：偏好键、默认值、名称与读数和 Mac 版一致。
 // Windows 通过托盘悬停提示展示数值；额度模式下由这些开关选择窗口。
 import { L } from "./i18n";
+import * as Fmt from "./fmt";
+import { summarizeTelemetry } from "../hud/hudMetrics";
 import { getPref } from "./prefs";
 import type { Usage } from "./types";
 import { hasResetSinceReading } from "../ui/kit";
 import { Theme, type RGB } from "../ui/theme";
 import type { QuotaDetailPayload } from "./quotaDetail";
-import { trayContent, trayTokenTooltip } from "./trayTokens";
+import { trayContent, trayTokenMetrics, trayTokenTooltip } from "./trayTokens";
 
 interface Reading {
   value: number | null | undefined;
@@ -75,4 +77,23 @@ export function trayQuotaTooltip(usage: Usage, detail?: QuotaDetailPayload | nul
   if (trayContent() === "tokens") return trayTokenTooltip(usage, detail);
   const parts = trayQuotaMetrics(usage).map(({ source, value }) => `${source.label()} ${value === "—" ? value : `${value}%`}`);
   return parts.length ? `TokPulse · ${parts.join(" · ")}` : "TokPulse";
+}
+
+/** macOS 菜单栏文字：与 tooltip 共用设置，最多两个指标并去掉标签，尽量不占顶栏空间。 */
+export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | null): string {
+  if (trayContent() === "tokens") {
+    return trayTokenMetrics(usage, detail)
+      .map(({ value }) => value)
+      .filter((value) => value !== "—")
+      .slice(0, 2)
+      .join(" ");
+  }
+  const quotaParts = trayQuotaMetrics(usage)
+    .map(({ value }) => (value === "—" ? value : `${value}%`))
+    .slice(0, 2);
+  if (quotaParts.length) return quotaParts.join(" ");
+  // 至少开启一项额度来源但暂无读数时，回退显示今日总 Token；全部关闭时仅保留图标。
+  if (!TRAY_QUOTA_SOURCES.some((source) => trayQuotaEnabled(source))) return "";
+  const totalToday = summarizeTelemetry(usage, 20, "today").totalTodayTokens;
+  return totalToday > 0 ? Fmt.human(totalToday) : "";
 }

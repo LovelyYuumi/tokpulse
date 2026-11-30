@@ -2,23 +2,24 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { HudCapsule } from "./hud/HudCapsule";
+import { PopoverApp } from "./popover/PopoverApp";
 import { call, inTauri } from "./lib/collector";
 import { prepareLanguage } from "./lib/i18n";
 import { getPref, setPref } from "./lib/prefs";
 import { applyPrivacyMaskAttr } from "./lib/privacyMask";
 import { UsageProvider } from "./lib/store";
-import { isHudSurface } from "./lib/surface";
+import { isHudSurface, isPopoverSurface, surfaceMode } from "./lib/surface";
 import { initThemeListener } from "./lib/themeMode";
 import { CARD_CONFIG_KEYS, PRIVACY_CONFIG_KEYS, writeCollectorFlag } from "./pages/settings/collectorConfig";
 import { CARDS } from "./cards/registry";
 import "./styles/global.css";
 
-document.documentElement.dataset.surface = isHudSurface ? "hud" : "panel";
+document.documentElement.dataset.surface = surfaceMode;
 initThemeListener();
 applyPrivacyMaskAttr();
 
 async function syncCollectorConfig(): Promise<void> {
-  if (!inTauri || isHudSurface) return;
+  if (!inTauri || isHudSurface || isPopoverSurface) return;
   const patch: Record<string, boolean> = {};
   for (const spec of CARDS) {
     const configKey = CARD_CONFIG_KEYS[spec.visibleKey];
@@ -49,6 +50,10 @@ void prepareLanguage().then(() => {
       {isHudSurface ? (
         <UsageProvider shared>
           <HudCapsule />
+        </UsageProvider>
+      ) : isPopoverSurface ? (
+        <UsageProvider shared>
+          <PopoverApp />
         </UsageProvider>
       ) : (
         <App collectorReady={collectorReady} />

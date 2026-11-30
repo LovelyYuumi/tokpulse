@@ -60,7 +60,8 @@ pub fn publish_usage_snapshot(
         return Err("Usage must be a JSON object".into());
     }
     let latest = store.publish(snapshot);
-    let _ = app.emit_to(crate::hud::HUD_LABEL, "tokpulse://usage-state", latest);
+    let _ = app.emit_to(crate::hud::HUD_LABEL, "tokpulse://usage-state", latest.clone());
+    let _ = app.emit_to(crate::popover::LABEL, "tokpulse://usage-state", latest);
     Ok(())
 }
 

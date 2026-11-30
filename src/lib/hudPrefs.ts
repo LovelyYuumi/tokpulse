@@ -34,7 +34,7 @@ export const DEFAULT_HUD_CONFIG: HudConfig = {
   auto_hide_docked: true,
   auto_dock: true,
   locked: false,
-  global_shortcut: "CommandOrControl+Shift+T",
+  global_shortcut: "CommandOrControl+P",
   hud_shortcut: "CommandOrControl+Shift+H",
 };
 

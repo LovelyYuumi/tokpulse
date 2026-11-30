@@ -134,7 +134,8 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             EXTRA_CONFIG="--config src-tauri/tauri.updater.conf.json"
           fi
-          pnpm tauri build --target ${{ matrix.target }} --bundles dmg $EXTRA_CONFIG
+          # app 用于生成 updater 所需的 .app.tar.gz（latest.json 的 darwin 条目依赖它）
+          pnpm tauri build --target ${{ matrix.target }} --bundles app,dmg $EXTRA_CONFIG
           mkdir -p dist-artifacts
           cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-artifacts/
           TAR_FILE=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1 || true)

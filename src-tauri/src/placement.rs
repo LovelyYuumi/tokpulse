@@ -97,6 +97,62 @@ pub fn resize_for_dock(
     clamp_position(work, target_x, target_y, new_w, new_h)
 }
 
+/// Computes the physical `(x, y, height)` for a tray/status-bar popover window
+/// anchored near `tray_rect` (if known) or to the platform's default tray corner.
+pub fn position_popover_near_tray(
+    monitor: Bounds,
+    work: Bounds,
+    tray_rect: Option<Bounds>,
+    win_w: f64,
+    preferred_h: f64,
+    min_h: f64,
+    scale: f64,
+    prefer_bottom_fallback: bool,
+) -> (i32, i32, u32) {
+    let margin = (10.0 * scale).round();
+    let gap = (6.0 * scale).round();
+
+    let avail_h = (work.height - gap * 2.0).max(min_h);
+    let cap_h = (work.height * 0.88).min(avail_h).max(min_h.min(avail_h));
+    let final_h = preferred_h.min(cap_h).max(min_h.min(avail_h));
+
+    let min_x = work.x + margin;
+    let max_x = (work.x + work.width - win_w - margin).max(min_x);
+    let raw_x = match tray_rect {
+        Some(tray) => tray.x + tray.width / 2.0 - win_w / 2.0,
+        None => work.x + work.width - win_w - margin,
+    };
+    let x = raw_x.clamp(min_x, max_x);
+
+    let min_y = work.y + gap;
+    let max_y = (work.y + work.height - final_h - gap).max(min_y);
+    let raw_y = match tray_rect {
+        Some(tray) => {
+            let tray_mid_y = tray.y + tray.height / 2.0;
+            let mon_mid_y = monitor.y + monitor.height / 2.0;
+            if tray_mid_y < mon_mid_y {
+                (tray.y + tray.height).max(work.y) + gap
+            } else {
+                tray.y.min(work.y + work.height) - final_h - gap
+            }
+        }
+        None => {
+            if prefer_bottom_fallback {
+                work.y + work.height - final_h - gap
+            } else {
+                work.y + gap
+            }
+        }
+    };
+    let y = raw_y.clamp(min_y, max_y);
+
+    (
+        x.round() as i32,
+        y.round() as i32,
+        final_h.round().max(1.0) as u32,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +223,181 @@ mod tests {
         let (x, y) = resize_for_dock(work, DockEdge::Right, 1896.0, 200.0, 24.0, 88.0, 340.0, 250.0);
         assert_eq!(x, 1920 - 340);
         assert_eq!(y, 200);
+    }
+
+    #[test]
+    fn popover_anchors_below_macos_retina_menu_bar() {
+        let scale = 2.0;
+        let monitor = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 3024.0,
+            height: 1964.0,
+        };
+        let work = Bounds {
+            x: 0.0,
+            y: 74.0,
+            width: 3024.0,
+            height: 1890.0,
+        };
+        let win_w = 660.0 * scale;
+        let pref_h = 720.0 * scale;
+        let min_h = 420.0 * scale;
+
+        // Top-right menu bar icon: clamped to right margin, placed directly below menu bar + gap.
+        let tray_right = Bounds {
+            x: 2820.0,
+            y: 0.0,
+            width: 120.0,
+            height: 74.0,
+        };
+        let (rx, ry, rh) = position_popover_near_tray(
+            monitor,
+            work,
+            Some(tray_right),
+            win_w,
+            pref_h,
+            min_h,
+            scale,
+            false,
+        );
+        assert_eq!(rx, (3024.0 - win_w - 20.0) as i32);
+        assert_eq!(ry, (74.0 + 12.0) as i32);
+        assert_eq!(rh, pref_h as u32);
+
+        // Top-center menu bar icon: centered under tray icon.
+        let tray_mid = Bounds {
+            x: 1900.0,
+            y: 0.0,
+            width: 100.0,
+            height: 74.0,
+        };
+        let (mx, my, _) = position_popover_near_tray(
+            monitor,
+            work,
+            Some(tray_mid),
+            win_w,
+            pref_h,
+            min_h,
+            scale,
+            false,
+        );
+        assert_eq!(mx, (1950.0 - win_w / 2.0) as i32);
+        assert_eq!(my, (74.0 + 12.0) as i32);
+    }
+
+    #[test]
+    fn popover_anchors_above_windows_bottom_taskbar_and_clamps_small_screens() {
+        for scale in [1.0, 1.25, 1.5] {
+            let monitor = Bounds {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0 * scale,
+                height: 1080.0 * scale,
+            };
+            let work = Bounds {
+                x: 0.0,
+                y: 0.0,
+                width: 1920.0 * scale,
+                height: 1032.0 * scale,
+            };
+            let tray = Bounds {
+                x: 1780.0 * scale,
+                y: 1032.0 * scale,
+                width: 32.0 * scale,
+                height: 48.0 * scale,
+            };
+            let win_w = 660.0 * scale;
+            let pref_h = 720.0 * scale;
+            let min_h = 420.0 * scale;
+
+            let (x, y, h) = position_popover_near_tray(
+                monitor,
+                work,
+                Some(tray),
+                win_w,
+                pref_h,
+                min_h,
+                scale,
+                true,
+            );
+            let gap = (6.0 * scale).round();
+            assert!((x as f64) + win_w <= work.x + work.width);
+            assert_eq!(y, (work.height - (h as f64) - gap).round() as i32);
+        }
+
+        // Negative-coordinate secondary monitor with top taskbar.
+        let neg_monitor = Bounds {
+            x: -2560.0,
+            y: 0.0,
+            width: 2560.0,
+            height: 1440.0,
+        };
+        let neg_work = Bounds {
+            x: -2560.0,
+            y: 48.0,
+            width: 2560.0,
+            height: 1392.0,
+        };
+        let top_tray = Bounds {
+            x: -200.0,
+            y: 0.0,
+            width: 32.0,
+            height: 48.0,
+        };
+        let (nx, ny, _) = position_popover_near_tray(
+            neg_monitor,
+            neg_work,
+            Some(top_tray),
+            660.0,
+            720.0,
+            420.0,
+            1.0,
+            true,
+        );
+        assert!(nx >= -2550);
+        assert!(nx + 660 <= -10);
+        assert_eq!(ny, 54);
+
+        // Small 1280x720 screen clamps height to 88% of work area.
+        let small_mon = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 720.0,
+        };
+        let small_work = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 680.0,
+        };
+        let (_, sy, sh) = position_popover_near_tray(
+            small_mon,
+            small_work,
+            None,
+            660.0,
+            720.0,
+            420.0,
+            1.0,
+            true,
+        );
+        assert!(sh < 720);
+        assert!(sy >= 6);
+        assert!(sy + sh as i32 <= 680);
+
+        // Fallback without tray rect: macOS top-right vs Windows bottom-right.
+        let (_, mac_y, mac_h) = position_popover_near_tray(
+            small_mon,
+            small_work,
+            None,
+            660.0,
+            500.0,
+            420.0,
+            1.0,
+            false,
+        );
+        assert_eq!(mac_y, 6);
+        assert_eq!(mac_h, 500);
     }
 }

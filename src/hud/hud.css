@@ -2,10 +2,8 @@
   --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
 
-  --hud-surface: rgba(16, 19, 25, var(--hud-alpha, 0.94));
-  --hud-surface-elev: rgba(24, 29, 39, var(--hud-alpha, 0.94));
   --hud-border: rgba(255, 255, 255, 0.14);
-  --hud-shadow: 0 6px 18px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(0, 0, 0, 0.42);
+  --hud-shadow: none;
   --hud-text-1: rgba(244, 247, 254, 0.97);
   --hud-text-2: rgba(203, 213, 228, 0.88);
   --hud-text-3: rgba(148, 163, 184, 0.84);
@@ -17,10 +15,8 @@
 }
 
 :root[data-theme="light"] {
-  --hud-surface: rgba(250, 251, 253, var(--hud-alpha, 0.94));
-  --hud-surface-elev: rgba(240, 244, 249, var(--hud-alpha, 0.94));
   --hud-border: rgba(15, 23, 42, 0.18);
-  --hud-shadow: 0 6px 16px rgba(10, 14, 22, 0.30), 0 0 0 1px rgba(15, 23, 42, 0.15);
+  --hud-shadow: none;
   --hud-text-1: #0d1321;
   --hud-text-2: #334155;
   --hud-text-3: #5b677a;
@@ -51,12 +47,20 @@ html, body, #root {
 
 /* 10px transparent margin keeps box-shadow unclipped inside desktop overlay window */
 .hud-stage {
+  /* --hud-alpha 以 inline style 设在本元素上，surface 必须同处声明才能吃到滑块值 */
+  --hud-surface: rgba(16, 19, 25, var(--hud-alpha, 0.94));
+  --hud-surface-elev: rgba(24, 29, 39, var(--hud-alpha, 0.94));
   width: 100%;
   height: 100%;
   padding: 10px;
   display: flex;
   align-items: stretch;
   justify-content: stretch;
+}
+
+:root[data-theme="light"] .hud-stage {
+  --hud-surface: rgba(250, 251, 253, var(--hud-alpha, 0.94));
+  --hud-surface-elev: rgba(240, 244, 249, var(--hud-alpha, 0.94));
 }
 
 .hud-pill,

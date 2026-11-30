@@ -84,7 +84,10 @@ body,
 
 html[data-surface="hud"],
 html[data-surface="hud"] body,
-html[data-surface="hud"] #root {
+html[data-surface="hud"] #root,
+html[data-surface="popover"],
+html[data-surface="popover"] body,
+html[data-surface="popover"] #root {
   background: transparent !important;
 }
 
