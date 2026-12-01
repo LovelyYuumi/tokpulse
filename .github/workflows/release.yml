@@ -193,3 +193,13 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+          body: |
+            ### Quick Install / 快速安装
+
+            **macOS（推荐：一行命令安装，自动清除隔离标记、零弹窗打开 / Recommended: one-line zero-Gatekeeper install）**
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
+            ```
+            > 手动下载 `.dmg` 拖入「应用程序」后若提示“Apple 无法验证…”，请在终端执行 `xattr -dr com.apple.quarantine /Applications/TokPulse.app`（DMG 内亦附 `安装说明.txt`）。
+
+            **Windows (x64)**: 下载下方 `TokPulse_*_x64-setup.exe` 双击安装即可（内置 Python 运行时，无需额外配置）。

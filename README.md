@@ -84,27 +84,32 @@
 
 ## 下载与安装
 
-安装包由 GitHub Actions 自动构建（也可从代码仓库本地构建）：
+### macOS（推荐：一行命令快速安装，macOS 13.0+，支持 Apple Silicon `arm64` / Intel `x86_64`）
 
-- 前往仓库的 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应平台安装文件；或查看 [Actions 构建记录](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml) 获取最新构建产物。
+```bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
+```
+
+自动识别 Apple Silicon / Intel 架构，下载最新 Release 并校验 `codesign` 完整性、自动清除隔离标记，安装到 `/Applications/TokPulse.app` 并直接启动，**避免浏览器下载 DMG 触发“Apple 无法验证…”弹窗**。
+
+<details>
+<summary>更习惯手动下载 DMG？点此展开手动安装说明</summary>
+
+1. 前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」（DMG 内附带 `安装说明.txt`）。
+2. **首次打开未公证应用说明**：从浏览器下载的 DMG 若触发“Apple 无法验证…”弹窗，可在终端执行一次：
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/TokPulse.app
+   ```
+   或在「系统设置 → 隐私与安全性」底部点击「仍要打开」（后续通过应用内自动更新升级不会再次拦截）。
+
+</details>
 
 ### Windows（Windows 10 / 11 x64）
-1. 下载 `TokPulse_*_x64-setup.exe`（NSIS 安装包，支持中文 / 英文安装向导，默认当前用户目录安装）。
-2. 双击安装运行；安装版已内置嵌入式 Python 3.12 运行时与 `zstandard`、`cryptography` 依赖，无需用户手动配置 Python 环境。
 
-### macOS（macOS 13.0+，Apple Silicon `arm64` / Intel `x86_64`）
-1. **推荐：一行终端命令安装（自动清零隔离标记，首次零弹窗直接打开）**：
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
-   ```
-   （自动识别 Apple Silicon / Intel 架构，下载最新 DMG 并校验 `codesign` 完整性后安装至 `/Applications/TokPulse.app` 并启动。）
-2. **手动 DMG 安装**：
-   - 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」（DMG 内附带 `安装说明.txt`）。
-   - **首次打开未公证应用说明**：从浏览器下载的 DMG 若触发“Apple 无法验证…”弹窗，可在终端执行一次：
-     ```bash
-     xattr -dr com.apple.quarantine /Applications/TokPulse.app
-     ```
-     或在「系统设置 → 隐私与安全性」底部点击「仍要打开」（之后应用内自动更新升级不再重复拦截）。
+1. 前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载 `TokPulse_*_x64-setup.exe`（NSIS 安装包，支持中文 / 英文安装向导，默认当前用户目录安装）。
+2. 双击安装运行；安装版已内置嵌入式 Python 3.12 运行时与 `zstandard`、`cryptography` 依赖，无需手动配置 Python 环境。
+
+> 如需查看历史版本或测试版构建产物，可前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 或 [GitHub Actions 构建记录](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)。
 
 ---
 
@@ -156,7 +161,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
   ```bash
   xattr -dr com.apple.quarantine /Applications/TokPulse.app
   ```
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.2 && git push origin v0.2.2`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.3 && git push origin v0.2.3`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
@@ -175,7 +180,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 - **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
 - **v0.2.0（已发布）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
 - **v0.2.1（已发布）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
-- **v0.2.2（当前版本）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端零弹窗安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
+- **v0.2.2（已发布）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端零弹窗安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
+- **v0.2.3（当前版本）**：悬浮胶囊极简单行模式常驻显示 TPS 速率（悬停与贴边自动半隐不再遮挡，宽度统一为 408px），默认菜单栏/托盘图标配色升级为青碧信号（`#2DD4BF → #38BDF8`，含启动首帧无闪白图标）。
 - **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；
