@@ -125,6 +125,7 @@ jobs:
           workspaces: src-tauri
           key: macos-${{ matrix.target }}
       - name: Install dependencies & build DMG
+        shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -138,9 +139,14 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              unset "$var"
+            fi
+          done
           pnpm install --frozen-lockfile
           EXTRA_CONFIG=""
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             EXTRA_CONFIG="--config src-tauri/tauri.updater.conf.json"
           fi
           # app 用于生成 updater 所需的 .app.tar.gz（latest.json 的 darwin 条目依赖它）
