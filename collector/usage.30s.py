@@ -18931,7 +18931,7 @@ def _start_pricing_refresh(usage):
         if (isinstance(scheduled, (int, float)) and -300 <= now - scheduled < 600
                 or not _pricing_refresh_due(state, unknown, now)):
             return False
-        process = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--auto-update-prices"],
+        process = subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), "--auto-update-prices"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             close_fds=True, start_new_session=not _IS_WINDOWS, **_NO_WINDOW)
         _atomic_write_json(PRICING_UPDATE_STATE, dict(state, scheduled_at=now,

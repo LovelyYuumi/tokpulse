@@ -105,8 +105,10 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             arch: arm64
+            dmg_arch: aarch64
           - target: x86_64-apple-darwin
             arch: x86_64
+            dmg_arch: x64
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,11 +151,13 @@ jobs:
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             EXTRA_CONFIG="--config src-tauri/tauri.updater.conf.json"
           fi
-          # app 用于生成 updater 所需的 .app.tar.gz（latest.json 的 darwin 条目依赖它）
-          pnpm tauri build --target ${{ matrix.target }} --bundles app,dmg $EXTRA_CONFIG
-          codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/TokPulse.app"
+          # app 同时生成 updater 所需的 .app.tar.gz（latest.json 的 darwin 条目依赖它）
+          pnpm tauri build --target ${{ matrix.target }} --bundles app $EXTRA_CONFIG
+          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/TokPulse.app"
+          APP_VERSION="$(node -p "require('./package.json').version")"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           mkdir -p dist-artifacts
-          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg dist-artifacts/
+          bash scripts/package-macos-dmg.sh "$APP_PATH" "dist-artifacts/TokPulse_${APP_VERSION}_${{ matrix.dmg_arch }}.dmg"
           TAR_FILE=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1 || true)
           if [ -n "$TAR_FILE" ] && [ -f "$TAR_FILE.sig" ]; then
             cp "$TAR_FILE" "dist-artifacts/TokPulse_${{ matrix.arch }}.app.tar.gz"

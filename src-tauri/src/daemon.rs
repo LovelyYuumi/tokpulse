@@ -188,8 +188,10 @@ fn apply_platform_tls_env(_command: &mut Command) {}
 fn spawn_worker(app: &AppHandle, runtime: &Runtime) -> Result<WorkerProc, String> {
     let mut command = Command::new(&runtime.python);
     command
+        .arg("-B")
         .arg("-u")
         .arg(&runtime.daemon_script)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .env("TOKEI_HOST", "tauri")
@@ -354,8 +356,10 @@ pub fn run_raw(
     let runtime = resolve(app)?;
     let mut command = Command::new(&runtime.python);
     command
+        .arg("-B")
         .arg(&runtime.script)
         .args(args)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .env("TOKEI_HOST", "tauri")

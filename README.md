@@ -93,13 +93,18 @@
 2. 双击安装运行；安装版已内置嵌入式 Python 3.12 运行时与 `zstandard`、`cryptography` 依赖，无需用户手动配置 Python 环境。
 
 ### macOS（macOS 13.0+，Apple Silicon `arm64` / Intel `x86_64`）
-1. 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」。
-2. **首次打开未签名/未公证应用说明**：若系统提示“无法验证开发者”或“已损坏”，请按以下任一方式放行：
-   - 终端执行：
+1. **推荐：一行终端命令安装（自动清零隔离标记，首次零弹窗直接打开）**：
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
+   ```
+   （自动识别 Apple Silicon / Intel 架构，下载最新 DMG 并校验 `codesign` 完整性后安装至 `/Applications/TokPulse.app` 并启动。）
+2. **手动 DMG 安装**：
+   - 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」（DMG 内附带 `安装说明.txt`）。
+   - **首次打开未公证应用说明**：从浏览器下载的 DMG 若触发“Apple 无法验证…”弹窗，可在终端执行一次：
      ```bash
      xattr -dr com.apple.quarantine /Applications/TokPulse.app
      ```
-   - 或在「系统设置 → 隐私与安全性」底部点击「仍要打开」。
+     或在「系统设置 → 隐私与安全性」底部点击「仍要打开」（之后应用内自动更新升级不再重复拦截）。
 
 ---
 
@@ -107,12 +112,12 @@
 
 | 操作 / 入口 | 说明 |
 | :--- | :--- |
-| 拖动悬浮胶囊非按钮区域 | 自由移动位置；靠近屏幕左/右/上边缘 24px 时自动磁吸贴边 |
+| 拖动悬浮胶囊非按钮区域 | 自由移动位置；靠近屏幕左/右/上边缘 36px 时自动磁吸贴边 |
 | 鼠标移入已半隐的贴边条 | 自动展开回完整胶囊，悬停更久可打开迷你抽屉 |
 | 胶囊上滚动鼠标滚轮 / 点切换按钮 | 在多个活跃工具间切换查看 |
 | 悬停胶囊 → 点击“解除贴边” | 让贴边胶囊回到桌面自由悬浮状态 |
-| `Ctrl/Cmd + P` | 全局切换主面板显隐（可在「设置 → 悬浮迷你胶囊」修改） |
-| `Ctrl/Cmd + Shift + H` | 全局切换悬浮胶囊显隐（可在「设置 → 悬浮迷你胶囊」修改） |
+| `Ctrl/Cmd + P` | 全局切换状态栏弹层显隐（可在「设置 → 胶囊与托盘」修改） |
+| `Ctrl/Cmd + Shift + H` | 全局切换悬浮胶囊显隐（可在「设置 → 胶囊与托盘」修改） |
 | 右键主面板顶部 / 点击分享按钮 | 生成当前用量统计 PNG 分享图 |
 
 ### 本地数据与配置目录
@@ -151,7 +156,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
   ```bash
   xattr -dr com.apple.quarantine /Applications/TokPulse.app
   ```
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.1 && git push origin v0.2.1`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.2 && git push origin v0.2.2`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
@@ -169,7 +174,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 
 - **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
 - **v0.2.0（已发布）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
-- **v0.2.1（当前版本）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
+- **v0.2.1（已发布）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
+- **v0.2.2（当前版本）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端零弹窗安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
 - **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

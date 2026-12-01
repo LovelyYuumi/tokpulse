@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import ssl
 import subprocess
 import sys
@@ -134,6 +135,49 @@ class CollectorDaemonTests(unittest.TestCase):
         with mock.patch.object(urllib.request, "urlopen", side_effect=urllib.error.URLError("boom")):
             with self.assertRaises(urllib.error.URLError):
                 mod._update_catalog_prices()
+
+    def test_daemon_does_not_write_pycache_in_collector_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            tmp_collector = tmp_root / "collector"
+            tmp_collector.mkdir()
+            shutil.copy2(DAEMON_PATH, tmp_collector / "daemon.py")
+            shutil.copy2(COLLECTOR_PATH, tmp_collector / "usage.30s.py")
+
+            env = os.environ.copy()
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            env["HOME"] = str(tmp_root)
+            env["TOKEI_WINDOWS_STATE_DIR"] = str(tmp_root / ".tokei")
+            proc = subprocess.Popen(
+                [sys.executable, "-u", str(tmp_collector / "daemon.py")],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                env=env,
+            )
+            try:
+                ping = self._rpc(proc, {"id": 1, "op": "ping"})
+                self.assertTrue(ping["ok"], ping)
+                run = self._rpc(proc, {
+                    "id": 2,
+                    "op": "run",
+                    "args": ["--json", "--no-sync-snapshot", "--local-only"],
+                })
+                self.assertTrue(run["ok"], run)
+                bye = self._rpc(proc, {"id": 3, "op": "shutdown"})
+                self.assertTrue(bye["ok"])
+            finally:
+                proc.wait(timeout=5)
+                if proc.stdin:
+                    proc.stdin.close()
+                if proc.stdout:
+                    proc.stdout.close()
+                if proc.stderr:
+                    proc.stderr.close()
+
+            self.assertFalse((tmp_collector / "__pycache__").exists())
 
 
 if __name__ == "__main__":

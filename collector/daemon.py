@@ -16,6 +16,9 @@ import time
 import traceback
 from pathlib import Path
 
+# Keep signed .app bundles intact by never writing __pycache__ next to collector scripts.
+sys.dont_write_bytecode = True
+
 _SCRIPT_PATH = Path(__file__).resolve().with_name("usage.30s.py")
 _PROTO_IN = sys.stdin
 _PROTO_OUT = sys.stdout

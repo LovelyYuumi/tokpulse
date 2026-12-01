@@ -90,12 +90,18 @@ Installers are built via GitHub Actions (or locally from source):
 2. Release builds bundle an embedded Python 3.12 runtime (`zstandard` + `cryptography`), so no system Python installation is required.
 
 ### macOS (macOS 13.0+, Apple Silicon `arm64` / Intel `x86_64`)
-1. Download the `.dmg` matching your Mac architecture and drag `TokPulse.app` into `/Applications`.
-2. **First-launch note for unsigned/unnotarized builds**: If macOS Gatekeeper warns that the app cannot be verified, clear the quarantine attribute or allow it in Privacy & Security:
+1. **Recommended — One-Line Terminal Install (zero Gatekeeper prompt)**:
    ```bash
-   xattr -dr com.apple.quarantine /Applications/TokPulse.app
+   curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
    ```
-   Or go to **System Settings → Privacy & Security → Open Anyway**.
+   Detects Apple Silicon / Intel automatically, verifies `codesign` integrity, installs to `/Applications/TokPulse.app`, and launches it directly.
+2. **Manual DMG Install**:
+   - Download the `.dmg` matching your Mac architecture, open it, and drag `TokPulse.app` into `Applications` (each DMG also includes `安装说明.txt`).
+   - **First-launch note for unnotarized browser downloads**: If macOS Gatekeeper warns that Apple cannot verify the app, clear quarantine once or allow it in Privacy & Security:
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/TokPulse.app
+     ```
+     Or open **System Settings → Privacy & Security → Open Anyway** (future in-app updates bypass Gatekeeper automatically).
 
 ---
 
@@ -103,7 +109,7 @@ Installers are built via GitHub Actions (or locally from source):
 
 | Action | Behavior |
 | :--- | :--- |
-| Drag non-button area of HUD | Move freely; release within 24px of Left / Right / Top screen edge to snap |
+| Drag non-button area of HUD | Move freely; release within 36px of Left / Right / Top screen edge to snap |
 | Hover docked slim peek tab | Smoothly expands back to compact pill or hover drawer |
 | Mouse wheel / arrows on HUD | Cycle across active AI tools |
 | Hover HUD → click Undock | Detach capsule back to free-floating mode |
@@ -160,7 +166,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 
 - **v0.1.0 (Released)**: Cross-platform Tauri 2 desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI, dual-track signed auto-updater, zero telemetry & OS keyring integration.
 - **v0.2.0 (Released)**: Three-window architecture (`468×680` single-column progressive-disclosure popover via tray click or `Cmd/Ctrl+P`), true cross-desktop & fullscreen HUD/popover (`NSPanel` on macOS, `WS_EX_TOOLWINDOW` on Windows), dual-mode Minimal/Detailed HUD + native right-click menu, starred tools auto-expanding in popover, Antigravity menu bar quota switches, proactive OS notifications, 4-tab Settings, Rust CORS-free updater fallback, and visual icon-driven Guide.
-- **v0.2.1 (Current)**: macOS ad-hoc bundle signing & CI `codesign --verify` gate, native PNG share-image clipboard fix, customizable menu bar/tray icons (6 styles / 6 colors / 3 macOS densities), macOS Dock-aware HUD edge docking & native cursor-bounds auto-peek watchdog, flicker-free opaque popover surface, inline `⌘P`/`Ctrl+P` popover shortcut hint, and macOS Python TLS CA auto-bootstrap fixing pricing table verification.
+- **v0.2.1 (Released)**: macOS ad-hoc bundle signing & CI `codesign --verify` gate, native PNG share-image clipboard fix, customizable menu bar/tray icons (6 styles / 6 colors / 3 macOS densities), macOS Dock-aware HUD edge docking & native cursor-bounds auto-peek watchdog, flicker-free opaque popover surface, inline `⌘P`/`Ctrl+P` popover shortcut hint, and macOS Python TLS CA auto-bootstrap fixing pricing table verification.
+- **v0.2.2 (Current)**: Prevent Python `__pycache__` writes inside signed `.app` bundles (`-B` + `PYTHONDONTWRITEBYTECODE=1`), add a zero-Gatekeeper macOS one-line installer (`scripts/install-macos.sh`), and ship custom macOS DMGs containing `安装说明.txt`.
 - **Planned (v0.3+)**:
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
