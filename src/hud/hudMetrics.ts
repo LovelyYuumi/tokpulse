@@ -219,7 +219,7 @@ interface ProviderQuotaLike {
   }>;
 }
 
-function providerQuotaCandidates(quota: ProviderQuotaLike | null | undefined): RawQuotaCandidate[] {
+function providerQuotaCandidates(quota: ProviderQuotaLike | null | undefined, nowMs: number): RawQuotaCandidate[] {
   if (!quota?.available) return [];
   const stale = quota.stale === true;
   const out: RawQuotaCandidate[] = [];
@@ -229,12 +229,14 @@ function providerQuotaCandidates(quota: ProviderQuotaLike | null | undefined): R
     }
     const label = (w.title || w.id || "").trim();
     if (!label) continue;
+    const reset = typeof w.reset === "number" ? w.reset : null;
+    const expired = reset != null && reset * 1000 <= nowMs;
     out.push({
       id: w.id || `${idx}`,
       label,
       used: w.used_pct,
-      reset: typeof w.reset === "number" ? w.reset : null,
-      stale,
+      reset,
+      stale: stale || expired,
     });
   }
   return out;
@@ -343,7 +345,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const modelTps = extractModelSpeeds(r?.perf);
 
       const ag = usage.antigravity as ProviderQuotaLike | undefined;
-      const agCandidates = providerQuotaCandidates(ag);
+      const agCandidates = providerQuotaCandidates(ag, nowMs);
       const hasArgonWindow = agCandidates.some((c) => `${c.id} ${c.label}`.toLowerCase().includes("argon"));
       const q = buildQuotaSummary(agCandidates, threshold, nowMs, (c) =>
         antigravityWindowPerf(r?.perf, c.id, c.label, hasArgonWindow),
@@ -458,7 +460,7 @@ export function extractHudTools(
     const cost = Number(r?.cost ?? 0);
     const tps = validTps(r?.perf);
     const modelTps = extractModelSpeeds(r?.perf);
-    const q = buildQuotaSummary(providerQuotaCandidates(stat.quota), thresholdOrDefault(alertThreshold), nowMs, () => ({ tps, modelTps }));
+    const q = buildQuotaSummary(providerQuotaCandidates(stat.quota, nowMs), thresholdOrDefault(alertThreshold), nowMs, () => ({ tps, modelTps }));
     if (tok === 0 && q.remainingPct == null && !((r?.sessions ?? 0) > 0)) continue;
     list.push({
       id: t.id,
@@ -473,7 +475,7 @@ export function extractHudTools(
 
   for (const p of PROVIDER_QUOTA_ONLY) {
     const quota = usage[p.key] as ProviderQuotaLike | undefined;
-    const q = buildQuotaSummary(providerQuotaCandidates(quota), thresholdOrDefault(alertThreshold), nowMs);
+    const q = buildQuotaSummary(providerQuotaCandidates(quota, nowMs), thresholdOrDefault(alertThreshold), nowMs);
     if (q.remainingPct == null) continue;
     list.push({
       id: p.id,

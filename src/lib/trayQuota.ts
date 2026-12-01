@@ -1,6 +1,6 @@
 // 托盘的额度来源（Mac 版 MenuBarQuotaSource）：偏好键、默认值、名称与读数和 Mac 版一致。
 // Windows 通过托盘悬停提示展示数值；额度模式下由这些开关选择窗口。
-import { readAntigravityQuotaWindow } from "./antigravityQuota";
+import { formatRemainingPctInt, orderTrayQuotaItems, readAntigravityQuotaWindow } from "./antigravityQuota";
 import { L } from "./i18n";
 import * as Fmt from "./fmt";
 import { summarizeTelemetry } from "../hud/hudMetrics";
@@ -44,8 +44,8 @@ export const TRAY_QUOTA_SOURCES: TrayQuotaSource[] = [
   { id: "claudeFable", label: () => "Claude Fable", key: "menuBarQuotaClaudeFable", defaultEnabled: false, tint: Theme.orange, reading: (u) => read(u.claude, "qf", "qf_stale", "qf_reset") },
   { id: "codex5h", label: () => "Codex 5h", key: "menuBarQuotaCodex5h", defaultEnabled: false, tint: Theme.codex, reading: (u) => read(u.codex, "p5", "p5_stale", "r5") },
   { id: "codexWeek", label: () => L("Codex 周"), key: "menuBarQuotaCodex", defaultEnabled: true, tint: Theme.codex, reading: (u) => read(u.codex, "pw", "pw_stale", "rw") },
+  { id: "antigravityWeek", label: () => L("Antigravity 周"), key: "menuBarQuotaAntigravityWeek", defaultEnabled: true, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "gemini-weekly") },
   { id: "antigravity5h", label: () => "Antigravity 5h", key: "menuBarQuotaAntigravity5h", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "gemini-5h") },
-  { id: "antigravityWeek", label: () => L("Antigravity 周"), key: "menuBarQuotaAntigravityWeek", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "gemini-weekly") },
   { id: "antigravity3p5h", label: () => "Antigravity 3P 5h", key: "menuBarQuotaAntigravity3p5h", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "3p-5h") },
   { id: "antigravity3pWeek", label: () => L("Antigravity 3P 周"), key: "menuBarQuotaAntigravity3pWeek", defaultEnabled: false, tint: Theme.gemini, reading: (u) => readAntigravityQuotaWindow(u, "3p-weekly") },
   { id: "kimi5h", label: () => "Kimi 5h", key: "menuBarQuotaKimi5h", defaultEnabled: false, tint: Theme.kimicode, reading: (u) => read(u.kimicode, "p5", "p5_stale", "r5") },
@@ -72,16 +72,16 @@ export function trayQuotaMetrics(usage: Usage): TrayQuotaMetric[] {
     if (hasResetSinceReading(reading.stale, reading.reset)) {
       metrics.push({ source, value: "—", stale: true });
     } else {
-      metrics.push({ source, value: (100 - reading.value).toFixed(0), stale: reading.stale });
+      metrics.push({ source, value: String(formatRemainingPctInt(reading.value)), stale: reading.stale });
     }
   }
   return metrics;
 }
 
-/** 托盘悬停提示：「Tokei · Claude 5h 42% · Codex 周 80%」，全关或都没有时只写 Tokei。 */
+/** 托盘悬停提示：「TokPulse · Antigravity 周 38% · Codex 周 39%」，全关或都没有时只写 TokPulse。 */
 export function trayQuotaTooltip(usage: Usage, detail?: QuotaDetailPayload | null): string {
   if (trayContent() === "tokens") return trayTokenTooltip(usage, detail);
-  const parts = trayQuotaMetrics(usage).map(({ source, value }) => `${source.label()} ${value === "—" ? value : `${value}%`}`);
+  const parts = orderTrayQuotaItems(trayQuotaMetrics(usage)).map(({ source, value }) => `${source.label()} ${value === "—" ? value : `${value}%`}`);
   return parts.length ? `TokPulse · ${parts.join(" · ")}` : "TokPulse";
 }
 
@@ -97,7 +97,7 @@ export function primaryTrayRemainingPct(usage: Usage | null | undefined): number
   return summarizeTelemetry(usage, 20, "today").lowestQuota?.remainingPct ?? null;
 }
 
-/** macOS 菜单栏文字：与 tooltip 共用设置，按密度（双项 / 单项 / 仅图标）紧凑显示。 */
+/** macOS 菜单栏文字：与 tooltip 共用设置，按密度（双项 / 单项 / 仅图标）紧凑显示，优先展示剩余比例最低的窗口。 */
 export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | null): string {
   const density = trayDensity();
   if (density === "icon") return "";
@@ -109,15 +109,8 @@ export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | nul
       .slice(0, limit)
       .join(" · ");
   }
-  const metrics = trayQuotaMetrics(usage);
+  const metrics = orderTrayQuotaItems(trayQuotaMetrics(usage));
   if (metrics.length) {
-    if (density === "single") {
-      const numeric = metrics
-        .map((m) => ({ value: m.value, num: Number(m.value) }))
-        .filter((x) => Number.isFinite(x.num))
-        .sort((a, b) => a.num - b.num);
-      if (numeric.length) return `${numeric[0].value}%`;
-    }
     return metrics
       .map(({ value }) => (value === "—" ? value : `${value}%`))
       .slice(0, limit)

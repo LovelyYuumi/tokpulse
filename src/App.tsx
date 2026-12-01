@@ -725,7 +725,6 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
   const ordered = sortedUsageCards(shown, usage, range, pinnedToolIds());
   const q = query.trim().toLowerCase();
   const filtered = q ? ordered.filter((s) => cardName(s).toLowerCase().includes(q) || s.id.toLowerCase().includes(q)) : ordered;
-  const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
   const metricsById = new Map(liveSummary.tools.map((t) => [t.id, t]));
 
   const switchView = (next: HomeViewMode) => {
@@ -807,11 +806,6 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
         <div className={filtered.length === 1 ? "grid one" : "grid"}>{filtered.map(renderCard)}</div>
       )}
 
-      {inactive.length > 0 && !refreshing && (
-        <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center" }}>
-          {L("未检测到本地数据: %@", inactive.join(" · "))}
-        </div>
-      )}
       <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center", opacity: 0.78 }}>
         {L("成本按公开 API 单价估算，非订阅实付")}
       </div>

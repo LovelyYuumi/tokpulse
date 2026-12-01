@@ -114,6 +114,7 @@ export function ProviderQuotaContent({ quota, tint }: { quota: ProviderQuotaStat
       {windows.map((w, index) => {
         const title = data(w.title || w.id || "");
         if ((w.usage_known ?? true) && w.used_pct != null) {
+          const isExpired = w.reset != null && w.reset * 1000 <= Date.now();
           return (
             <QuotaRow
               key={w.id || index}
@@ -122,6 +123,7 @@ export function ProviderQuotaContent({ quota, tint }: { quota: ProviderQuotaStat
               detail={w.detail ? data(w.detail) : null}
               reset={w.reset}
               tint={tint}
+              stale={quota.stale === true || isExpired}
             />
           );
         }

@@ -135,7 +135,8 @@ test("sortedUsageCards pins starred tools to the front in pinned order", async (
 });
 
 test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async () => {
-  const { readAntigravityQuotaWindow } = await import("../src/lib/antigravityQuota.ts");
+  const { formatRemainingPctInt, orderTrayQuotaItems, readAntigravityQuotaWindow } = await import("../src/lib/antigravityQuota.ts");
+  const nowMs = 1_800_000_000_000;
   const usage = {
     antigravity: {
       available: true,
@@ -149,29 +150,52 @@ test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async 
     },
   };
 
-  assert.deepEqual(readAntigravityQuotaWindow(usage, "gemini-weekly"), {
+  assert.deepEqual(readAntigravityQuotaWindow(usage, "gemini-weekly", nowMs), {
     value: 48,
     stale: false,
     reset: 1800001000,
   });
-  assert.deepEqual(readAntigravityQuotaWindow(usage, "gemini-5h"), {
+  assert.deepEqual(readAntigravityQuotaWindow(usage, "gemini-5h", nowMs), {
     value: 53,
     stale: false,
     reset: 1800000200,
   });
-  assert.deepEqual(readAntigravityQuotaWindow(usage, "3p-weekly"), {
+  assert.deepEqual(readAntigravityQuotaWindow(usage, "3p-weekly", nowMs), {
     value: 50,
     stale: false,
     reset: 1800003000,
   });
-  assert.deepEqual(readAntigravityQuotaWindow(usage, "3p-5h"), {
+  assert.deepEqual(readAntigravityQuotaWindow(usage, "3p-5h", nowMs), {
     value: null,
     stale: false,
     reset: null,
   });
   assert.deepEqual(
-    readAntigravityQuotaWindow({ antigravity: { available: false, windows: [{ id: "antigravity-gemini-5h", used_pct: 12 }] } }, "gemini-5h"),
+    readAntigravityQuotaWindow({ antigravity: { available: false, windows: [{ id: "antigravity-gemini-5h", used_pct: 12 }] } }, "gemini-5h", nowMs),
     { value: null, stale: false, reset: null },
+  );
+
+  // Expired reset marks window stale even if antigravity.stale is false
+  assert.deepEqual(
+    readAntigravityQuotaWindow(usage, "gemini-5h", 1_800_000_250_000),
+    { value: 53, stale: true, reset: 1800000200 },
+  );
+
+  // Unified integer rounding & clamping [0, 100]
+  assert.equal(formatRemainingPctInt(61.667), 38);
+  assert.equal(formatRemainingPctInt(61.13), 39);
+  assert.equal(formatRemainingPctInt(-5), 100);
+  assert.equal(formatRemainingPctInt(120), 0);
+
+  // Order finite remaining percentages ascending, preserving ties and keeping "—" last
+  assert.deepEqual(
+    orderTrayQuotaItems([
+      { id: "codexWeek", value: "39" },
+      { id: "claude5h", value: "—" },
+      { id: "antigravityWeek", value: "38" },
+      { id: "codex5h", value: "39" },
+    ]).map((x) => `${x.id}:${x.value}`),
+    ["antigravityWeek:38", "codexWeek:39", "codex5h:39", "claude5h:—"],
   );
 });
 

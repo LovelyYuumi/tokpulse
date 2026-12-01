@@ -301,3 +301,31 @@ test("per-window and per-model-family TPS isolation for Antigravity and inactive
     ["Claude Sonnet 4"],
   );
 });
+
+test("Antigravity filters out windows whose reset timestamp is already in the past", () => {
+  const nowMs = 1_800_000_000_000;
+  const expiredReset = Math.floor((nowMs - 60_000) / 1000);
+  const activeReset = Math.floor((nowMs + 3_600_000) / 1000);
+
+  const tools = extractHudTools(
+    {
+      antigravity: {
+        available: true,
+        stale: false,
+        windows: [
+          { id: "antigravity-gemini-5h", title: "Gemini 5h", used_pct: 80, usage_known: true, reset: expiredReset },
+          { id: "antigravity-gemini-weekly", title: "Gemini 周", used_pct: 61.667, usage_known: true, reset: activeReset },
+        ],
+      },
+    },
+    20,
+    "today",
+    nowMs,
+  );
+
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0].windows.length, 1);
+  assert.equal(tools[0].windows[0].id, "antigravity-gemini-weekly");
+  assert.equal(tools[0].quotaLabel, "Gemini 周");
+  assert.equal(Math.round(tools[0].remainingPct ?? 0), 38);
+});

@@ -278,7 +278,7 @@ export function hasResetSinceReading(stale: boolean, reset?: number | null, now 
 
 export function remainingLabel(remaining: number): string {
   const clamped = Math.min(100, Math.max(0, remaining));
-  return clamped < 0.5 ? L("已用尽") : `${clamped.toFixed(0)}%`;
+  return clamped < 0.5 ? L("已用尽") : `${Math.round(clamped)}%`;
 }
 
 export function QuotaRow({

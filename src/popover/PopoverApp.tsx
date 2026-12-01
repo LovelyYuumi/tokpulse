@@ -251,7 +251,6 @@ export function PopoverApp() {
   const visible = ctx ? CARDS.filter((spec) => getPref(spec.visibleKey, spec.visibleDefault)) : [];
   const shown = ctx ? visible.filter((spec) => safe(() => spec.active(ctx), false)) : [];
   const ordered = usage ? sortedUsageCards(shown, usage, range, pinned) : [];
-  const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
   const lowest = summary.lowestQuota;
   const hasUpdate = Boolean(updateState?.available_version);
   const popoverShortcutLabel = formatShortcutLabel(panelShortcut, isMac);
@@ -559,11 +558,6 @@ export function PopoverApp() {
             })
           )}
 
-          {inactive.length > 0 && !refreshing && (
-            <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center", paddingTop: 2 }}>
-              {L("未检测到本地数据: %@", inactive.join(" · "))}
-            </div>
-          )}
           <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center", opacity: 0.78 }}>
             {L("成本按公开 API 单价估算，非订阅实付")}
           </div>

@@ -121,7 +121,7 @@ type NativeUpdateHandle = {
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
-  const [currentVersion, setCurrentVersion] = useState("0.2.3");
+  const [currentVersion, setCurrentVersion] = useState("0.2.4");
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
