@@ -169,6 +169,22 @@ pub fn resolve(app: &AppHandle) -> Result<Runtime, String> {
     })
 }
 
+#[cfg(target_os = "macos")]
+fn apply_platform_tls_env(command: &mut Command) {
+    let has_valid_ca = std::env::var_os("SSL_CERT_FILE")
+        .map(PathBuf::from)
+        .is_some_and(|p| p.is_file());
+    if !has_valid_ca {
+        let system_ca = PathBuf::from("/etc/ssl/cert.pem");
+        if system_ca.is_file() {
+            command.env("SSL_CERT_FILE", system_ca);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_platform_tls_env(_command: &mut Command) {}
+
 fn spawn_worker(app: &AppHandle, runtime: &Runtime) -> Result<WorkerProc, String> {
     let mut command = Command::new(&runtime.python);
     command
@@ -182,6 +198,7 @@ fn spawn_worker(app: &AppHandle, runtime: &Runtime) -> Result<WorkerProc, String
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    apply_platform_tls_env(&mut command);
 
     #[cfg(windows)]
     {
@@ -350,6 +367,7 @@ pub fn run_raw(
     for (key, value) in credentials {
         command.env(key, value);
     }
+    apply_platform_tls_env(&mut command);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

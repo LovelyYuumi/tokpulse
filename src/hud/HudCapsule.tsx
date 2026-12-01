@@ -12,16 +12,20 @@ import {
   hudOpacity,
   hudSkipFullWindows,
   hudStyle,
+  isHudCursorInside,
   setHudSize,
   setHudStyle,
   showHudContextMenu,
+  snapHudToEdge,
   undockHud,
   updateHudNativePrefs,
   type HudConfig,
 } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
+import { fetchPlatformInfo } from "../lib/native";
 import { usePrefsVersion } from "../lib/prefs";
 import { formatToolQuotaHeading } from "../lib/quotaLabel";
+import { formatShortcutLabel, guessIsMac } from "../lib/shortcutFormat";
 import { useUsageStore } from "../lib/store";
 import { openMainWindow } from "../lib/surface";
 import { Icon } from "../ui/Icon";
@@ -35,7 +39,7 @@ const COMPACT_W = 408;
 const COMPACT_H = 88;
 const EXPANDED_W = 408;
 const EXPANDED_H = 304;
-const PEEK_SIDE_W = 28;
+const PEEK_SIDE_W = 24;
 const PEEK_SIDE_MIN_H = 52;
 const PEEK_SIDE_H = 88;
 const PEEK_TOP_W = 112;
@@ -51,6 +55,16 @@ function healthColor(health: HealthLevel): string {
       return "#10b981";
     default:
       return "#38bdf8";
+  }
+}
+
+function blurPointer(e: ReactMouseEvent<HTMLElement>): void {
+  if (e.detail > 0) e.currentTarget.blur();
+}
+
+function clearHudFocus(): void {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
   }
 }
 
@@ -89,11 +103,13 @@ export function HudCapsule() {
   usePrefsVersion();
   const { usage, refreshing, refresh } = useUsageStore();
   const [hudCfg, setHudCfg] = useState<HudConfig>(DEFAULT_HUD_CONFIG);
+  const [isMac, setIsMac] = useState(guessIsMac);
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [index, setIndex] = useState(0);
   const [pulseSamples, setPulseSamples] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const leaveTimer = useRef<number | undefined>(undefined);
+  const menuOpenRef = useRef(false);
 
   const opacity = hudOpacity();
   const styleMode = hudStyle();
@@ -122,6 +138,7 @@ export function HudCapsule() {
   styleModeRef.current = styleMode;
 
   useEffect(() => {
+    void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
     void fetchHudState().then(setHudCfg);
     if (!inTauri) return;
     let disposed = false;
@@ -172,6 +189,40 @@ export function HudCapsule() {
         ? "minimal"
         : "compact";
 
+  // Native cursor-bounds watchdog: WKWebView inside NonactivatingPanel often misses DOM
+  // mouseleave after clicks or window resizes; poll OS cursor bounds while docked+hovered.
+  useEffect(() => {
+    if (!inTauri || !isDocked || !hudCfg.auto_hide_docked || !hovered || expanded) return;
+    let disposed = false;
+    let inFlight = false;
+    let outsideTicks = 0;
+    const id = window.setInterval(() => {
+      if (disposed || inFlight || menuOpenRef.current) return;
+      inFlight = true;
+      void isHudCursorInside()
+        .then((inside) => {
+          if (disposed) return;
+          if (inside) {
+            outsideTicks = 0;
+            return;
+          }
+          outsideTicks += 1;
+          if (outsideTicks >= 2) {
+            clearHudFocus();
+            setHovered(false);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
+    }, 320);
+    return () => {
+      disposed = true;
+      window.clearInterval(id);
+    };
+  }, [isDocked, hudCfg.auto_hide_docked, hovered, expanded]);
+
   // Sync native window size only when display mode changes (avoids mid-drag resizes).
   useEffect(() => {
     if (!inTauri) return;
@@ -195,6 +246,14 @@ export function HudCapsule() {
     if (!inTauri) return;
     try {
       await getCurrentWindow().startDragging();
+      const snapped = await snapHudToEdge();
+      if (snapped) {
+        setHudCfg(snapped);
+        if (snapped.dock_edge !== "none" && snapped.auto_hide_docked && !expanded) {
+          window.clearTimeout(leaveTimer.current);
+          leaveTimer.current = window.setTimeout(() => setHovered(false), 900);
+        }
+      }
     } catch {
       // Ignore drag cancellation
     }
@@ -203,13 +262,17 @@ export function HudCapsule() {
   const onContextMenu = (e: ReactMouseEvent) => {
     if (!inTauri) return;
     e.preventDefault();
+    const popoverSc = formatShortcutLabel(hudCfg.global_shortcut, isMac);
+    menuOpenRef.current = true;
     void showHudContextMenu({
       switch_mode: styleMode === "minimal" ? L("切换为双行仪表") : L("切换为极简单行"),
       toggle_lock: hudCfg.locked ? L("解锁桌面移动") : L("固定在当前桌面"),
       toggle_expand: expanded ? L("收起详情抽屉") : L("展开详情抽屉"),
-      open_popover: L("打开状态栏弹层"),
+      open_popover: popoverSc ? L("打开状态栏弹层 (%@)", popoverSc) : L("打开状态栏弹层"),
       open_panel: L("打开主面板"),
       hide_hud: L("隐藏悬浮胶囊"),
+    }).finally(() => {
+      menuOpenRef.current = false;
     });
   };
 
@@ -225,7 +288,10 @@ export function HudCapsule() {
 
   const onLeave = () => {
     window.clearTimeout(leaveTimer.current);
-    leaveTimer.current = window.setTimeout(() => setHovered(false), 550);
+    leaveTimer.current = window.setTimeout(() => {
+      clearHudFocus();
+      setHovered(false);
+    }, 550);
   };
 
   const cycleWindow = (delta: number) => {
@@ -241,16 +307,20 @@ export function HudCapsule() {
 
   const stageStyle = { "--hud-alpha": opacity } as CSSProperties;
   const accent = healthColor(activeItem?.health ?? overallHealth);
+  const dockClass = isDocked ? ` is-docked-${hudCfg.dock_edge}` : "";
 
   if (isPeek) {
     const vertical = hudCfg.dock_edge === "left" || hudCfg.dock_edge === "right";
     return (
-      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
+      <div className={`hud-stage${dockClass}`} style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
         <TipWrap text={L("悬停或点击展开悬浮胶囊")}>
           <button
             type="button"
             className={`hud-peek ${vertical ? "vertical" : "horizontal"}`}
-            onClick={() => setHovered(true)}
+            onClick={(e) => {
+              blurPointer(e);
+              setHovered(true);
+            }}
             aria-label={L("悬停或点击展开悬浮胶囊")}
           >
             <span className={`hud-dot ${overallHealth}`} />
@@ -271,7 +341,7 @@ export function HudCapsule() {
 
   if (expanded) {
     return (
-      <div className="hud-stage" style={stageStyle} onMouseEnter={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
+      <div className={`hud-stage${dockClass}`} style={stageStyle} onMouseEnter={onEnter} onMouseMove={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
         <div className={`hud-expanded${overallHealth === "critical" ? " critical" : ""}`}>
           <div className={`hud-exp-head${hudCfg.locked ? " is-locked" : ""}`} onMouseDown={startDrag}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
@@ -284,12 +354,28 @@ export function HudCapsule() {
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
               <PulseSparkline samples={pulseSamples} color={accent} width={44} height={15} />
               <TipWrap text={L("立即刷新")}>
-                <button type="button" className="hud-icon-btn" aria-label={L("立即刷新")} onClick={refresh}>
+                <button
+                  type="button"
+                  className="hud-icon-btn"
+                  aria-label={L("立即刷新")}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    refresh();
+                  }}
+                >
                   <Icon name="arrow.clockwise" size={11} />
                 </button>
               </TipWrap>
               <TipWrap text={L("收起")}>
-                <button type="button" className="hud-icon-btn" aria-label={L("收起")} onClick={() => setExpanded(false)}>
+                <button
+                  type="button"
+                  className="hud-icon-btn"
+                  aria-label={L("收起")}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    setExpanded(false);
+                  }}
+                >
                   <Icon name="minimize" size={11} />
                 </button>
               </TipWrap>
@@ -374,7 +460,10 @@ export function HudCapsule() {
                 <button
                   type="button"
                   className={`hud-pill-btn${hudCfg.locked ? " is-pinned" : ""}`}
-                  onClick={() => void toggleLocked()}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    void toggleLocked();
+                  }}
                 >
                   <Icon name={hudCfg.locked ? "pin.slash" : "pin"} size={10} />
                   <span>{hudCfg.locked ? L("解锁移动") : L("固定桌面")}</span>
@@ -382,14 +471,28 @@ export function HudCapsule() {
               </TipWrap>
               {isDocked && (
                 <TipWrap text={L("解除当前贴边")}>
-                  <button type="button" className="hud-pill-btn" onClick={() => void undockHud().then((c) => c && setHudCfg(c))}>
+                  <button
+                    type="button"
+                    className="hud-pill-btn"
+                    onClick={(e) => {
+                      blurPointer(e);
+                      void undockHud().then((c) => c && setHudCfg(c));
+                    }}
+                  >
                     <Icon name="pin.slash" size={10} />
                     <span>{L("取消贴边")}</span>
                   </button>
                 </TipWrap>
               )}
               <TipWrap text={L("打开主面板")}>
-                <button type="button" className="hud-pill-btn" onClick={() => void openMainWindow("today")}>
+                <button
+                  type="button"
+                  className="hud-pill-btn"
+                  onClick={(e) => {
+                    blurPointer(e);
+                    void openMainWindow("today");
+                  }}
+                >
                   <Icon name="arrow.up.right" size={10} />
                   <span>{L("主面板")}</span>
                 </button>
@@ -414,9 +517,10 @@ export function HudCapsule() {
   if (styleMode === "minimal") {
     return (
       <div
-        className="hud-stage"
+        className={`hud-stage${dockClass}`}
         style={stageStyle}
         onMouseEnter={onEnter}
+        onMouseMove={onEnter}
         onMouseLeave={onLeave}
         onContextMenu={onContextMenu}
         onWheel={(e) => {
@@ -447,7 +551,10 @@ export function HudCapsule() {
                     type="button"
                     className="hud-icon-btn is-sm"
                     aria-label={L("上一个窗口")}
-                    onClick={() => cycleWindow(-1)}
+                    onClick={(e) => {
+                      blurPointer(e);
+                      cycleWindow(-1);
+                    }}
                   >
                     <Icon name="chevron.left" size={10} />
                   </button>
@@ -457,7 +564,10 @@ export function HudCapsule() {
                     type="button"
                     className="hud-icon-btn is-sm"
                     aria-label={L("下一个窗口")}
-                    onClick={() => cycleWindow(1)}
+                    onClick={(e) => {
+                      blurPointer(e);
+                      cycleWindow(1);
+                    }}
                   >
                     <Icon name="chevron.right" size={10} />
                   </button>
@@ -470,7 +580,10 @@ export function HudCapsule() {
                 className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
                 aria-pressed={hudCfg.locked}
                 aria-label={hudCfg.locked ? L("解锁移动") : L("固定桌面")}
-                onClick={() => void toggleLocked()}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void toggleLocked();
+                }}
               >
                 <Icon name="pin" size={10} />
               </button>
@@ -480,7 +593,10 @@ export function HudCapsule() {
                 type="button"
                 className="hud-icon-btn is-sm"
                 aria-label={L("展开详情")}
-                onClick={() => setExpanded(true)}
+                onClick={(e) => {
+                  blurPointer(e);
+                  setExpanded(true);
+                }}
               >
                 <Icon name="maximize" size={10} />
               </button>
@@ -507,9 +623,10 @@ export function HudCapsule() {
 
   return (
     <div
-      className="hud-stage"
+      className={`hud-stage${dockClass}`}
       style={stageStyle}
       onMouseEnter={onEnter}
+      onMouseMove={onEnter}
       onMouseLeave={onLeave}
       onContextMenu={onContextMenu}
       onWheel={(e) => {
@@ -543,7 +660,10 @@ export function HudCapsule() {
                   ? L("已固定在桌面（点击解锁移动）")
                   : L("固定在当前桌面位置（锁定且不贴边）")
               }
-              onClick={() => void toggleLocked()}
+              onClick={(e) => {
+                blurPointer(e);
+                void toggleLocked();
+              }}
             >
               <Icon name="pin" size={10} />
             </button>
@@ -578,7 +698,10 @@ export function HudCapsule() {
                     type="button"
                     className="hud-icon-btn is-sm"
                     aria-label={L("上一个窗口")}
-                    onClick={() => cycleWindow(-1)}
+                    onClick={(e) => {
+                      blurPointer(e);
+                      cycleWindow(-1);
+                    }}
                   >
                     <Icon name="chevron.left" size={10} />
                   </button>
@@ -591,7 +714,10 @@ export function HudCapsule() {
                     type="button"
                     className="hud-icon-btn is-sm"
                     aria-label={L("下一个窗口")}
-                    onClick={() => cycleWindow(1)}
+                    onClick={(e) => {
+                      blurPointer(e);
+                      cycleWindow(1);
+                    }}
                   >
                     <Icon name="chevron.right" size={10} />
                   </button>
@@ -603,7 +729,10 @@ export function HudCapsule() {
                 type="button"
                 className="hud-icon-btn"
                 aria-label={L("展开详情")}
-                onClick={() => setExpanded(true)}
+                onClick={(e) => {
+                  blurPointer(e);
+                  setExpanded(true);
+                }}
               >
                 <Icon name="maximize" size={10} />
               </button>
@@ -613,7 +742,10 @@ export function HudCapsule() {
                 type="button"
                 className="hud-icon-btn"
                 aria-label={L("打开主面板")}
-                onClick={() => void openMainWindow("today")}
+                onClick={(e) => {
+                  blurPointer(e);
+                  void openMainWindow("today");
+                }}
               >
                 <Icon name="arrow.up.right" size={10} />
               </button>

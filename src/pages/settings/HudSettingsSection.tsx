@@ -208,7 +208,7 @@ export function HudSettingsSection() {
           </div>
         </div>
       </StackedValue>
-      <Note>{L("悬浮胶囊独立于系统顶栏之外，默认可自由放置在桌面任意位置或点击图钉锁定；拖近左/右/上边缘 14px 内自动贴边并支持离开半隐。")}</Note>
+      <Note>{L("悬浮胶囊独立于系统顶栏之外，默认可自由放置在桌面任意位置或点击图钉锁定；拖近左/右/上边缘 36px 内自动贴边并支持离开半隐。")}</Note>
     </SettingsSection>
   );
 }

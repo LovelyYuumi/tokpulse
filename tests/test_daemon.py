@@ -1,12 +1,27 @@
+import importlib.util
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
+COLLECTOR_PATH = Path(__file__).resolve().parents[1] / "collector" / "usage.30s.py"
 DAEMON_PATH = Path(__file__).resolve().parents[1] / "collector" / "daemon.py"
+
+
+def _load_collector_module():
+    spec = importlib.util.spec_from_file_location("tokpulse_collector_test", str(COLLECTOR_PATH))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["tokpulse_collector_test"] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 class CollectorDaemonTests(unittest.TestCase):
@@ -88,6 +103,37 @@ class CollectorDaemonTests(unittest.TestCase):
                     proc.stdout.close()
                 if proc.stderr:
                     proc.stderr.close()
+
+    def test_https_ssl_context_recovers_missing_ca_bundle(self) -> None:
+        mod = _load_collector_module()
+        prev_ssl = os.environ.get("SSL_CERT_FILE")
+        prev_req = os.environ.get("REQUESTS_CA_BUNDLE")
+        try:
+            os.environ.pop("SSL_CERT_FILE", None)
+            os.environ.pop("REQUESTS_CA_BUNDLE", None)
+            ctx = mod._https_ssl_context()
+            self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+            self.assertGreater(ctx.cert_store_stats().get("x509_ca", 0), 0)
+
+            os.environ["SSL_CERT_FILE"] = "/nonexistent/tokpulse-ca-bundle.pem"
+            ctx2 = mod._https_ssl_context()
+            self.assertEqual(ctx2.verify_mode, ssl.CERT_REQUIRED)
+            self.assertGreater(ctx2.cert_store_stats().get("x509_ca", 0), 0)
+        finally:
+            if prev_ssl is None:
+                os.environ.pop("SSL_CERT_FILE", None)
+            else:
+                os.environ["SSL_CERT_FILE"] = prev_ssl
+            if prev_req is None:
+                os.environ.pop("REQUESTS_CA_BUNDLE", None)
+            else:
+                os.environ["REQUESTS_CA_BUNDLE"] = prev_req
+
+    def test_update_catalog_prices_propagates_network_error(self) -> None:
+        mod = _load_collector_module()
+        with mock.patch.object(urllib.request, "urlopen", side_effect=urllib.error.URLError("boom")):
+            with self.assertRaises(urllib.error.URLError):
+                mod._update_catalog_prices()
 
 
 if __name__ == "__main__":

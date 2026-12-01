@@ -2,18 +2,11 @@ import { useEffect, useState } from "react";
 import { inTauri } from "../lib/collector";
 import { DEFAULT_HUD_CONFIG, fetchHudState, type HudConfig } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
+import { fetchPlatformInfo } from "../lib/native";
+import { formatShortcutLabel, guessIsMac } from "../lib/shortcutFormat";
 import { Icon } from "../ui/Icon";
 import { fs, rgba, Theme, type RGB } from "../ui/theme";
 import "./guide.css";
-
-function formatAccelerator(acc: string): string {
-  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform);
-  return acc
-    .replace(/CommandOrControl/gi, isMac ? "⌘" : "Ctrl+")
-    .replace(/Shift\+/gi, isMac ? "⇧" : "Shift+")
-    .replace(/\+/g, isMac ? "" : "+")
-    .replace(/\+\+/g, "+");
-}
 
 function FeatureTile({
   icon,
@@ -48,16 +41,31 @@ function FeatureTile({
 
 export default function GuidePage() {
   const [hudCfg, setHudCfg] = useState<HudConfig>(DEFAULT_HUD_CONFIG);
+  const [isMac, setIsMac] = useState(guessIsMac);
 
   useEffect(() => {
+    void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
     if (!inTauri) return;
     void fetchHudState().then((cfg) => {
       if (cfg) setHudCfg(cfg);
     });
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event").then(async ({ listen }) => {
+      const off = await listen<HudConfig>("tokpulse://hud-state", (e) => {
+        if (!disposed) setHudCfg(e.payload);
+      });
+      if (disposed) off();
+      else unlisten = off;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, []);
 
-  const panelShortcut = formatAccelerator(hudCfg.global_shortcut);
-  const hudShortcut = formatAccelerator(hudCfg.hud_shortcut);
+  const panelShortcut = formatShortcutLabel(hudCfg.global_shortcut, isMac);
+  const hudShortcut = formatShortcutLabel(hudCfg.hud_shortcut, isMac);
 
   return (
     <div className="guide-page">
@@ -83,7 +91,7 @@ export default function GuidePage() {
               </span>
               <span className="guide-surface-title">{L("状态栏弹层")}</span>
             </span>
-            <kbd className="guide-kbd">{panelShortcut}</kbd>
+            {panelShortcut && <kbd className="guide-kbd">{panelShortcut}</kbd>}
           </div>
           <div className="guide-mockup" aria-hidden="true">
             <div className="guide-mock-popover">
@@ -112,7 +120,7 @@ export default function GuidePage() {
               </span>
               <span className="guide-surface-title">{L("桌面悬浮胶囊")}</span>
             </span>
-            <kbd className="guide-kbd">{hudShortcut}</kbd>
+            {hudShortcut && <kbd className="guide-kbd">{hudShortcut}</kbd>}
           </div>
           <div className="guide-mockup" aria-hidden="true">
             <div className="guide-mock-pill">
@@ -155,7 +163,7 @@ export default function GuidePage() {
       <div className="guide-mosaic">
         <FeatureTile icon="star.fill" tint={Theme.orange} title={L("星标置顶")} sub={L("弹层直接展开详情")} />
         <FeatureTile icon="bell" tint={Theme.cyan} title={L("主动提醒")} sub={L("低额预警 · 满血恢复")} />
-        <FeatureTile icon="pin" tint={Theme.orange} title={L("贴边与锁位")} sub={L("14px 吸附 · 防误触固定")} />
+        <FeatureTile icon="pin" tint={Theme.orange} title={L("贴边与锁位")} sub={L("左右贴边 · 防误触固定")} />
         <FeatureTile icon="eye.off" tint={Theme.gemini} title={L("隐私脱敏")} sub={L("一键隐藏账号与邮箱")} />
         <FeatureTile icon="cup.and.saucer.fill" tint={Theme.orange} title={L("防休眠")} sub={L("长任务不断线")} />
         <FeatureTile icon="photo.on.rectangle" tint={Theme.green} title={L("一键战报")} sub={L("复制分享图到剪贴板")} />
@@ -171,14 +179,18 @@ export default function GuidePage() {
             <span>{L("快捷操作")}</span>
           </div>
           <div className="guide-chip-list">
-            <span className="guide-chip">
-              <span className="guide-chip-key">{panelShortcut}</span>
-              <span>{L("弹层")}</span>
-            </span>
-            <span className="guide-chip">
-              <span className="guide-chip-key">{hudShortcut}</span>
-              <span>{L("胶囊")}</span>
-            </span>
+            {panelShortcut && (
+              <span className="guide-chip">
+                <span className="guide-chip-key">{panelShortcut}</span>
+                <span>{L("弹层")}</span>
+              </span>
+            )}
+            {hudShortcut && (
+              <span className="guide-chip">
+                <span className="guide-chip-key">{hudShortcut}</span>
+                <span>{L("胶囊")}</span>
+              </span>
+            )}
             <span className="guide-chip">
               <span className="guide-chip-key">R</span>
               <span>{L("刷新")}</span>

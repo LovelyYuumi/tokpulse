@@ -12,6 +12,9 @@ const MONO = "var(--mono)";
 
 function collectorError(err: unknown): string {
   const message = (err instanceof Error ? err.message : String(err)).trim();
+  if (message.startsWith("Collector error:")) {
+    return message.slice("Collector error:".length).trim();
+  }
   const newline = message.indexOf("\n");
   const tail = newline >= 0 ? message.slice(newline + 1).trim() : "";
   return tail || message;

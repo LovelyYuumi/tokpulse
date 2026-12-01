@@ -58,6 +58,9 @@ html, body, #root {
   align-items: stretch;
   justify-content: stretch;
 }
+.hud-stage.is-docked-left { padding-left: 0; }
+.hud-stage.is-docked-right { padding-right: 0; }
+.hud-stage.is-docked-top { padding-top: 0; }
 
 :root[data-theme="light"] .hud-stage {
   --hud-surface: rgba(250, 252, 255, var(--hud-alpha, 0.90));
@@ -72,8 +75,6 @@ html, body, #root {
   background: var(--hud-surface);
   border: 1px solid var(--hud-border);
   box-shadow: var(--hud-inner-rim);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
   color: var(--hud-text-1);
 }
 
@@ -378,6 +379,18 @@ html, body, #root {
 }
 .hud-peek.vertical { flex-direction: column; padding: 6px 0; }
 .hud-peek.horizontal { flex-direction: row; padding: 0 10px; }
+.hud-stage.is-docked-left .hud-peek {
+  border-left: none;
+  border-radius: 0 9px 9px 0;
+}
+.hud-stage.is-docked-right .hud-peek {
+  border-right: none;
+  border-radius: 9px 0 0 9px;
+}
+.hud-stage.is-docked-top .hud-peek {
+  border-top: none;
+  border-radius: 0 0 9px 9px;
+}
 .hud-peek-label {
   font-family: var(--mono);
   font-size: 9px;

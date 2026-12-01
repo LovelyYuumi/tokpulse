@@ -76,6 +76,10 @@ export async function pushTrayTitle(text: string): Promise<void> {
   await call("set_tray_title", { text });
 }
 
+export async function pushTrayIcon(pngBytes: number[], isTemplate: boolean): Promise<void> {
+  await call("set_tray_icon", { pngBytes, isTemplate });
+}
+
 export async function openExternal(url: string): Promise<void> {
   if (!inTauri) {
     window.open(url, "_blank");

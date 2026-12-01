@@ -147,8 +147,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 
 ### 构建安装包 & 自动发版
 - **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`。
-- **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（系统 Python3 或放入 `src-tauri/python/`）。
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.0 && git push origin v0.2.0`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（默认使用 `ad-hoc` 完整 Bundle 签名；配置 `APPLE_SIGNING_IDENTITY` 等环境变量时可自动切换 Developer ID 签名与公证）。从浏览器下载未经公证的 DMG 首次打开如被 Gatekeeper 拦截，可执行一次：
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/TokPulse.app
+  ```
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.1 && git push origin v0.2.1`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
@@ -156,7 +159,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 
 如果你打算二次开发或使用 AI Coding Agent 协作维护本仓库，建议先阅读：
 
-- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、42 个 Tauri IPC 命令 / 10 个事件契约、i18n 守卫与常见坑点清单。
+- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、45 个 Tauri IPC 命令 / 10 个事件契约、i18n 守卫与常见坑点清单。
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、HUD 状态机、Python Daemon JSON-RPC 协议、三窗口数据流与打包流程。
 - [docs/DECISIONS.md](docs/DECISIONS.md)：核心架构决策记录（ADR-001 ~ ADR-012）。
 
@@ -165,7 +168,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 ## 演进路线（Roadmap）
 
 - **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
-- **v0.2.0（当前版本）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
+- **v0.2.0（已发布）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
+- **v0.2.1（当前版本）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
 - **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

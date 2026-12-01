@@ -17,8 +17,8 @@
   --bg-panel-inset: #11151b;
   --bg-elevated: #1d222b;
   --bg-gradient: linear-gradient(180deg, #101317 0%, #0e1013 100%);
-  --bg-glass: rgba(16, 19, 25, 0.86);
-  --bg-glass-head: rgba(20, 24, 32, 0.72);
+  --bg-glass: #12161d;
+  --bg-glass-head: #171c25;
   --bg-glass-card: rgba(255, 255, 255, 0.036);
   --glass-highlight: rgba(255, 255, 255, 0.08);
 
@@ -58,8 +58,8 @@
   --bg-panel-inset: #eef1f6;
   --bg-elevated: #ffffff;
   --bg-gradient: linear-gradient(180deg, #f1f3f7 0%, #eceef2 100%);
-  --bg-glass: rgba(248, 250, 253, 0.88);
-  --bg-glass-head: rgba(241, 244, 249, 0.78);
+  --bg-glass: #f6f8fb;
+  --bg-glass-head: #edf1f7;
   --bg-glass-card: rgba(255, 255, 255, 0.68);
   --glass-highlight: rgba(255, 255, 255, 0.92);
 

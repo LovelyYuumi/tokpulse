@@ -73,6 +73,59 @@ def _linux_xdg_path(env_name, *parts):
     return os.path.join(root, *parts)
 
 
+_TLS_CA_CANDIDATES = (
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/opt/homebrew/etc/ca-certificates/cert.pem",
+    "/opt/homebrew/etc/openssl@3/cert.pem",
+    "/usr/local/etc/ca-certificates/cert.pem",
+    "/usr/local/etc/openssl@3/cert.pem",
+)
+
+
+def _https_ssl_context():
+    """Return a verified SSLContext, falling back to system/certifi CA bundles when Python OpenSSL has 0 CAs."""
+    import ssl
+
+    for env_key in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"):
+        env_ca = os.environ.get(env_key, "").strip()
+        if env_ca and os.path.isfile(env_ca):
+            try:
+                ctx = ssl.create_default_context(cafile=env_ca)
+                if ctx.cert_store_stats().get("x509_ca", 0) > 0:
+                    return ctx
+            except (OSError, ssl.SSLError):
+                pass
+
+    default_ctx = ssl.create_default_context()
+    if default_ctx.cert_store_stats().get("x509_ca", 0) > 0:
+        return default_ctx
+
+    candidates = []
+    try:
+        import certifi  # type: ignore
+        certifi_ca = certifi.where()
+        if certifi_ca:
+            candidates.append(certifi_ca)
+    except Exception:
+        pass
+    candidates.extend(_TLS_CA_CANDIDATES)
+
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            ctx = ssl.create_default_context(cafile=path)
+            if ctx.cert_store_stats().get("x509_ca", 0) > 0:
+                os.environ["SSL_CERT_FILE"] = path
+                return ctx
+        except (OSError, ssl.SSLError):
+            continue
+    return default_ctx
+
+
 _PIPED_PROVIDER_KEYS = {}
 _PROVIDER_KEY_NAMES = ("SUB2API_API_KEY", "Z_AI_API_KEY", "TOKEI_MINIMAX_API_KEY")
 
@@ -3594,7 +3647,7 @@ def fetch_codex_live_limits():
         account_id = auth_context.get("account_id")
         if account_id:
             req.add_unredirected_header("ChatGPT-Account-Id", account_id)
-        with urllib.request.urlopen(req, timeout=3) as res:
+        with urllib.request.urlopen(req, timeout=3, context=_https_ssl_context()) as res:
             final_url = urlparse(res.geturl())
             if final_url.scheme != "https" or final_url.hostname != "chatgpt.com":
                 raise ValueError("unexpected Codex usage redirect")
@@ -3748,7 +3801,7 @@ def fetch_codex_reset_cards(now_epoch=None):
         account_id = auth_context.get("account_id")
         if account_id:
             request.add_unredirected_header("ChatGPT-Account-Id", str(account_id))
-        with urllib.request.urlopen(request, timeout=3) as response:
+        with urllib.request.urlopen(request, timeout=3, context=_https_ssl_context()) as response:
             final_url = urlparse(response.geturl())
             if final_url.scheme != "https" or final_url.hostname != "chatgpt.com":
                 raise ValueError("unexpected Codex reset-card redirect")
@@ -6818,7 +6871,7 @@ def fetch_grok_live_quota():
         # urllib copies regular headers to redirects. Keep the credential in the
         # initial-request-only header set and reject any redirected response.
         req.add_unredirected_header("Authorization", f"Bearer {token}")
-        with urllib.request.urlopen(req, timeout=3) as res:
+        with urllib.request.urlopen(req, timeout=3, context=_https_ssl_context()) as res:
             final_url = res.geturl() if hasattr(res, "geturl") else _GROK_LIVE_BILLING_URL
             if final_url != _GROK_LIVE_BILLING_URL:
                 return _cached_grok_quota(_GROK_QUOTA_FALLBACK_TTL)
@@ -7636,6 +7689,8 @@ def _provider_json_request(url, *, headers=None, method="GET", body=None, timeou
     if allow_insecure_loopback_tls and parsed.scheme == "https" \
             and parsed.hostname in {"127.0.0.1", "::1", "localhost"}:
         context = ssl._create_unverified_context()
+    elif parsed.scheme == "https":
+        context = _https_ssl_context()
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, response_headers, new_url):
             return None
@@ -15978,7 +16033,7 @@ def fetch_kimi_live_limits():
         req.add_header("Accept", "application/json")
         req.add_header("User-Agent", "Tokei")
         req.add_unredirected_header("Authorization", "Bearer " + token)
-        with urllib.request.urlopen(req, timeout=3) as res:
+        with urllib.request.urlopen(req, timeout=3, context=_https_ssl_context()) as res:
             final_url = urlparse(res.geturl())
             final_port = final_url.port or 443
             if final_url.scheme != "https" or final_url.hostname != expected_host \
@@ -18570,17 +18625,20 @@ def _record_pricing_changes(models):
 def _update_catalog_prices():
     """更新公开目录；本地覆盖与已核实的官方价独立保存。"""
     import urllib.request
-    try:
-        with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as r:
-            raw = r.read(10 * 1024 * 1024 + 1)
-            if len(raw) > 10 * 1024 * 1024:
-                raise ValueError("pricing catalog is too large")
-            data = json.loads(raw)["data"]
-            if not isinstance(data, list) or not data:
-                raise ValueError("empty pricing catalog")
-    except Exception as e:
-        print(f"更新失败:{e}", file=sys.stderr)
-        return 1
+    request = urllib.request.Request(
+        "https://openrouter.ai/api/v1/models",
+        headers={
+            "User-Agent": "TokPulse/1.0 (public pricing check)",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30, context=_https_ssl_context()) as r:
+        raw = r.read(10 * 1024 * 1024 + 1)
+        if len(raw) > 10 * 1024 * 1024:
+            raise ValueError("pricing catalog is too large")
+        data = json.loads(raw)["data"]
+        if not isinstance(data, list) or not data:
+            raise ValueError("empty pricing catalog")
 
     def mtok(pr, k):
         try:
@@ -18607,8 +18665,7 @@ def _update_catalog_prices():
                 entry[field] = value.strip()
         models[m["id"]] = entry
     if not models:
-        print("更新失败:目录中没有有效价格", file=sys.stderr)
-        return 1
+        raise ValueError("empty pricing catalog")
     active_count = len(models)
     old_models = _load_json(PRICING_FILE, {}).get("models", {})
     retained_count = 0
@@ -18711,7 +18768,7 @@ def _fetch_openai_prices():
     from urllib.parse import urlsplit
     request = urllib.request.Request(_OPENAI_PRICING_URL, headers={
         "User-Agent": "Tokei/1.0 (public pricing check)", "Accept": "text/markdown"})
-    with urllib.request.urlopen(request, timeout=20) as response:
+    with urllib.request.urlopen(request, timeout=20, context=_https_ssl_context()) as response:
         if urlsplit(response.geturl()).hostname != "developers.openai.com":
             raise ValueError("unexpected pricing source redirect")
         raw = response.read(2 * 1024 * 1024 + 1)

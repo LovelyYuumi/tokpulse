@@ -101,7 +101,7 @@ tokpulse/
   - `url: "index.html"`，默认 `1040×760`（最小 `460×480`），恢复标准完整窗口装饰（`decorations: true`, `resizable: true`），关闭按钮 `prevent_close()` 后隐藏至托盘；通过托盘菜单“打开主面板”或弹层右上角最大化图标按钮唤出。macOS 使用 `ActivationPolicy::Accessory`+`LSUIElement`（无 Dock 图标），菜单栏使用白色模板图标（`tray-template.png`）+ 右侧紧凑读数（`set_tray_title`）；Windows 托盘不支持常驻文字、仅 tooltip。
   - **唯一权限**：只有 `panel` 可调用 `run_collector`、`run_collector_raw`、`publish_usage_snapshot`、`publish_update_state`、`send_os_notification`。
 - **`popover`（Follower，状态栏 / 托盘紧凑弹层）**：
-  - `url: "index.html?surface=popover"`，默认 `468×680`（随屏幕 WorkArea 88% 自适应钳位，最小高度 `380`），无边框磨砂透明置顶（`skipTaskbar: true`, `alwaysOnTop: true`, `shadow: true`）。采用单列摘要优先卡片（`.pop-card`）配合星标直接展开详情、就地展开详情抽屉、范围下划线 Tab 与首启可关闭引导条，支持 `R` 立即刷新与 `Esc` 隐藏，以及全局快捷键 `Cmd/Ctrl+P` 唤出/收起。
+  - `url: "index.html?surface=popover"`，默认 `468×680`（随屏幕 WorkArea 88% 自适应钳位，最小高度 `380`），无边框纯不透明圆角置顶（避免透明 `WKWebView` 下 `backdrop-filter` 触发 `CABackdropLayer` 闪烁；`skipTaskbar: true`, `alwaysOnTop: true`, `shadow: true`）。采用单列摘要优先卡片（`.pop-card`）配合星标直接展开详情、就地展开详情抽屉、范围下划线 Tab 与首启可关闭引导条，支持 `R` 立即刷新与 `Esc` 隐藏，以及全局快捷键 `Cmd/Ctrl+P` 唤出/收起。
   - 点击系统托盘/菜单栏图标左键时触发 `popover::toggle`：依据点击位置 `tray_rect` 与屏幕 WorkArea（macOS 菜单栏下方 / Windows 底部或顶部任务栏上方）智能定位弹出；失焦（`Focused(false)`）自动隐藏（附带 280ms 再次点击托盘防重开去抖）。
   - macOS 转为 `PopoverPanel`（`NonactivatingPanel`, `level=26`, `CanJoinAllSpaces | FullScreenAuxiliary | IgnoresCycle`），在全屏或任意 Space 点击菜单栏均不切桌面；Windows 施加 `WS_EX_TOOLWINDOW` 避免出现在任务栏与 Alt+Tab。
 - **`hud`（Follower，桌面悬浮胶囊）**：
@@ -113,11 +113,11 @@ tokpulse/
     - Minimal Pill（默认单行胶囊）：`380×52`
     - Detailed Compact（双行仪表）：`408×88`
     - Expanded（详情抽屉）：`408×304`
-    - Side Peek（左/右贴边半隐）：`28×52`（极简）/ `28×88`（双行）
+    - Side Peek（左/右贴边半隐）：`24×52`（极简）/ `24×88`（双行）
     - Top Peek（顶部贴边半隐）：`112×28`
-  - `SNAP_THRESHOLD_LOGICAL = 14.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock；支持 `locked`（桌面固定模式，不响应拖拽与贴边）与 `WindowEvent::Moved` 释放去抖持久化坐标。
+  - `SNAP_THRESHOLD_LOGICAL = 36.0`，仅检测 `Left` / `Right` / `Top` 三边，不吸底部任务栏/Dock；支持 `locked`（桌面固定模式，不响应拖拽与贴边）与 `WindowEvent::Moved` 释放去抖持久化坐标。
 
-### 3.2 已注册的全部 42 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
+### 3.2 已注册的全部 45 个 Tauri Commands（见 [`src-tauri/src/lib.rs`](src-tauri/src/lib.rs)）
 
 | 分类 | Command 名称 | 说明 |
 | :--- | :--- | :--- |
@@ -126,11 +126,13 @@ tokpulse/
 | | `get_engine_diagnostics` | 返回 `daemon` 统计（warm/pid/calls/last_elapsed_ms/restarts）与 `watcher` 状态 |
 | **系统托盘与平台** | `set_tray_tooltip` | 更新托盘悬停摘要文案 |
 | | `set_tray_title` | 更新 macOS 菜单栏文字（Windows 上为 no-op） |
+| | `set_tray_icon` | 仅 `panel` 可调用；动态切换系统托盘/菜单栏图标样式与配色（含 macOS template 模式） |
 | | `set_tray_menu_labels` | 按当前语言动态刷新托盘菜单文本与自启勾选态 |
 | | `quit_app` | 停止 `watcher`，优雅关闭 Python `daemon`，退出进程 |
 | | `set_keep_awake` / `keep_awake_active` | 设置/查询系统防休眠状态 |
 | | `get_platform_info` | 返回 `(os, arch)` 元组供更新器匹配 GitHub Releases 安装包 |
 | | `send_os_notification` | 仅 `panel` 可调用；通过 `tauri-plugin-notification` 发送跨平台系统通知 |
+| | `copy_png_to_clipboard` | 通过 `tauri-plugin-clipboard-manager` 将分享图 PNG 写入系统剪贴板 |
 | **Grok 授权** | `grok_bot_authorization_status` / `authorize_grok_bot` | 检测或发起 Grok Bot 授权流程 |
 | **主面板与弹层** | `open_main_window` | 隐藏 `popover` 并显示聚焦 `panel`，校验可选 `range` 后发射 `tokpulse://open-home` |
 | | `hide_main_window` | 隐藏 `panel` 到托盘 |
@@ -143,6 +145,7 @@ tokpulse/
 | | `hud_snap_to_edge` / `hud_undock` | 拖拽结束后检测 24px 贴边吸附 / 解除贴边并内缩 28px |
 | | `hud_update_prefs` | 更新 `auto_dock`、`auto_hide_docked`、`locked` 并广播 `tokpulse://hud-state` |
 | | `hud_show_context_menu` | 弹出原生右击上下文菜单（切换胶囊形态/锁定/展开/打开弹层或主面板/隐藏） |
+| | `hud_is_cursor_inside` | 轮询系统鼠标坐标是否在悬浮胶囊外框内，兜底 macOS `NSPanel` 贴边自动半隐 |
 | **快照与更新同步** | `get_usage_snapshot` | `hud`/`popover` 启动时拉取最新 `UsageSnapshot`（含递增 `revision`） |
 | | `publish_usage_snapshot` | 仅 `panel` 可调用；更新 `SnapshotStore` 并向 `hud` 与 `popover` 推送 `tokpulse://usage-state` |
 | | `request_usage_refresh` | 任意窗口向 `panel` 发射 `tokpulse://refresh` |

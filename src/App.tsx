@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CARDS } from "./cards/registry";
 import type { CardContext, CardSpec } from "./cards/spec";
-import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
+import { appendPulseSample, buildHudCycleItems, classifyHealth, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
 import { isToolPinned, pinnedToolIds, sortedUsageCards, togglePinTool } from "./lib/cardOrder";
 import { call, inTauri } from "./lib/collector";
-import { fetchHudState, hudAlertThreshold, setHudVisible } from "./lib/hudPrefs";
+import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold, setHudVisible } from "./lib/hudPrefs";
 import { currentLanguage, L } from "./lib/i18n";
 import * as Fmt from "./lib/fmt";
-import { fetchPlatformInfo, pushTrayMenu, pushTrayTitle } from "./lib/native";
+import { fetchPlatformInfo, pushTrayIcon, pushTrayMenu, pushTrayTitle } from "./lib/native";
 import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "./lib/privacyMask";
 import {
@@ -20,8 +20,10 @@ import {
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
 import { formatQuotaWindowLabel, formatToolQuotaHeading } from "./lib/quotaLabel";
+import { formatShortcutLabel, guessIsMac } from "./lib/shortcutFormat";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
-import { trayMenuBarTitle } from "./lib/trayQuota";
+import { renderTrayIconPng, trayIconColor, trayIconSignature, trayIconStyle } from "./lib/trayIcon";
+import { primaryTrayRemainingPct, trayMenuBarTitle } from "./lib/trayQuota";
 import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
@@ -317,14 +319,24 @@ function PulseStage({
 }) {
   const { usage } = useUsageStore();
   const [hudVisible, setHudVis] = useState(true);
+  const [hudShortcut, setHudShortcut] = useState(DEFAULT_HUD_CONFIG.hud_shortcut);
+  const [isMac, setIsMac] = useState(guessIsMac);
   useEffect(() => {
-    void fetchHudState().then((cfg) => setHudVis(cfg.visible));
+    void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
+    void fetchHudState().then((cfg) => {
+      setHudVis(cfg.visible);
+      setHudShortcut((cfg.hud_shortcut ?? "").trim());
+    });
     if (!inTauri) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const off = await listen<{ visible: boolean }>("tokpulse://hud-state", (e) => {
-        if (!disposed) setHudVis(e.payload.visible);
+      const off = await listen<{ visible: boolean; hud_shortcut?: string }>("tokpulse://hud-state", (e) => {
+        if (disposed) return;
+        setHudVis(e.payload.visible);
+        if (typeof e.payload.hud_shortcut === "string") {
+          setHudShortcut(e.payload.hud_shortcut.trim());
+        }
       });
       if (disposed) off();
       else unlisten = off;
@@ -345,6 +357,7 @@ function PulseStage({
 
   const lowest = summary.lowestQuota;
   const lowestColor = lowest ? healthColorVar(lowest.health) : "var(--accent)";
+  const hudShortcutLabel = formatShortcutLabel(hudShortcut, isMac);
 
   return (
     <section className="pulse-stage" aria-label={L("实时脉搏波形")}>
@@ -358,7 +371,10 @@ function PulseStage({
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
           {inTauri && (
-            <TipWrap text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}>
+            <TipWrap
+              text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}
+              shortcut={hudShortcutLabel || undefined}
+            >
               <button
                 type="button"
                 className={`pulse-hud-btn${hudVisible ? " on" : ""}`}
@@ -913,20 +929,84 @@ function TrayStatus() {
   const { usage, refreshing, previewing } = useUsageStore();
   const detail = useQuotaDetail();
   const prefsVersion = usePrefsVersion();
-  const [menuBarTitle, setMenuBarTitle] = useState(false);
+  const [menuBarTitle, setMenuBarTitle] = useState(guessIsMac);
+  const [popoverShortcut, setPopoverShortcut] = useState(DEFAULT_HUD_CONFIG.global_shortcut);
+  const [osLight, setOsLight] = useState(() =>
+    typeof window !== "undefined" ? Boolean(window.matchMedia?.("(prefers-color-scheme: light)").matches) : false,
+  );
+  const lastIconSigRef = useRef("");
+
   useEffect(() => {
     void fetchPlatformInfo().then(([os]) => setMenuBarTitle(os === "macos"));
+    void fetchHudState().then((cfg) => setPopoverShortcut((cfg.global_shortcut ?? "").trim()));
+
+    let disposed = false;
+    let unlistenHud: (() => void) | undefined;
+    if (inTauri) {
+      void import("@tauri-apps/api/event").then(async ({ listen }) => {
+        const off = await listen<{ global_shortcut?: string }>("tokpulse://hud-state", (e) => {
+          if (!disposed && typeof e.payload.global_shortcut === "string") {
+            setPopoverShortcut(e.payload.global_shortcut.trim());
+          }
+        });
+        if (disposed) off();
+        else unlistenHud = off;
+      });
+    }
+
+    const mq = typeof window !== "undefined" ? window.matchMedia?.("(prefers-color-scheme: light)") : undefined;
+    const onChange = () => {
+      if (mq) setOsLight(mq.matches);
+    };
+    mq?.addEventListener?.("change", onChange);
+
+    return () => {
+      disposed = true;
+      unlistenHud?.();
+      mq?.removeEventListener?.("change", onChange);
+    };
   }, []);
+
   useEffect(() => {
     if (usage && !refreshing && !previewing && needsTrayCycleData()) {
       loadQuotaDetail();
     }
   }, [usage, refreshing, previewing, prefsVersion]);
+
   useEffect(() => {
     if (!usage || !inTauri) return;
-    void pushTrayTooltip(usage, detail.payload);
+    const shortcutLabel = formatShortcutLabel(popoverShortcut, menuBarTitle);
+    void pushTrayTooltip(usage, detail.payload, shortcutLabel);
     if (menuBarTitle) void pushTrayTitle(trayMenuBarTitle(usage, detail.payload));
-  }, [usage, detail.payload, prefsVersion, menuBarTitle]);
+  }, [usage, detail.payload, prefsVersion, menuBarTitle, popoverShortcut]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    const style = trayIconStyle();
+    const color = trayIconColor();
+    const remainingPct = primaryTrayRemainingPct(usage);
+    const health = classifyHealth(remainingPct, false, hudAlertThreshold());
+    const sig = trayIconSignature(style, color, remainingPct, health, osLight, menuBarTitle);
+    if (sig === lastIconSigRef.current) return;
+    lastIconSigRef.current = sig;
+    let cancelled = false;
+    void renderTrayIconPng({
+      style,
+      color,
+      remainingPct,
+      health,
+      isLightOs: osLight,
+      isMac: menuBarTitle,
+    })
+      .then(({ pngBytes, isTemplate }) => {
+        if (!cancelled) void pushTrayIcon(pngBytes, isTemplate);
+      })
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [usage, prefsVersion, menuBarTitle, osLight]);
+
   return null;
 }
 

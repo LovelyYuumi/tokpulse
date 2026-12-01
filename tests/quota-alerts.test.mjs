@@ -174,3 +174,54 @@ test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async 
     { value: null, stale: false, reset: null },
   );
 });
+
+test("resolveTrayColors and trayIconSignature handle macOS/Windows auto, health, and ring bucketing", async () => {
+  const { resolveTrayColors, trayIconSignature } = await import("../src/lib/trayIconLogic.ts");
+
+  assert.equal(resolveTrayColors("auto", "healthy", false, true).isTemplate, true);
+  assert.deepEqual(resolveTrayColors("auto", "healthy", true, false), {
+    primary: "#111827",
+    secondary: "#1E293B",
+    isTemplate: false,
+  });
+  assert.equal(resolveTrayColors("health", "critical", false, true).primary, "#EF4444");
+  assert.equal(resolveTrayColors("health", "warn", false, true).primary, "#F59E0B");
+  assert.equal(resolveTrayColors("gemini", "healthy", false, true).primary, "#8B5CF6");
+
+  // Ring style quantizes into 5% steps; non-ring styles ignore small percentage jitter
+  assert.equal(
+    trayIconSignature("ring", "auto", 48, "healthy", false, true),
+    trayIconSignature("ring", "auto", 51, "healthy", false, true),
+  );
+  assert.notEqual(
+    trayIconSignature("ring", "auto", 48, "healthy", false, true),
+    trayIconSignature("ring", "auto", 42, "healthy", false, true),
+  );
+  assert.equal(
+    trayIconSignature("pulse", "cyan", 12, "critical", false, true),
+    trayIconSignature("pulse", "cyan", 92, "healthy", false, true),
+  );
+});
+
+test("formatShortcutLabel and withShortcutTooltip format macOS/Windows shortcuts and enforce 127-char tray cap", async () => {
+  const { formatShortcutLabel, withShortcutTooltip } = await import("../src/lib/shortcutFormat.ts");
+
+  assert.equal(formatShortcutLabel("CommandOrControl+P", true), "⌘P");
+  assert.equal(formatShortcutLabel("CommandOrControl+P", false), "Ctrl+P");
+  assert.equal(formatShortcutLabel("CommandOrControl+Shift+H", true), "⌘⇧H");
+  assert.equal(formatShortcutLabel("CommandOrControl+Shift+H", false), "Ctrl+Shift+H");
+  assert.equal(formatShortcutLabel("Alt+Space", true), "⌥Space");
+  assert.equal(formatShortcutLabel("Alt+Space", false), "Alt+Space");
+  assert.equal(formatShortcutLabel("   ", true), "");
+  assert.equal(formatShortcutLabel(null, false), "");
+
+  assert.equal(withShortcutTooltip("TokPulse · Claude 5h 82%", "⌘P"), "TokPulse (⌘P) · Claude 5h 82%");
+  assert.equal(withShortcutTooltip("TokPulse", "Ctrl+P"), "TokPulse (Ctrl+P)");
+  assert.equal(withShortcutTooltip("Custom", "⌘P"), "Custom (⌘P)");
+  assert.equal(withShortcutTooltip("TokPulse · Claude 5h 82%", ""), "TokPulse · Claude 5h 82%");
+
+  const nearLimitBase = "TokPulse · " + "A".repeat(114); // length = 125
+  assert.equal(nearLimitBase.length, 125);
+  assert.equal(withShortcutTooltip(nearLimitBase, "⌘P"), nearLimitBase);
+});
+

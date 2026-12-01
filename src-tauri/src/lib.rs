@@ -92,6 +92,37 @@ fn set_tray_title(app: AppHandle, text: String) {
     let _ = (app, text);
 }
 
+#[tauri::command]
+fn set_tray_icon(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    png_bytes: Vec<u8>,
+    is_template: bool,
+) -> Result<(), String> {
+    if window.label() != panel::LABEL {
+        return Err("Tray icon belongs to the main window".into());
+    }
+    let Some(tray) = app.tray_by_id("main") else {
+        return Ok(());
+    };
+    let image = tauri::image::Image::from_bytes(&png_bytes).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        if is_template {
+            tray.set_icon_templated(Some(image))
+                .map_err(|e| e.to_string())?;
+        } else {
+            tray.set_icon(Some(image)).map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = is_template;
+        tray.set_icon(Some(image)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 struct TrayMenu {
     open: MenuItem<Wry>,
     hud_toggle: MenuItem<Wry>,
@@ -172,6 +203,15 @@ fn send_os_notification(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn copy_png_to_clipboard(app: AppHandle, png_bytes: Vec<u8>) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let image = tauri::image::Image::from_bytes(&png_bytes).map_err(|e| e.to_string())?;
+    app.clipboard()
+        .write_image(&image)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -187,6 +227,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .on_menu_event(|app, event| match event.id().as_ref() {
             "hud_ctx_mode" => {
                 let _ = app.emit_to(hud::HUD_LABEL, "tokpulse://hud-action", "toggle-mode");
@@ -220,12 +261,14 @@ pub fn run() {
             get_engine_diagnostics,
             set_tray_tooltip,
             set_tray_title,
+            set_tray_icon,
             set_tray_menu_labels,
             quit_app,
             set_keep_awake,
             keep_awake_active,
             get_platform_info,
             send_os_notification,
+            copy_png_to_clipboard,
             grok_auth::grok_bot_authorization_status,
             grok_auth::authorize_grok_bot,
             panel::open_main_window,
@@ -241,6 +284,7 @@ pub fn run() {
             hud::hud_undock,
             hud::hud_update_prefs,
             hud::hud_show_context_menu,
+            hud::hud_is_cursor_inside,
             snapshot::get_usage_snapshot,
             snapshot::publish_usage_snapshot,
             snapshot::request_usage_refresh,
@@ -395,4 +439,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn decodes_share_png_for_clipboard() {
+        let png: [u8; 68] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2,
+            0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ];
+        let image = tauri::image::Image::from_bytes(&png).expect("decode valid 1x1 png");
+        assert_eq!(image.width(), 1);
+        assert_eq!(image.height(), 1);
+    }
 }

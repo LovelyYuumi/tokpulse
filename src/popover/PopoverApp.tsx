@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
 import { summarizeTelemetry, type HealthLevel } from "../hud/hudMetrics";
@@ -12,6 +12,7 @@ import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
 import { privacyMaskEnabled, setPrivacyMask } from "../lib/privacyMask";
 import { loadQuotaDetail, useQuotaDetail } from "../lib/quotaDetail";
 import { formatQuotaWindowLabel, formatToolQuotaHeading } from "../lib/quotaLabel";
+import { formatShortcutLabel, guessIsMac } from "../lib/shortcutFormat";
 import { rangeLabel, useUsageStore } from "../lib/store";
 import { hidePopover, openMainWindow, openSettingsWindow } from "../lib/surface";
 import { DISPLAY_RANGES, type RangeKey } from "../lib/types";
@@ -50,13 +51,6 @@ function safe<T>(fn: () => T, fallback: T): T {
   }
 }
 
-function formatShortcutLabel(shortcut: string, isMac: boolean): string {
-  return shortcut
-    .replace(/CommandOrControl/gi, isMac ? "⌘" : "Ctrl")
-    .replace(/Shift/gi, isMac ? "⇧" : "Shift")
-    .replace(/\+/g, isMac ? "" : "+");
-}
-
 function clearPopoverFocus(): void {
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
@@ -67,6 +61,16 @@ function blurPointer(e: ReactMouseEvent<HTMLElement>): void {
   if (e.detail > 0) e.currentTarget.blur();
 }
 
+function renderKeycapTokens(label: string): ReactNode {
+  if (!label.includes("⌘")) return label;
+  return label.split("⌘").flatMap((segment, index) => {
+    const nodes: ReactNode[] = [];
+    if (index > 0) nodes.push(<Icon key={`cmd-${index}`} name="command" size={8.5} strokeWidth={2.3} />);
+    if (segment) nodes.push(segment);
+    return nodes;
+  });
+}
+
 export function PopoverApp() {
   usePrefsVersion();
   const { usage, error, refreshing, previewing, lastUpdated, refresh } = useUsageStore();
@@ -74,7 +78,8 @@ export function PopoverApp() {
   const [range, setRange] = useState<RangeKey>("today");
   const [hudVisible, setHudVis] = useState(true);
   const [panelShortcut, setPanelShortcut] = useState(DEFAULT_HUD_CONFIG.global_shortcut);
-  const [isMac, setIsMac] = useState(true);
+  const [hudShortcut, setHudShortcut] = useState(DEFAULT_HUD_CONFIG.hud_shortcut);
+  const [isMac, setIsMac] = useState(guessIsMac);
   const [awake, setAwake] = useState(false);
   const [updateState, setUpdateState] = useState<SharedUpdateState | null>(null);
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
@@ -92,7 +97,8 @@ export function PopoverApp() {
     loadQuotaDetail(false, true);
     void fetchHudState().then((cfg) => {
       setHudVis(cfg.visible);
-      setPanelShortcut(cfg.global_shortcut || DEFAULT_HUD_CONFIG.global_shortcut);
+      setPanelShortcut((cfg.global_shortcut ?? "").trim());
+      setHudShortcut((cfg.hud_shortcut ?? "").trim());
     });
     void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
     void fetchSharedUpdateState().then((st) => st && setUpdateState(st));
@@ -133,10 +139,15 @@ export function PopoverApp() {
     let offs: (() => void)[] = [];
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       const listeners = await Promise.all([
-        listen<{ visible: boolean; global_shortcut?: string }>("tokpulse://hud-state", (e) => {
+        listen<{ visible: boolean; global_shortcut?: string; hud_shortcut?: string }>("tokpulse://hud-state", (e) => {
           if (disposed) return;
           setHudVis(e.payload.visible);
-          if (e.payload.global_shortcut) setPanelShortcut(e.payload.global_shortcut);
+          if (typeof e.payload.global_shortcut === "string") {
+            setPanelShortcut(e.payload.global_shortcut.trim());
+          }
+          if (typeof e.payload.hud_shortcut === "string") {
+            setHudShortcut(e.payload.hud_shortcut.trim());
+          }
         }),
         listen<SharedUpdateState>("tokpulse://update-state", (e) => {
           if (!disposed) setUpdateState(e.payload);
@@ -243,6 +254,8 @@ export function PopoverApp() {
   const inactive = visible.filter((spec) => !shown.includes(spec)).map(cardName);
   const lowest = summary.lowestQuota;
   const hasUpdate = Boolean(updateState?.available_version);
+  const popoverShortcutLabel = formatShortcutLabel(panelShortcut, isMac);
+  const hudShortcutLabel = formatShortcutLabel(hudShortcut, isMac);
 
   const handleUpdateClick = () => {
     if (!updateState?.available_version) return;
@@ -259,12 +272,23 @@ export function PopoverApp() {
         <header className="popover-head">
           <div className="popover-brand">
             <TokPulseLogo size={22} />
-            <div style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+            <div className="popover-brand-meta">
               <span className="popover-brand-title">TokPulse</span>
-              <span className="popover-brand-stamp">
-                <span className={`rail-live-dot${refreshing ? " busy" : ""}`} />
-                <span>{lastUpdated}</span>
-              </span>
+              <div className="popover-brand-sub">
+                <span className="popover-brand-stamp">
+                  <span className={`rail-live-dot${refreshing ? " busy" : ""}`} />
+                  <span className="popover-brand-time">{lastUpdated}</span>
+                </span>
+                {popoverShortcutLabel && (
+                  <TipWrap text={L("按 %@ 随时开关状态栏弹层", popoverShortcutLabel)}>
+                    <span className="popover-shortcut-meta" aria-label={L("快捷键 %@", popoverShortcutLabel)}>
+                      <span className="popover-shortcut-dot" aria-hidden="true">·</span>
+                      <kbd className="popover-kbd-hint">{renderKeycapTokens(popoverShortcutLabel)}</kbd>
+                      <span className="popover-shortcut-label">{L("开关弹层")}</span>
+                    </span>
+                  </TipWrap>
+                )}
+              </div>
             </div>
           </div>
 
@@ -283,7 +307,10 @@ export function PopoverApp() {
             )}
 
             {inTauri && (
-              <TipWrap text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}>
+              <TipWrap
+                text={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")}
+                shortcut={hudShortcutLabel || undefined}
+              >
                 <button
                   type="button"
                   className={`popover-btn icon-only${hudVisible ? " active" : ""}`}
@@ -333,11 +360,13 @@ export function PopoverApp() {
           <div className="popover-welcome" role="status">
             <Icon name="sparkles" size={12} color="var(--accent)" />
             <span className="popover-welcome-text">
-              {L(
-                "已自动识别 %@ 款工具 · 按 %@ 开状态栏弹层，右键悬浮胶囊可切极简/双行",
-                ordered.length,
-                formatShortcutLabel(panelShortcut, isMac),
-              )}
+              {popoverShortcutLabel
+                ? L(
+                    "已自动识别 %@ 款工具 · 按 %@ 开状态栏弹层，右键悬浮胶囊可切极简/双行",
+                    ordered.length,
+                    popoverShortcutLabel,
+                  )
+                : L("已自动识别 %@ 款工具 · 右键悬浮胶囊可切极简/双行", ordered.length)}
             </span>
             <TipWrap text={L("知道了")}>
               <button

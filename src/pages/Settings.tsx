@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
+import { classifyHealth } from "../hud/hudMetrics";
 import { inTauri } from "../lib/collector";
+import { hudAlertThreshold } from "../lib/hudPrefs";
 import { L, selectedLanguage, setLanguage, type LangSetting } from "../lib/i18n";
 import { autostartEnabled, fetchPlatformInfo, openExternal, setAutostart } from "../lib/native";
 import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
@@ -13,8 +15,20 @@ import {
 } from "../lib/quotaAlerts";
 import { useQuotaDetail } from "../lib/quotaDetail";
 import { rangeLabel, useUsageStore } from "../lib/store";
-import { selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
-import { TRAY_QUOTA_SOURCES, trayQuotaEnabled } from "../lib/trayQuota";
+import { resolvedTheme, selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
+import {
+  renderTrayIconDataUrl,
+  setTrayDensity,
+  setTrayIconColor,
+  setTrayIconStyle,
+  trayDensity,
+  trayIconColor,
+  trayIconStyle,
+  type TrayDensity,
+  type TrayIconColor,
+  type TrayIconStyle,
+} from "../lib/trayIcon";
+import { primaryTrayRemainingPct, TRAY_QUOTA_SOURCES, trayMenuBarTitle, trayQuotaEnabled } from "../lib/trayQuota";
 import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
 import { Icon } from "../ui/Icon";
 import { TipWrap } from "../ui/Tooltip";
@@ -300,14 +314,141 @@ function AppearanceSection() {
   );
 }
 
+const TRAY_STYLE_OPTIONS: { id: TrayIconStyle; label: () => string }[] = [
+  { id: "pulse", label: () => L("极简脉动") },
+  { id: "ring", label: () => L("环形水位") },
+  { id: "capsule", label: () => L("圆角徽章") },
+  { id: "bars", label: () => L("信号柱") },
+  { id: "spark", label: () => L("星芒脉搏") },
+  { id: "dot", label: () => L("极简呼吸点") },
+];
+
+const TRAY_COLOR_OPTIONS: { id: TrayIconColor; label: () => string; swatch: string }[] = [
+  { id: "auto", label: () => L("跟随系统"), swatch: "linear-gradient(135deg, #f8fafc 50%, #1e293b 50%)" },
+  { id: "health", label: () => L("随额度变色"), swatch: "linear-gradient(135deg, #10b981, #f59e0b 55%, #ef4444)" },
+  { id: "cyan", label: () => L("青碧信号"), swatch: "linear-gradient(135deg, #2dd4bf, #38bdf8)" },
+  { id: "gemini", label: () => L("星云紫"), swatch: "linear-gradient(135deg, #8b5cf6, #a78bfa)" },
+  { id: "claude", label: () => L("珊瑚暖"), swatch: "linear-gradient(135deg, #eb8566, #f59e0b)" },
+  { id: "amber", label: () => L("流光金"), swatch: "linear-gradient(135deg, #f59e0b, #fde047)" },
+];
+
 export function TrayQuotaSection() {
+  const { usage } = useUsageStore();
+  const detail = useQuotaDetail();
   const content = trayContent();
+  const iconStyle = trayIconStyle();
+  const iconColor = trayIconColor();
+  const density = trayDensity();
   const [mac, setMac] = useState(false);
   useEffect(() => {
     void fetchPlatformInfo().then(([os]) => setMac(os === "macos"));
   }, []);
+
+  const isLightUi = resolvedTheme() === "light";
+  const remainingPct = primaryTrayRemainingPct(usage);
+  const health = classifyHealth(remainingPct, false, hudAlertThreshold());
+  const autoPreview =
+    iconColor === "auto"
+      ? {
+          primary: isLightUi ? "#0F172A" : "#F8FAFC",
+          secondary: isLightUi ? "#334155" : "#CBD5E1",
+          isTemplate: true,
+        }
+      : undefined;
+
+  const liveIconUrl = renderTrayIconDataUrl({
+    style: iconStyle,
+    color: iconColor,
+    remainingPct: remainingPct ?? 62,
+    health,
+    isLightOs: isLightUi,
+    isMac: mac,
+    previewColors: autoPreview,
+  });
+  const liveTitle = usage
+    ? trayMenuBarTitle(usage, detail.payload)
+    : density === "icon"
+      ? ""
+      : density === "single"
+        ? "47%"
+        : "47% · 52%";
+
   return (
     <SettingsSection icon="menubar.rectangle" title={mac ? L("菜单栏") : L("托盘提示")}>
+      <div className="st-tray-preview" aria-label={L("实时预览")}>
+        <span className="st-tray-preview-lbl">{L("实时预览")}</span>
+        <div className="st-tray-pill">
+          {liveIconUrl && <img src={liveIconUrl} width={18} height={18} alt="" />}
+          {mac && liveTitle && <span className="st-tray-pill-txt">{liveTitle}</span>}
+        </div>
+      </div>
+
+      <StackedValue title={L("图标样式")}>
+        <div className="st-style-grid" role="radiogroup" aria-label={L("图标样式")}>
+          {TRAY_STYLE_OPTIONS.map((opt) => {
+            const active = iconStyle === opt.id;
+            const tileUrl = renderTrayIconDataUrl({
+              style: opt.id,
+              color: iconColor,
+              remainingPct: remainingPct ?? 62,
+              health,
+              isLightOs: isLightUi,
+              isMac: mac,
+              previewColors: autoPreview,
+            });
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`st-style-tile${active ? " active" : ""}`}
+                onClick={() => setTrayIconStyle(opt.id)}
+              >
+                {tileUrl && <img src={tileUrl} width={20} height={20} alt="" />}
+                <span>{opt.label()}</span>
+              </button>
+            );
+          })}
+        </div>
+      </StackedValue>
+
+      <StackedValue title={L("图标配色")}>
+        <div className="st-color-grid" role="radiogroup" aria-label={L("图标配色")}>
+          {TRAY_COLOR_OPTIONS.map((opt) => {
+            const active = iconColor === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={`st-color-pill${active ? " active" : ""}`}
+                onClick={() => setTrayIconColor(opt.id)}
+              >
+                <span className="st-color-swatch" style={{ background: opt.swatch }} />
+                <span>{opt.label()}</span>
+              </button>
+            );
+          })}
+        </div>
+      </StackedValue>
+
+      {mac && (
+        <StackedValue title={L("菜单栏信息量")}>
+          <Segmented<TrayDensity>
+            label={L("菜单栏信息量")}
+            value={density}
+            options={[
+              { value: "dual", label: L("双项") },
+              { value: "single", label: L("单项") },
+              { value: "icon", label: L("仅图标") },
+            ]}
+            onChange={setTrayDensity}
+          />
+        </StackedValue>
+      )}
+
       <StackedValue title={L("显示内容")}>
         <Segmented
           label={L("显示内容")}

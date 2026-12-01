@@ -10,6 +10,16 @@ pub struct Bounds {
     pub height: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EdgeInsets {
+    pub left: f64,
+    pub right: f64,
+}
+
+pub fn point_in_rect(px: f64, py: f64, rx: f64, ry: f64, rw: f64, rh: f64, pad: f64) -> bool {
+    px >= rx - pad && px <= rx + rw + pad && py >= ry - pad && py <= ry + rh + pad
+}
+
 pub fn clamp_position(work: Bounds, x: f64, y: f64, w: f64, h: f64) -> (i32, i32) {
     let max_x = (work.x + work.width - w).max(work.x);
     let max_y = (work.y + work.height - h).max(work.y);
@@ -25,7 +35,7 @@ pub fn default_hud_position(work: Bounds, scale: f64, w: f64, h: f64) -> (i32, i
     clamp_position(work, x, y, w, h)
 }
 
-pub fn detect_dock_edge(
+pub fn detect_dock_edge_with_insets(
     work: Bounds,
     x: f64,
     y: f64,
@@ -33,6 +43,7 @@ pub fn detect_dock_edge(
     h: f64,
     threshold: f64,
     auto_dock: bool,
+    insets: EdgeInsets,
 ) -> (DockEdge, i32, i32) {
     let (cx, cy) = clamp_position(work, x, y, w, h);
     if !auto_dock {
@@ -42,18 +53,35 @@ pub fn detect_dock_edge(
     let dist_right = ((work.x + work.width) - (cx as f64 + w)).abs();
     let dist_top = (cy as f64 - work.y).abs();
 
-    let min_dist = dist_left.min(dist_right).min(dist_top);
-    if min_dist > threshold {
+    let eff_left = (dist_left - insets.left.max(0.0)).max(0.0);
+    let eff_right = (dist_right - insets.right.max(0.0)).max(0.0);
+    let eff_top = dist_top;
+
+    let min_eff = eff_left.min(eff_right).min(eff_top);
+    if min_eff > threshold {
         return (DockEdge::None, cx, cy);
     }
-    if (min_dist - dist_left).abs() < 0.5 {
+    if (min_eff - eff_left).abs() < 0.5 {
         (DockEdge::Left, work.x.round() as i32, cy)
-    } else if (min_dist - dist_right).abs() < 0.5 {
+    } else if (min_eff - eff_right).abs() < 0.5 {
         let rx = (work.x + work.width - w).max(work.x).round() as i32;
         (DockEdge::Right, rx, cy)
     } else {
         (DockEdge::Top, cx, work.y.round() as i32)
     }
+}
+
+#[allow(dead_code)]
+pub fn detect_dock_edge(
+    work: Bounds,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    threshold: f64,
+    auto_dock: bool,
+) -> (DockEdge, i32, i32) {
+    detect_dock_edge_with_insets(work, x, y, w, h, threshold, auto_dock, EdgeInsets::default())
 }
 
 pub fn resize_for_dock(
@@ -457,5 +485,89 @@ mod tests {
         );
         assert!(wx468 + 468 <= 1910);
         assert_eq!(wy468, (1032.0 - wh468 as f64 - 6.0) as i32);
+    }
+
+    #[test]
+    fn detects_dock_edge_when_constrained_by_macos_dock_insets() {
+        // Retina 2x display: 3420px wide, 62pt (124px) permanent Dock on right, 36pt (72px) snap threshold.
+        let work = Bounds {
+            x: 0.0,
+            y: 78.0,
+            width: 3420.0,
+            height: 2146.0,
+        };
+        let insets_right = EdgeInsets {
+            left: 0.0,
+            right: 124.0,
+        };
+        let capsule_w = 760.0;
+        let capsule_h = 104.0;
+        let dock_stop_x = 3420.0 - 124.0 - capsule_w; // Flush against Right Dock
+        let (edge, sx, sy) = detect_dock_edge_with_insets(
+            work,
+            dock_stop_x,
+            400.0,
+            capsule_w,
+            capsule_h,
+            72.0,
+            true,
+            insets_right,
+        );
+        assert_eq!(edge, DockEdge::Right);
+        assert_eq!(sx, 3420 - 760);
+        assert_eq!(sy, 400);
+
+        // Dragging further left (> 36pt away from Right Dock) must undock.
+        let (undocked, _, _) = detect_dock_edge_with_insets(
+            work,
+            dock_stop_x - 86.0, // dist_right = 210.0 -> eff_right = 86.0 > 72.0
+            400.0,
+            capsule_w,
+            capsule_h,
+            72.0,
+            true,
+            insets_right,
+        );
+        assert_eq!(undocked, DockEdge::None);
+
+        // Flush against Left Dock (124px inset) snaps to DockEdge::Left at work.x.
+        let insets_left = EdgeInsets {
+            left: 124.0,
+            right: 0.0,
+        };
+        let (edge_l, lx, _) = detect_dock_edge_with_insets(
+            work,
+            124.0,
+            400.0,
+            capsule_w,
+            capsule_h,
+            72.0,
+            true,
+            insets_left,
+        );
+        assert_eq!(edge_l, DockEdge::Left);
+        assert_eq!(lx, 0);
+
+        // Top-right corner with Right Dock prefers Right when eff_right < eff_top.
+        let (corner_edge, cx, _) = detect_dock_edge_with_insets(
+            work,
+            dock_stop_x,
+            130.0, // dist_top = 52.0, eff_right = 0.0
+            capsule_w,
+            capsule_h,
+            72.0,
+            true,
+            insets_right,
+        );
+        assert_eq!(corner_edge, DockEdge::Right);
+        assert_eq!(cx, 3420 - 760);
+    }
+
+    #[test]
+    fn point_in_rect_handles_inside_padding_and_outside() {
+        assert!(point_in_rect(100.0, 50.0, 100.0, 40.0, 200.0, 40.0, 6.0));
+        assert!(point_in_rect(94.5, 34.5, 100.0, 40.0, 200.0, 40.0, 6.0));
+        assert!(!point_in_rect(93.5, 50.0, 100.0, 40.0, 200.0, 40.0, 6.0));
+        assert!(!point_in_rect(150.0, 86.5, 100.0, 40.0, 200.0, 40.0, 6.0));
     }
 }

@@ -6,6 +6,7 @@ import type { QuotaDetailPayload } from "./quotaDetail";
 import { usePrefsVersion } from "./prefs";
 import { newerSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
 import { readTokeiFile, writeTokeiFile } from "./native";
+import { withShortcutTooltip } from "./shortcutFormat";
 import { decodeUsagePreview, encodeUsagePreview, initialUsage, USAGE_PREVIEW_FILE } from "./usagePreview";
 import type { RangeKey, Usage } from "./types";
 
@@ -233,8 +234,8 @@ export function UsageProvider({
   );
 }
 
-export function pushTrayTooltip(usage: Usage, detail?: QuotaDetailPayload | null) {
-  void call("set_tray_tooltip", { text: trayQuotaTooltip(usage, detail) });
+export function pushTrayTooltip(usage: Usage, detail?: QuotaDetailPayload | null, shortcutLabel?: string) {
+  void call("set_tray_tooltip", { text: withShortcutTooltip(trayQuotaTooltip(usage, detail), shortcutLabel) });
 }
 
 const RANGE_LABELS: Record<RangeKey, () => string> = {

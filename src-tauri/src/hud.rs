@@ -7,12 +7,15 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
-use crate::placement::{clamp_position, default_hud_position, detect_dock_edge, resize_for_dock, Bounds};
+use crate::placement::{
+    clamp_position, default_hud_position, detect_dock_edge_with_insets, point_in_rect,
+    resize_for_dock, Bounds, EdgeInsets,
+};
 use crate::store;
 
 pub const HUD_LABEL: &str = "hud";
 const HUD_CONFIG_FILE: &str = "hud.json";
-const SNAP_THRESHOLD_LOGICAL: f64 = 14.0;
+const SNAP_THRESHOLD_LOGICAL: f64 = 36.0;
 
 // HUD转为NSPanel（Tokei同款），才能跨所有Space/全屏显示；普通NSWindow在release模式不跨Space。
 #[cfg(target_os = "macos")]
@@ -70,13 +73,18 @@ fn is_programmatic_move(px: i32, py: i32) -> bool {
 }
 
 fn is_left_mouse_down() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_nspanel::objc2_app_kit::NSEvent;
+        return (NSEvent::pressedMouseButtons() & 1) != 0;
+    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
         // High-order bit indicates the physical mouse button is currently down.
         return unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 };
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         false
     }
@@ -167,21 +175,43 @@ impl HudState {
     }
 }
 
-fn work_bounds(window: &tauri::WebviewWindow) -> Option<(Bounds, f64)> {
+fn work_bounds(window: &tauri::WebviewWindow) -> Option<(Bounds, f64, EdgeInsets)> {
     let monitor = window
         .current_monitor()
         .ok()
         .flatten()
         .or_else(|| window.primary_monitor().ok().flatten())?;
     let work = monitor.work_area();
+    #[cfg(target_os = "macos")]
+    let (bounds_x, bounds_w, insets) = {
+        let mon_x = monitor.position().x;
+        let mon_w = monitor.size().width as i32;
+        let work_x = work.position.x;
+        let work_w = work.size.width as i32;
+        (
+            mon_x as f64,
+            monitor.size().width as f64,
+            EdgeInsets {
+                left: (work_x - mon_x).max(0) as f64,
+                right: ((mon_x + mon_w) - (work_x + work_w)).max(0) as f64,
+            },
+        )
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (bounds_x, bounds_w, insets) = (
+        work.position.x as f64,
+        work.size.width as f64,
+        EdgeInsets::default(),
+    );
     Some((
         Bounds {
-            x: work.position.x as f64,
+            x: bounds_x,
             y: work.position.y as f64,
-            width: work.size.width as f64,
+            width: bounds_w,
             height: work.size.height as f64,
         },
         monitor.scale_factor(),
+        insets,
     ))
 }
 
@@ -334,7 +364,7 @@ pub fn init_window(app: &AppHandle) {
         .outer_size()
         .unwrap_or(PhysicalSize::new((380.0 * scale) as u32, (52.0 * scale) as u32));
 
-    if let Some((work, mon_scale)) = work_bounds(&window) {
+    if let Some((work, mon_scale, _insets)) = work_bounds(&window) {
         let (x, y) = match (cfg.x, cfg.y) {
             (Some(px), Some(py)) => clamp_position(
                 work,
@@ -387,17 +417,17 @@ fn on_hud_moved(app: &AppHandle, px: i32, py: i32) {
         let mut cleared_dock: Option<HudConfig> = None;
         if let Ok(mut guard) = state.0.lock() {
             if !guard.locked && guard.dock_edge != DockEdge::None {
-                if let Some((work, scale)) = work_bounds(&window) {
+                if let Some((work, scale, insets)) = work_bounds(&window) {
                     let threshold = SNAP_THRESHOLD_LOGICAL * scale;
                     let size = window.outer_size().unwrap_or(PhysicalSize::new(
                         (380.0 * scale) as u32,
                         (52.0 * scale) as u32,
                     ));
                     let left_edge = match guard.dock_edge {
-                        DockEdge::Left => (px as f64 - work.x).abs() > threshold,
+                        DockEdge::Left => (px as f64 - work.x).abs() > threshold + insets.left,
                         DockEdge::Right => {
                             ((work.x + work.width) - (px as f64 + size.width as f64)).abs()
-                                > threshold
+                                > threshold + insets.right
                         }
                         DockEdge::Top => (py as f64 - work.y).abs() > threshold,
                         DockEdge::None => false,
@@ -455,7 +485,7 @@ fn finalize_after_move(app: &AppHandle) {
     let Some(window) = app.get_webview_window(HUD_LABEL) else {
         return;
     };
-    let Some((work, scale)) = work_bounds(&window) else {
+    let Some((work, scale, insets)) = work_bounds(&window) else {
         return;
     };
     let Ok(pos) = window.outer_position() else {
@@ -467,7 +497,7 @@ fn finalize_after_move(app: &AppHandle) {
 
     let state = app.state::<HudState>();
     let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let (edge, snapped_x, snapped_y) = detect_dock_edge(
+    let (edge, snapped_x, snapped_y) = detect_dock_edge_with_insets(
         work,
         pos.x as f64,
         pos.y as f64,
@@ -475,6 +505,7 @@ fn finalize_after_move(app: &AppHandle) {
         size.height as f64,
         SNAP_THRESHOLD_LOGICAL * scale,
         cfg.auto_dock && !cfg.locked,
+        insets,
     );
 
     cfg.dock_edge = if cfg.locked { DockEdge::None } else { edge };
@@ -541,7 +572,7 @@ pub fn hud_set_size(
     let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     cfg.expanded = expanded;
 
-    let (work, scale) = work_bounds(&window).unwrap_or((
+    let (work, scale, _insets) = work_bounds(&window).unwrap_or((
         Bounds {
             x: 0.0,
             y: 0.0,
@@ -549,6 +580,7 @@ pub fn hud_set_size(
             height: 1040.0,
         },
         window.scale_factor().unwrap_or(1.0),
+        EdgeInsets::default(),
     ));
 
     let cur_pos = window
@@ -573,8 +605,15 @@ pub fn hud_set_size(
     );
 
     mark_programmatic_move(next_x, next_y);
-    let _ = window.set_size(PhysicalSize::new(new_w as u32, new_h as u32));
-    let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
+    let growing = new_w > cur_size.width as f64 || new_h > cur_size.height as f64;
+    if growing {
+        let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
+        let _ = window.set_size(PhysicalSize::new(new_w as u32, new_h as u32));
+        let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
+    } else {
+        let _ = window.set_size(PhysicalSize::new(new_w as u32, new_h as u32));
+        let _ = window.set_position(PhysicalPosition::new(next_x, next_y));
+    }
 
     cfg.x = Some(next_x);
     cfg.y = Some(next_y);
@@ -599,13 +638,13 @@ pub fn hud_snap_to_edge(
         cfg.auto_dock = dock;
     }
 
-    let Some((work, scale)) = work_bounds(&window) else {
+    let Some((work, scale, insets)) = work_bounds(&window) else {
         return Ok(cfg);
     };
     let pos = window.outer_position().map_err(|e| e.to_string())?;
     let size = window.outer_size().map_err(|e| e.to_string())?;
 
-    let (edge, snapped_x, snapped_y) = detect_dock_edge(
+    let (edge, snapped_x, snapped_y) = detect_dock_edge_with_insets(
         work,
         pos.x as f64,
         pos.y as f64,
@@ -613,6 +652,7 @@ pub fn hud_snap_to_edge(
         size.height as f64,
         SNAP_THRESHOLD_LOGICAL * scale,
         cfg.auto_dock && !cfg.locked,
+        insets,
     );
 
     cfg.dock_edge = if cfg.locked { DockEdge::None } else { edge };
@@ -638,7 +678,7 @@ pub fn hud_undock(app: AppHandle, state: tauri::State<'_, HudState>) -> Result<H
     };
     let mut cfg = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     cfg.dock_edge = DockEdge::None;
-    if let Some((work, scale)) = work_bounds(&window) {
+    if let Some((work, scale, _insets)) = work_bounds(&window) {
         let pos = window
             .outer_position()
             .unwrap_or(PhysicalPosition::new(cfg.x.unwrap_or(40), cfg.y.unwrap_or(40)));
@@ -694,7 +734,7 @@ pub fn hud_update_prefs(
         if v {
             cfg.dock_edge = DockEdge::None;
             if let Some(window) = app.get_webview_window(HUD_LABEL) {
-                if let (Some((work, _)), Ok(pos), Ok(size)) = (
+                if let (Some((work, _, _)), Ok(pos), Ok(size)) = (
                     work_bounds(&window),
                     window.outer_position(),
                     window.outer_size(),
@@ -772,6 +812,55 @@ pub fn hud_show_context_menu(
     .map_err(|e| e.to_string())?;
 
     window.popup_menu(&menu).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn hud_is_cursor_inside(app: AppHandle) -> bool {
+    if is_left_mouse_down() {
+        return true;
+    }
+    let Some(window) = app.get_webview_window(HUD_LABEL) else {
+        return false;
+    };
+    let (Ok(pos), Ok(size), Ok(cursor)) = (
+        window.outer_position(),
+        window.outer_size(),
+        window.cursor_position(),
+    ) else {
+        return true;
+    };
+    let win_scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    #[cfg(target_os = "macos")]
+    {
+        let primary_scale = window
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| m.scale_factor())
+            .unwrap_or(win_scale)
+            .max(0.5);
+        point_in_rect(
+            cursor.x / primary_scale,
+            cursor.y / primary_scale,
+            pos.x as f64 / win_scale,
+            pos.y as f64 / win_scale,
+            size.width as f64 / win_scale,
+            size.height as f64 / win_scale,
+            6.0,
+        )
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        point_in_rect(
+            cursor.x,
+            cursor.y,
+            pos.x as f64,
+            pos.y as f64,
+            size.width as f64,
+            size.height as f64,
+            6.0 * win_scale,
+        )
+    }
 }
 
 #[cfg(test)]

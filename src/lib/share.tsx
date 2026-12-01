@@ -14,8 +14,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createElement } from "react";
-import { fill, fs, rgba, T, Theme, type RGB } from "../ui/theme";
+import { fs, rgba, Theme, type RGB } from "../ui/theme";
+import { call, inTauri } from "./collector";
 import * as Fmt from "./fmt";
+
+// Canvas 2D cannot parse `var(--...)` CSS custom properties, so keep concrete dark-card RGBA literals here.
+const CANVAS_TEXT = {
+  primary: "rgba(255, 255, 255, 0.94)",
+  secondary: "rgba(255, 255, 255, 0.72)",
+  tertiary: "rgba(255, 255, 255, 0.50)",
+} as const;
+const canvasFill = (alpha: number) => `rgba(255, 255, 255, ${alpha})`;
 import { doubaoWorkActivityLabel, doubaoWorkHasActivity, doubaoWorkQuota, doubaoWorkQuotaNotice, doubaoWorkQuotaRows, doubaoWorkRange, doubaoWorkSourceCaption } from "./doubaowork";
 import { L } from "./i18n";
 import { getPref } from "./prefs";
@@ -797,7 +806,7 @@ function drawCell(ctx: CanvasRenderingContext2D, cell: Cell, x: number, y: numbe
     const r = (21 - 2.5) / 2;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = fill(0.1);
+    ctx.strokeStyle = canvasFill(0.1);
     ctx.lineWidth = 2.5;
     ctx.stroke();
     const pct = Math.max(0.001, Math.min(1, cell.value / 100));
@@ -817,8 +826,8 @@ function drawCell(ctx: CanvasRenderingContext2D, cell: Cell, x: number, y: numbe
   const textX = x + 21 + 8;
   const maxWidth = w - 21 - 8;
   const value = cell.kind === "ring" ? `${Math.round(cell.value)}%` : cell.value;
-  drawText(ctx, cell.label, textX, top + labelH / 2, fontSpec(fs(9.5), 400, f.sans), T.tertiary, maxWidth);
-  drawText(ctx, value, textX, top + labelH + 1 + valueH / 2, fontSpec(fs(12.5), 600, f.mono), T.primary, maxWidth);
+  drawText(ctx, cell.label, textX, top + labelH / 2, fontSpec(fs(9.5), 400, f.sans), CANVAS_TEXT.tertiary, maxWidth);
+  drawText(ctx, value, textX, top + labelH + 1 + valueH / 2, fontSpec(fs(12.5), 600, f.mono), CANVAS_TEXT.primary, maxWidth);
 }
 
 /** 两列指标格（LazyVGrid）；ctx 为空时只量高度。 */
@@ -851,7 +860,7 @@ function drawHeadline(ctx: CanvasRenderingContext2D | null, value: string, capti
     ctx.fillStyle = "#fff";
     ctx.fillText(value, x, baseline);
     ctx.font = fontSpec(fs(10), 400, f.sans);
-    ctx.fillStyle = T.tertiary;
+    ctx.fillStyle = CANVAS_TEXT.tertiary;
     const captionX = x + m.width + 7;
     ctx.fillText(fit(ctx, caption, Math.max(0, x + w - captionX)), captionX, baseline);
   }
@@ -877,9 +886,9 @@ function drawShareHeader(
     const iconSize = 17;
     drawIcon(ctx, "timer", x, y + h / 2 - iconSize / 2, iconSize, rgba(tint), 2.6);
     const tx = x + iconSize + 9;
-    const titleW = drawText(ctx, title, tx, y + titleH / 2, fontSpec(15, 700, f.sans), T.primary, w - (tx - x) - 40);
+    const titleW = drawText(ctx, title, tx, y + titleH / 2, fontSpec(15, 700, f.sans), CANVAS_TEXT.primary, w - (tx - x) - 40);
     if (sessions != null && sessions > 0) sessionsCapsule(ctx, sessions, tx + titleW + 6, y + titleH / 2, tint, f);
-    drawText(ctx, subtitle, tx, y + titleH + 2 + subH / 2, fontSpec(10, 500, f.sans), T.tertiary, w - (tx - x));
+    drawText(ctx, subtitle, tx, y + titleH + 2 + subH / 2, fontSpec(10, 500, f.sans), CANVAS_TEXT.tertiary, w - (tx - x));
   }
   return h;
 }
@@ -968,7 +977,7 @@ function drawToolCard(
   ctx.fill();
   const border = ctx.createLinearGradient(x, y, x + w, y + h);
   border.addColorStop(0, rgba(tint, 0.35));
-  border.addColorStop(1, fill(0.06));
+  border.addColorStop(1, canvasFill(0.06));
   strokeBorder(ctx, x, y, w, h, 16, border);
 
   let cy = y + pad;
@@ -985,7 +994,7 @@ function drawToolCard(
   ctx.fillStyle = dot;
   ctx.fill();
   ctx.restore();
-  const nameW = drawText(ctx, line.name, left + 8 + 7, headCenter, fontSpec(nameSize, 700, f.sans), T.primary, inner - 15 - 40);
+  const nameW = drawText(ctx, line.name, left + 8 + 7, headCenter, fontSpec(nameSize, 700, f.sans), CANVAS_TEXT.primary, inner - 15 - 40);
   if (sessions > 0) sessionsCapsule(ctx, sessions, left + 15 + nameW + 7, headCenter, tint, f);
   cy += headH;
 
@@ -1000,7 +1009,7 @@ function drawToolCard(
   if (captionLines.length) {
     cy += 10;
     for (const text of captionLines) {
-      drawText(ctx, text, left, cy + lh(captionSize) / 2, fontSpec(captionSize, 400, f.sans), T.tertiary);
+      drawText(ctx, text, left, cy + lh(captionSize) / 2, fontSpec(captionSize, 400, f.sans), CANVAS_TEXT.tertiary);
       cy += lh(captionSize);
     }
   }
@@ -1036,11 +1045,11 @@ function drawTotals(ctx: CanvasRenderingContext2D | null, t: ShareTotals, period
   roundRect(ctx, x, y, w, h, 16);
   ctx.fillStyle = "rgba(0, 0, 0, 0.30)";
   ctx.fill();
-  strokeBorder(ctx, x, y, w, h, 16, fill(0.08));
+  strokeBorder(ctx, x, y, w, h, 16, canvasFill(0.08));
 
   let cy = y + pad;
   const left = x + pad;
-  drawText(ctx, L("合计明细"), left, cy + titleH / 2, fontSpec(11, 600, f.sans), T.secondary, inner);
+  drawText(ctx, L("合计明细"), left, cy + titleH / 2, fontSpec(11, 600, f.sans), CANVAS_TEXT.secondary, inner);
   cy += titleH;
   if (t.tokens > 0) {
     cy += 10;
@@ -1051,13 +1060,13 @@ function drawTotals(ctx: CanvasRenderingContext2D | null, t: ShareTotals, period
   return h;
 }
 
-/** 落款：更新时间 + 「Tokei · 知度」（footerBrand）。 */
+/** 落款：更新时间 + 「TokPulse · 脉刻」（footerBrand）。 */
 function drawFooter(ctx: CanvasRenderingContext2D | null, updatedLine: string | null, x: number, y: number, w: number, f: Fonts): number {
   const updatedH = updatedLine ? lh(10) + 4 : 0;
   const brandH = lh(9);
   if (ctx) {
-    if (updatedLine) drawText(ctx, updatedLine, x, y + lh(10) / 2, fontSpec(10, 400, f.mono), T.tertiary, w);
-    drawText(ctx, L("TokPulse · 脉刻"), x, y + updatedH + brandH / 2, fontSpec(9, 500, f.sans), fill(0.58 * 0.85), w);
+    if (updatedLine) drawText(ctx, updatedLine, x, y + lh(10) / 2, fontSpec(10, 400, f.mono), CANVAS_TEXT.tertiary, w);
+    drawText(ctx, L("TokPulse · 脉刻"), x, y + updatedH + brandH / 2, fontSpec(9, 500, f.sans), canvasFill(0.58 * 0.85), w);
   }
   return updatedH + brandH;
 }
@@ -1070,7 +1079,7 @@ function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number) {
   gradient.addColorStop(1, rgba([0.12, 0.13, 0.16]));
   ctx.fillStyle = gradient;
   ctx.fill();
-  strokeBorder(ctx, 0, 0, w, h, 18, fill(0.1));
+  strokeBorder(ctx, 0, 0, w, h, 18, canvasFill(0.1));
 }
 
 type Layout = (ctx: CanvasRenderingContext2D | null, f: Fonts) => number;
@@ -1105,7 +1114,7 @@ function overviewLayout(lines: ShareLine[], range: RangeKey, updatedLine: string
     y += 13;
     if (!lines.length) {
       const h = lh(12);
-      if (ctx) drawText(ctx, L("当前范围无可分享的用量"), pad, y + 18 + h / 2, fontSpec(12, 400, f.sans), T.tertiary, inner);
+      if (ctx) drawText(ctx, L("当前范围无可分享的用量"), pad, y + 18 + h / 2, fontSpec(12, 400, f.sans), CANVAS_TEXT.tertiary, inner);
       y += 18 + h + 18;
     } else {
       lines.forEach((line, i) => {
@@ -1137,32 +1146,32 @@ function toolLayout(line: ShareLine, range: RangeKey, updatedLine: string | null
   };
 }
 
-/**
- * 写进剪贴板。ClipboardItem 直接收 Promise：在点击的同一拍里调用 clipboard.write，
- * 不会因为画图耗时丢掉用户手势；不支持 Promise 的环境再等图画完重写一次。
- */
 async function writePNG(render: () => Promise<Blob>): Promise<boolean> {
-  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return false;
-  let blob: Promise<Blob>;
+  let resolved: Blob;
   try {
-    blob = render();
+    resolved = await render();
   } catch (err) {
-    console.error(err);
+    console.error("Failed to render share image:", err);
     return false;
   }
-  blob.catch(() => undefined);
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-    return true;
-  } catch {
+
+  if (inTauri) {
     try {
-      const resolved = await blob;
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": resolved })]);
+      const pngBytes = Array.from(new Uint8Array(await resolved.arrayBuffer()));
+      await call("copy_png_to_clipboard", { pngBytes });
       return true;
     } catch (err) {
-      console.error(err);
-      return false;
+      console.error("Native clipboard image write failed:", err);
     }
+  }
+
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return false;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": resolved })]);
+    return true;
+  } catch (err) {
+    console.error("Web clipboard image write failed:", err);
+    return false;
   }
 }
 

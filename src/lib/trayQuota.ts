@@ -9,6 +9,7 @@ import type { Usage } from "./types";
 import { hasResetSinceReading } from "../ui/kit";
 import { Theme, type RGB } from "../ui/theme";
 import type { QuotaDetailPayload } from "./quotaDetail";
+import { trayDensity } from "./trayIcon";
 import { trayContent, trayTokenMetrics, trayTokenTooltip } from "./trayTokens";
 
 interface Reading {
@@ -84,19 +85,44 @@ export function trayQuotaTooltip(usage: Usage, detail?: QuotaDetailPayload | nul
   return parts.length ? `TokPulse · ${parts.join(" · ")}` : "TokPulse";
 }
 
-/** macOS 菜单栏文字：与 tooltip 共用设置，最多两个指标并去掉标签，尽量不占顶栏空间。 */
+/** 取当前菜单栏/托盘关注的最低剩余百分比，用于环形水位或随额度变色。 */
+export function primaryTrayRemainingPct(usage: Usage | null | undefined): number | null {
+  if (!usage) return null;
+  const values: number[] = [];
+  for (const m of trayQuotaMetrics(usage)) {
+    const n = Number(m.value);
+    if (Number.isFinite(n)) values.push(n);
+  }
+  if (values.length) return Math.min(...values);
+  return summarizeTelemetry(usage, 20, "today").lowestQuota?.remainingPct ?? null;
+}
+
+/** macOS 菜单栏文字：与 tooltip 共用设置，按密度（双项 / 单项 / 仅图标）紧凑显示。 */
 export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | null): string {
+  const density = trayDensity();
+  if (density === "icon") return "";
+  const limit = density === "single" ? 1 : 2;
   if (trayContent() === "tokens") {
     return trayTokenMetrics(usage, detail)
       .map(({ value }) => value)
       .filter((value) => value !== "—")
-      .slice(0, 2)
-      .join(" ");
+      .slice(0, limit)
+      .join(" · ");
   }
-  const quotaParts = trayQuotaMetrics(usage)
-    .map(({ value }) => (value === "—" ? value : `${value}%`))
-    .slice(0, 2);
-  if (quotaParts.length) return quotaParts.join(" ");
+  const metrics = trayQuotaMetrics(usage);
+  if (metrics.length) {
+    if (density === "single") {
+      const numeric = metrics
+        .map((m) => ({ value: m.value, num: Number(m.value) }))
+        .filter((x) => Number.isFinite(x.num))
+        .sort((a, b) => a.num - b.num);
+      if (numeric.length) return `${numeric[0].value}%`;
+    }
+    return metrics
+      .map(({ value }) => (value === "—" ? value : `${value}%`))
+      .slice(0, limit)
+      .join(" · ");
+  }
   // 至少开启一项额度来源但暂无读数时，回退显示今日总 Token；全部关闭时仅保留图标。
   if (!TRAY_QUOTA_SOURCES.some((source) => trayQuotaEnabled(source))) return "";
   const totalToday = summarizeTelemetry(usage, 20, "today").totalTodayTokens;

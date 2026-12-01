@@ -140,3 +140,9 @@ export async function showHudContextMenu(labels: HudContextLabels): Promise<void
   if (!inTauri) return;
   await call("hud_show_context_menu", { labels });
 }
+
+export async function isHudCursorInside(): Promise<boolean> {
+  if (!inTauri) return true;
+  const inside = await call<boolean>("hud_is_cursor_inside");
+  return inside ?? true;
+}

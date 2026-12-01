@@ -140,14 +140,17 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 
 ### Packaging & Releases
 - **Windows (`.exe` NSIS)**: Stage Python 3.12 embeddable + `zstandard` + `cryptography` under `src-tauri/python/` and run `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`.
-- **macOS (`.dmg`)**: Run `pnpm tauri build --bundles dmg` (uses system `python3` or bundled `src-tauri/python/`).
+- **macOS (`.dmg`)**: Run `pnpm tauri build --bundles dmg` (defaults to full bundle `ad-hoc` signing; set `APPLE_SIGNING_IDENTITY` and App Store Connect credentials to enable Developer ID signing & notarization). If Gatekeeper flags a browser-downloaded ad-hoc build on first launch, run once:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/TokPulse.app
+  ```
 - **CI Releases**: Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build installers and draft/publish a GitHub Release.
 
 ---
 
 ## Developer & Memory Docs
 
-- [AGENTS.md](AGENTS.md): Persistent context for AI coding agents & contributors (invariants, full 42-command / 10-event Tauri IPC map, guardrails, verification checklist).
+- [AGENTS.md](AGENTS.md): Persistent context for AI coding agents & contributors (invariants, full 45-command / 10-event Tauri IPC map, guardrails, verification checklist).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): System architecture diagrams, HUD state machine, Python daemon JSON-RPC spec, and three-window lifecycle.
 - [docs/DECISIONS.md](docs/DECISIONS.md): Architecture Decision Records (ADR-001 through ADR-012).
 
@@ -156,7 +159,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 ## Roadmap
 
 - **v0.1.0 (Released)**: Cross-platform Tauri 2 desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI, dual-track signed auto-updater, zero telemetry & OS keyring integration.
-- **v0.2.0 (Current)**: Three-window architecture (`468×680` single-column progressive-disclosure popover via tray click or `Cmd/Ctrl+P`), true cross-desktop & fullscreen HUD/popover (`NSPanel` on macOS, `WS_EX_TOOLWINDOW` on Windows), dual-mode Minimal/Detailed HUD + native right-click menu, starred tools auto-expanding in popover, Antigravity menu bar quota switches, proactive OS notifications, 4-tab Settings, Rust CORS-free updater fallback, and visual icon-driven Guide.
+- **v0.2.0 (Released)**: Three-window architecture (`468×680` single-column progressive-disclosure popover via tray click or `Cmd/Ctrl+P`), true cross-desktop & fullscreen HUD/popover (`NSPanel` on macOS, `WS_EX_TOOLWINDOW` on Windows), dual-mode Minimal/Detailed HUD + native right-click menu, starred tools auto-expanding in popover, Antigravity menu bar quota switches, proactive OS notifications, 4-tab Settings, Rust CORS-free updater fallback, and visual icon-driven Guide.
+- **v0.2.1 (Current)**: macOS ad-hoc bundle signing & CI `codesign --verify` gate, native PNG share-image clipboard fix, customizable menu bar/tray icons (6 styles / 6 colors / 3 macOS densities), macOS Dock-aware HUD edge docking & native cursor-bounds auto-peek watchdog, flicker-free opaque popover surface, inline `⌘P`/`Ctrl+P` popover shortcut hint, and macOS Python TLS CA auto-bootstrap fixing pricing table verification.
 - **Planned (v0.3+)**:
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
