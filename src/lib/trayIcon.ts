@@ -1,5 +1,6 @@
 import { getPref, setPref } from "./prefs";
 import {
+  DEFAULT_TRAY_ICON_COLOR,
   resolveTrayColors,
   trayIconSignature,
   type TrayColorSpec,
@@ -10,6 +11,7 @@ import {
 } from "./trayIconLogic";
 
 export {
+  DEFAULT_TRAY_ICON_COLOR,
   resolveTrayColors,
   trayIconSignature,
   type TrayColorSpec,
@@ -37,8 +39,8 @@ export function setTrayIconStyle(style: TrayIconStyle) {
 }
 
 export function trayIconColor(): TrayIconColor {
-  const raw = getPref<string>(TRAY_ICON_COLOR_KEY, "auto");
-  return VALID_COLORS.includes(raw as TrayIconColor) ? (raw as TrayIconColor) : "auto";
+  const raw = getPref<string>(TRAY_ICON_COLOR_KEY, DEFAULT_TRAY_ICON_COLOR);
+  return VALID_COLORS.includes(raw as TrayIconColor) ? (raw as TrayIconColor) : DEFAULT_TRAY_ICON_COLOR;
 }
 
 export function setTrayIconColor(color: TrayIconColor) {

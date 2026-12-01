@@ -228,17 +228,59 @@ function renderTrayTemplate(size = 44) {
   return encodePNG(size, buf);
 }
 
+function renderTrayDefault(size = 44) {
+  // 44x44 RGBA PNG matching drawTrayIcon("pulse", "cyan") diagonal gradient (#2DD4BF -> #38BDF8).
+  const buf = Buffer.alloc(size * size * 4);
+  const aa = 2.0 / size;
+  const pulsePts = [
+    [-0.80, 0.0],
+    [-0.416, 0.0],
+    [-0.224, -0.4032],
+    [-0.016, 0.476],
+    [0.208, -0.56],
+    [0.416, 0.0],
+    [0.80, 0.0],
+  ];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = ((y + 0.5) / size) * 2 - 1;
+
+      let minSeg = 9;
+      for (let i = 0; i < pulsePts.length - 1; i++) {
+        minSeg = Math.min(
+          minSeg,
+          distToSegment(nx, ny, pulsePts[i][0], pulsePts[i][1], pulsePts[i + 1][0], pulsePts[i + 1][1]),
+        );
+      }
+      const alpha = 1 - smoothstep(-aa, aa, minSeg - 0.095);
+      if (alpha <= 0) continue;
+
+      const t = Math.max(0, Math.min(1, ((x + 0.5) + (y + 0.5)) / (2 * size)));
+      const idx = (y * size + x) * 4;
+      buf[idx] = Math.round(45 + (56 - 45) * t);
+      buf[idx + 1] = Math.round(212 + (189 - 212) * t);
+      buf[idx + 2] = Math.round(191 + (248 - 191) * t);
+      buf[idx + 3] = Math.min(255, Math.max(0, Math.round(alpha * 255)));
+    }
+  }
+  return encodePNG(size, buf);
+}
+
 const p32 = renderIcon(32);
 const p64 = renderIcon(64);
 const p128 = renderIcon(128);
 const p256 = renderIcon(256);
 const p512 = renderIcon(512);
 const trayTemplate = renderTrayTemplate(44);
+const trayDefault = renderTrayDefault(44);
 
 fs.writeFileSync(path.join(outDir, "32x32.png"), p32);
 fs.writeFileSync(path.join(outDir, "128x128.png"), p128);
 fs.writeFileSync(path.join(outDir, "128x128@2x.png"), p256);
 fs.writeFileSync(path.join(outDir, "tray-template.png"), trayTemplate);
+fs.writeFileSync(path.join(outDir, "tray-default.png"), trayDefault);
 fs.writeFileSync(path.join(outDir, "icon.ico"), buildICO([
   { size: 32, png: p32 },
   { size: 64, png: p64 },

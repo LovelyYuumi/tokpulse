@@ -1,5 +1,6 @@
 export type TrayIconStyle = "pulse" | "ring" | "capsule" | "bars" | "spark" | "dot";
 export type TrayIconColor = "auto" | "health" | "cyan" | "gemini" | "claude" | "amber";
+export const DEFAULT_TRAY_ICON_COLOR: TrayIconColor = "cyan";
 export type TrayDensity = "dual" | "single" | "icon";
 export type TrayHealth = "healthy" | "warn" | "critical" | "neutral";
 

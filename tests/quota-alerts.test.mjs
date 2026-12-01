@@ -176,8 +176,14 @@ test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async 
 });
 
 test("resolveTrayColors and trayIconSignature handle macOS/Windows auto, health, and ring bucketing", async () => {
-  const { resolveTrayColors, trayIconSignature } = await import("../src/lib/trayIconLogic.ts");
+  const { DEFAULT_TRAY_ICON_COLOR, resolveTrayColors, trayIconSignature } = await import("../src/lib/trayIconLogic.ts");
 
+  assert.equal(DEFAULT_TRAY_ICON_COLOR, "cyan");
+  assert.deepEqual(resolveTrayColors(DEFAULT_TRAY_ICON_COLOR, "healthy", false, true), {
+    primary: "#2DD4BF",
+    secondary: "#38BDF8",
+    isTemplate: false,
+  });
   assert.equal(resolveTrayColors("auto", "healthy", false, true).isTemplate, true);
   assert.deepEqual(resolveTrayColors("auto", "healthy", true, false), {
     primary: "#111827",

@@ -1,6 +1,6 @@
 [package]
 name = "tokpulse"
-version = "0.2.2"
+version = "0.2.3"
 description = "TokPulse (脉刻) — Floating HUD & Dashboard for AI Coding Agent Token Usage, Quotas & Speed"
 authors = ["Yuumi"]
 license = "MIT"

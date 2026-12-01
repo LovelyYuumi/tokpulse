@@ -324,9 +324,9 @@ const TRAY_STYLE_OPTIONS: { id: TrayIconStyle; label: () => string }[] = [
 ];
 
 const TRAY_COLOR_OPTIONS: { id: TrayIconColor; label: () => string; swatch: string }[] = [
+  { id: "cyan", label: () => L("青碧信号"), swatch: "linear-gradient(135deg, #2dd4bf, #38bdf8)" },
   { id: "auto", label: () => L("跟随系统"), swatch: "linear-gradient(135deg, #f8fafc 50%, #1e293b 50%)" },
   { id: "health", label: () => L("随额度变色"), swatch: "linear-gradient(135deg, #10b981, #f59e0b 55%, #ef4444)" },
-  { id: "cyan", label: () => L("青碧信号"), swatch: "linear-gradient(135deg, #2dd4bf, #38bdf8)" },
   { id: "gemini", label: () => L("星云紫"), swatch: "linear-gradient(135deg, #8b5cf6, #a78bfa)" },
   { id: "claude", label: () => L("珊瑚暖"), swatch: "linear-gradient(135deg, #eb8566, #f59e0b)" },
   { id: "amber", label: () => L("流光金"), swatch: "linear-gradient(135deg, #f59e0b, #fde047)" },

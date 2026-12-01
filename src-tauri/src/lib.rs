@@ -375,20 +375,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         quit: quit.clone(),
     });
 
-    #[cfg(target_os = "macos")]
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-default.png"))
         .unwrap_or_else(|_| app.default_window_icon().cloned().expect("bundle icon"));
-    #[cfg(not(target_os = "macos"))]
-    let icon = app.default_window_icon().cloned().expect("bundle icon");
 
     let builder = TrayIconBuilder::with_id("main")
         .tooltip("TokPulse")
         .menu(&menu)
-        .show_menu_on_left_click(false);
-    #[cfg(target_os = "macos")]
-    let builder = builder.icon_templated(icon);
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.icon(icon);
+        .show_menu_on_left_click(false)
+        .icon(icon);
 
     builder
         .on_menu_event(move |app, event| match event.id().as_ref() {

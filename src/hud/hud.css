@@ -107,7 +107,15 @@ html, body, #root {
 .hud-pill.is-locked,
 .hud-pill.is-locked:active { cursor: default; }
 
+.hud-minimal-tail {
+  display: inline-grid;
+  align-items: center;
+  justify-items: end;
+  flex: none;
+}
+
 .hud-minimal-right {
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -122,14 +130,11 @@ html, body, #root {
 }
 
 .hud-minimal-actions {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 4px;
+  padding: 2px 0;
   border-radius: 999px;
   background: transparent;
   opacity: 0;

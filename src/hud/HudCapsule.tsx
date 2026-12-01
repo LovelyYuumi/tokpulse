@@ -33,7 +33,7 @@ import { TipWrap } from "../ui/Tooltip";
 import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
 import "./hud.css";
 
-const MINIMAL_W = 380;
+const MINIMAL_W = 408;
 const MINIMAL_H = 52;
 const COMPACT_W = 408;
 const COMPACT_H = 88;
@@ -506,6 +506,18 @@ export function HudCapsule() {
 
   const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
   const displayTps = activeItem ? activeItem.tps : summary.activeTps;
+  const tpsTooltip =
+    displayTps == null
+      ? L("当前模型池今日暂无输出速率样本")
+      : activeItem?.modelTps.length
+        ? L(
+            "当前模型池今日平均输出速率：%@",
+            activeItem.modelTps
+              .slice(0, 3)
+              .map((m) => `${m.name} ${Fmt.tps(m.tps)}`)
+              .join(" · "),
+          )
+        : L("当前工具今日平均输出速率");
   const pctLabel = activeItem
     ? activeItem.remainingPct != null
       ? `${Math.round(activeItem.remainingPct)}%`
@@ -536,89 +548,83 @@ export function HudCapsule() {
           <span className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`} style={{ fontSize: 12 }}>
             {pctLabel}
           </span>
-
-          <div className="hud-minimal-right">
-            {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
-            <span className="hud-stat">{compactStatText}</span>
-            {displayTps != null && <span className="hud-tps-pill">{Fmt.tps(displayTps)}</span>}
-          </div>
-
-          <div className="hud-minimal-actions">
-            {cycleItems.length > 1 && (
-              <>
-                <TipWrap text={L("上一个窗口")}>
-                  <button
-                    type="button"
-                    className="hud-icon-btn is-sm"
-                    aria-label={L("上一个窗口")}
-                    onClick={(e) => {
-                      blurPointer(e);
-                      cycleWindow(-1);
-                    }}
-                  >
-                    <Icon name="chevron.left" size={10} />
-                  </button>
-                </TipWrap>
-                <TipWrap text={L("下一个窗口")}>
-                  <button
-                    type="button"
-                    className="hud-icon-btn is-sm"
-                    aria-label={L("下一个窗口")}
-                    onClick={(e) => {
-                      blurPointer(e);
-                      cycleWindow(1);
-                    }}
-                  >
-                    <Icon name="chevron.right" size={10} />
-                  </button>
-                </TipWrap>
-              </>
-            )}
-            <TipWrap text={hudCfg.locked ? L("已固定在桌面（点击解锁移动）") : L("固定在当前桌面位置（锁定且不贴边）")}>
-              <button
-                type="button"
-                className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
-                aria-pressed={hudCfg.locked}
-                aria-label={hudCfg.locked ? L("解锁移动") : L("固定桌面")}
-                onClick={(e) => {
-                  blurPointer(e);
-                  void toggleLocked();
-                }}
-              >
-                <Icon name="pin" size={10} />
-              </button>
+          {displayTps != null && (
+            <TipWrap text={tpsTooltip}>
+              <span className="hud-tps-pill">{Fmt.tps(displayTps)}</span>
             </TipWrap>
-            <TipWrap text={L("展开详情")}>
-              <button
-                type="button"
-                className="hud-icon-btn is-sm"
-                aria-label={L("展开详情")}
-                onClick={(e) => {
-                  blurPointer(e);
-                  setExpanded(true);
-                }}
-              >
-                <Icon name="maximize" size={10} />
-              </button>
-            </TipWrap>
+          )}
+
+          <div className="hud-minimal-tail">
+            <div className="hud-minimal-right">
+              {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
+              <span className="hud-stat">{compactStatText}</span>
+            </div>
+
+            <div className="hud-minimal-actions">
+              {cycleItems.length > 1 && (
+                <>
+                  <TipWrap text={L("上一个窗口")}>
+                    <button
+                      type="button"
+                      className="hud-icon-btn is-sm"
+                      aria-label={L("上一个窗口")}
+                      onClick={(e) => {
+                        blurPointer(e);
+                        cycleWindow(-1);
+                      }}
+                    >
+                      <Icon name="chevron.left" size={10} />
+                    </button>
+                  </TipWrap>
+                  <TipWrap text={L("下一个窗口")}>
+                    <button
+                      type="button"
+                      className="hud-icon-btn is-sm"
+                      aria-label={L("下一个窗口")}
+                      onClick={(e) => {
+                        blurPointer(e);
+                        cycleWindow(1);
+                      }}
+                    >
+                      <Icon name="chevron.right" size={10} />
+                    </button>
+                  </TipWrap>
+                </>
+              )}
+              <TipWrap text={hudCfg.locked ? L("已固定在桌面（点击解锁移动）") : L("固定在当前桌面位置（锁定且不贴边）")}>
+                <button
+                  type="button"
+                  className={`hud-icon-btn is-sm${hudCfg.locked ? " is-pinned" : ""}`}
+                  aria-pressed={hudCfg.locked}
+                  aria-label={hudCfg.locked ? L("解锁移动") : L("固定桌面")}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    void toggleLocked();
+                  }}
+                >
+                  <Icon name="pin" size={10} />
+                </button>
+              </TipWrap>
+              <TipWrap text={L("展开详情")}>
+                <button
+                  type="button"
+                  className="hud-icon-btn is-sm"
+                  aria-label={L("展开详情")}
+                  onClick={(e) => {
+                    blurPointer(e);
+                    setExpanded(true);
+                  }}
+                >
+                  <Icon name="maximize" size={10} />
+                </button>
+              </TipWrap>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  const tpsTooltip =
-    displayTps == null
-      ? L("当前模型池今日暂无输出速率样本")
-      : activeItem?.modelTps.length
-        ? L(
-            "当前模型池今日平均输出速率：%@",
-            activeItem.modelTps
-              .slice(0, 3)
-              .map((m) => `${m.name} ${Fmt.tps(m.tps)}`)
-              .join(" · "),
-          )
-        : L("当前工具今日平均输出速率");
   const barPct = activeItem?.remainingPct ?? (activeItem && activeItem.todayTokens > 0 ? 100 : 10);
 
   return (
