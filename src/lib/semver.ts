@@ -60,3 +60,13 @@ export function selectReleaseAssetUrl(
 
   return null;
 }
+
+export function shouldRunAutoUpdateCheck(
+  trigger: "startup" | "periodic",
+  lastCheckedAt: number,
+  nowMs: number,
+  intervalMs: number,
+): boolean {
+  if (trigger === "startup") return true;
+  return !(lastCheckedAt > 0 && nowMs - lastCheckedAt < intervalMs);
+}

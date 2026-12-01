@@ -161,7 +161,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
   ```bash
   xattr -dr com.apple.quarantine /Applications/TokPulse.app
   ```
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.4 && git push origin v0.2.4`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.5 && git push origin v0.2.5`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
 
 ---
 
@@ -182,7 +182,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 - **v0.2.1（已发布）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
 - **v0.2.2（已发布）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端零弹窗安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
 - **v0.2.3（已发布）**：悬浮胶囊极简单行模式常驻显示 TPS 速率（悬停与贴边自动半隐不再遮挡，宽度统一为 408px），默认菜单栏/托盘图标配色升级为青碧信号（`#2DD4BF → #38BDF8`，含启动首帧无闪白图标）。
-- **v0.2.4（当前版本）**：移除弹层与主面板底部的「未检测到本地数据」冗长列表；默认启用 Antigravity 周额度并按剩余百分比升序展示菜单栏读数与提示，全端统一取整钳位与过期窗口判定以消除菜单栏与弹窗百分比偏差。
+- **v0.2.4（已发布）**：移除弹层与主面板底部的「未检测到本地数据」冗长列表；默认启用 Antigravity 周额度并按剩余百分比升序展示菜单栏读数与提示，全端统一取整钳位与过期窗口判定以消除菜单栏与弹窗百分比偏差。
+- **v0.2.5（当前版本）**：修复「启动时自动检查更新」被 4 小时后台巡检冷却拦截的问题，每次冷启动延迟 3 秒稳定执行一次静默检查，后台运行仍保持 4 小时周期巡检。
 - **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

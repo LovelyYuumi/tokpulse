@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { call, inTauri } from "./collector";
 import { fetchPlatformInfo, openExternal } from "./native";
 import { getPref, setPref } from "./prefs";
-import { compareSemver, selectReleaseAssetUrl, type ReleaseAsset } from "./semver";
+import { compareSemver, selectReleaseAssetUrl, shouldRunAutoUpdateCheck, type ReleaseAsset } from "./semver";
 
 export const AUTO_UPDATE_CHECK_KEY = "autoCheckUpdates";
 export const DISMISSED_UPDATE_KEY = "dismissedUpdateVersion";
@@ -12,6 +12,7 @@ const RELEASES_API = "https://api.github.com/repos/LovelyYuumi/tokpulse/releases
 const RELEASES_PAGE = "https://github.com/LovelyYuumi/tokpulse/releases";
 // 静态清单不消耗 GitHub API 的 60 次/小时匿名配额，避免 HTTP 403。
 const LATEST_MANIFEST_URL = "https://github.com/LovelyYuumi/tokpulse/releases/latest/download/latest.json";
+const STARTUP_CHECK_DELAY_MS = 3_000;
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const PERIODIC_TICK_MS = 30 * 60 * 1000;
 
@@ -121,7 +122,7 @@ type NativeUpdateHandle = {
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
-  const [currentVersion, setCurrentVersion] = useState("0.2.4");
+  const [currentVersion, setCurrentVersion] = useState("0.2.5");
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +135,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const nativeUpdateRef = useRef<NativeUpdateHandle | null>(null);
   const checkingRef = useRef(false);
+  const currentVersionRef = useRef(currentVersion);
+  currentVersionRef.current = currentVersion;
+  const startupCheckedRef = useRef(false);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -152,12 +156,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
   const checkForUpdate = useCallback(async (manual = false) => {
     if (checkingRef.current) return;
+    startupCheckedRef.current = true;
     checkingRef.current = true;
     setStatus("checking");
     setError(null);
     nativeUpdateRef.current = null;
 
-    let resolvedVersion = currentVersion;
+    let resolvedVersion = currentVersionRef.current;
     if (inTauri) {
       try {
         const { getVersion } = await import("@tauri-apps/api/app");
@@ -311,7 +316,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     } finally {
       checkingRef.current = false;
     }
-  }, [currentVersion]);
+  }, []);
 
   const installUpdate = useCallback(async () => {
     if (!available) return;
@@ -355,18 +360,27 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setPref(DISMISSED_UPDATE_KEY, available.version);
   }, [available]);
 
-  // Silent startup check (6s delay) + periodic 4h re-check while running
+  // Silent cold-start check (3s delay, not blocked by 4h periodic cooldown) + periodic 4h re-check while running
   useEffect(() => {
     if (!autoCheck) return;
-    const maybeCheck = () => {
+    let startupTimer: number | undefined;
+    if (!startupCheckedRef.current) {
+      startupTimer = window.setTimeout(() => {
+        if (startupCheckedRef.current) return;
+        startupCheckedRef.current = true;
+        if (shouldRunAutoUpdateCheck("startup", getPref<number>(LAST_UPDATE_CHECK_KEY, 0), Date.now(), CHECK_INTERVAL_MS)) {
+          void checkForUpdate(false);
+        }
+      }, STARTUP_CHECK_DELAY_MS);
+    }
+    const periodicTimer = window.setInterval(() => {
       const last = getPref<number>(LAST_UPDATE_CHECK_KEY, 0);
-      if (last > 0 && Date.now() - last < CHECK_INTERVAL_MS) return;
-      void checkForUpdate(false);
-    };
-    const startupTimer = window.setTimeout(maybeCheck, 6000);
-    const periodicTimer = window.setInterval(maybeCheck, PERIODIC_TICK_MS);
+      if (shouldRunAutoUpdateCheck("periodic", last, Date.now(), CHECK_INTERVAL_MS)) {
+        void checkForUpdate(false);
+      }
+    }, PERIODIC_TICK_MS);
     return () => {
-      window.clearTimeout(startupTimer);
+      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
       window.clearInterval(periodicTimer);
     };
   }, [autoCheck, checkForUpdate]);
