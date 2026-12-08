@@ -167,7 +167,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 - **v0.2.2 (Released)**: Prevent Python `__pycache__` writes inside signed `.app` bundles (`-B` + `PYTHONDONTWRITEBYTECODE=1`), add a zero-Gatekeeper macOS one-line installer (`scripts/install-macos.sh`), and ship custom macOS DMGs containing `安装说明.txt`.
 - **v0.2.3 (Released)**: Always-visible TPS pill in minimal HUD mode (preserved on hover and docked auto-peek at unified 408px width) and cyan-teal (`#2DD4BF → #38BDF8`) default tray/menu-bar icon including zero-flash startup icon.
 - **v0.2.4 (Released)**: Remove the noisy "No local data found" tool list from both the Popover and Main Panel; enable Antigravity weekly quota by default with lowest-remaining-first ordering in the menu bar and tooltip, and unify percentage clamping/rounding and expired-window staleness checks across all surfaces.
-- **v0.2.5 (Current)**: Decouple cold-start update checks from the 4-hour periodic cooldown so launching the app always performs one silent check after 3s while keeping the 4-hour background interval.
+- **v0.2.5 (Released)**: Decouple cold-start update checks from the 4-hour periodic cooldown so launching the app always performs one silent check after 3s while keeping the 4-hour background interval.
+- **v0.2.6 (Current)**: Rebuild the tray popover as a 760×840 two-column mini dashboard (every tool card open by default with aligned tops, star/per-card copy removed) plus a persistent daily quota-burn section (today's percentage, 7-day mini bars, expandable remaining trend); the quota curve page now respects the Tools & Quota toggles and remembers the selected tool.
 - **Planned (v0.3+)**:
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
