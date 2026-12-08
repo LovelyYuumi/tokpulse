@@ -6,6 +6,24 @@ export type QuotaHistoryTool = "Claude Code" | "Codex" | "Antigravity";
 
 export const QUOTA_HISTORY_TOOLS: QuotaHistoryTool[] = ["Claude Code", "Codex", "Antigravity"];
 
+/**
+ * 额度曲线工具 ↔ 设置页「工具与额度」里的卡片开关（即 src/cards/*.tsx 的 visibleKey）。
+ * 卡片默认都开着（visibleDefault: true），关掉就应该从额度曲线里一并消失。
+ */
+export const QUOTA_TOOL_CARD_KEY: Record<QuotaHistoryTool, string> = {
+  "Claude Code": "showClaude",
+  Codex: "showCodex",
+  Antigravity: "showGemini",
+};
+
+/** 额度账本里的工具 id（CycleSection 的 CYCLE_TOOL_ORDER）↔ 同一组卡片开关。 */
+export const LEDGER_TOOL_CARD_KEY: Record<string, string> = {
+  claude: "showClaude",
+  codex: "showCodex",
+  antigravity: "showGemini",
+  grok: "showGrok",
+};
+
 export const ANTIGRAVITY_WINDOWS = [
   { id: "antigravity-gemini-weekly", title: "Gemini 周" }, // l10n-ignore
   { id: "antigravity-3p-weekly", title: "Claude/GPT 周" }, // l10n-ignore
@@ -108,6 +126,79 @@ function windowValue(window: string, point: QuotaHistoryPoint, tool: QuotaHistor
     return undefined;
   }
   return window === WINDOW_CODEX_WEEK ? point.codexWeekRemaining : undefined;
+}
+
+/**
+ * 挑默认工具：记住的上次选择优先（重新打开还是那个工具），
+ * 其次挑真的采到过额度读数的（免得一进来是空图），最后退回列表第一个。
+ */
+export function pickQuotaTool<T>(
+  candidates: readonly T[],
+  preferred: T | null | undefined,
+  hasReadings: (tool: T) => boolean,
+): T | null {
+  if (candidates.length === 0) return null;
+  if (preferred != null && candidates.includes(preferred)) return preferred;
+  return candidates.find(hasReadings) ?? candidates[0];
+}
+
+/** 这批快照里有没有该工具的剩余额度读数——用来给默认选中的工具挑一个「有东西可看」的。 */
+export function toolHasQuotaReadings(points: QuotaHistoryPoint[], tool: QuotaHistoryTool): boolean {
+  const windows = windowNames(tool);
+  return points.some(point => windows.some(window => windowValue(window, point, tool) !== undefined));
+}
+
+/** 弹层用的每日额度摘要：panel 算好随快照发布，popover 零计算直接渲染。 */
+export interface QuotaDailySparkPoint {
+  /** 整小时 Unix 秒。 */
+  t: number;
+  /** 剩余额度 %。 */
+  v: number;
+}
+
+export interface QuotaDailyWindowSummary {
+  window: string;
+  /** 新 → 旧，最多 7 天。 */
+  days: QuotaDailyConsumption[];
+  /** 每小时末值的剩余走势，升序，最多 168 点。 */
+  spark: QuotaDailySparkPoint[];
+}
+
+export interface QuotaDailyToolSummary {
+  tool: QuotaHistoryTool;
+  windows: QuotaDailyWindowSummary[];
+}
+
+export interface QuotaDailySummary {
+  generatedAt: number;
+  tools: QuotaDailyToolSummary[];
+}
+
+/**
+ * 把 7 天分钟级快照压成弹层摘要：每工具每窗口的每日消耗 % + 小时级剩余走势。
+ * 只收录真的有读数的窗口；全空时 tools 为空，弹层整块隐藏。
+ */
+export function buildQuotaDailySummary(points: QuotaHistoryPoint[], now = Date.now() / 1000): QuotaDailySummary {
+  const sorted = [...points].sort((a, b) => a.timestamp - b.timestamp);
+  const tools: QuotaDailyToolSummary[] = [];
+  for (const tool of QUOTA_HISTORY_TOOLS) {
+    const daily = dailyConsumption(sorted, tool);
+    const windows: QuotaDailyWindowSummary[] = [];
+    for (const window of windowNames(tool)) {
+      const days = daily.filter(row => row.window === window).slice(0, 7);
+      // 同一小时只留最后一个读数：7 天 ≤168 点，够画 sparkline，快照体积可控
+      const byHour = new Map<number, number>();
+      for (const point of sorted) {
+        const value = windowValue(window, point, tool);
+        if (value !== undefined) byHour.set(Math.floor(point.timestamp / 3600), value);
+      }
+      if (days.length === 0 && byHour.size === 0) continue;
+      const spark = [...byHour.entries()].sort((a, b) => a[0] - b[0]).map(([hour, v]) => ({ t: hour * 3600, v }));
+      windows.push({ window, days, spark });
+    }
+    if (windows.length > 0) tools.push({ tool, windows });
+  }
+  return { generatedAt: Math.floor(now), tools };
 }
 
 /** 平台期压缩：保留每次数值变化的前后两点和首尾两点，阶梯线画出来完全一样，点数少很多。 */

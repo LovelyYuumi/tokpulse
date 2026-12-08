@@ -3,10 +3,12 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import * as Fmt from "../../lib/fmt";
 import { data, L } from "../../lib/i18n";
+import { usePrefsVersion } from "../../lib/prefs";
 import { Card, HStack, Spacer, VStack } from "../../ui/kit";
 import { fill, fs, rgba, T, Theme, type RGB } from "../../ui/theme";
 import { MONO, oneLine, ROUNDED, WidestOf } from "./chartKit";
 import { ANTIGRAVITY_WINDOWS } from "./projection";
+import { ledgerToolEnabled } from "./toolSelection";
 import { cycleCostLabel, cycleDurationDays, deviceBreakdown, projectedCost, projectedTotal, type QuotaCycle, type QuotaDetailSnapshot } from "../../lib/quotaDetail";
 
 const COLLAPSED_CYCLE_LIMIT = 8;
@@ -223,13 +225,17 @@ function CompletedCycles({
 }
 
 export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
+  // 「工具与额度」里的开关一变，这里也要跟着重新筛
+  usePrefsVersion();
   const [cycleTool, setCycleTool] = useState<string | null>(null);
   const [antigravityWindow, setAntigravityWindow] = useState(ANTIGRAVITY_WINDOWS[0].id);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const payload = detail.payload;
   const allCycles = payload?.cycles ?? [];
   const present = new Set(allCycles.map((cycle) => cycle.tool));
-  const cycleTools = CYCLE_TOOL_ORDER.filter((tool) => present.has(tool));
+  const presentTools = CYCLE_TOOL_ORDER.filter((tool) => present.has(tool));
+  // 关掉的工具不再出周期卡片，也不再跟它的「还没有周额度卡片」提示
+  const cycleTools = presentTools.filter(ledgerToolEnabled);
   const visibleTools = cycleTool && cycleTools.includes(cycleTool) ? [cycleTool] : cycleTools;
   const antigravityWindows = ANTIGRAVITY_WINDOWS.filter(window => allCycles.some(cycle => cycle.tool === "antigravity" && cycle.window_id === window.id));
   const selectedAntigravityWindow = antigravityWindows.find(window => window.id === antigravityWindow)?.id ?? antigravityWindows[0]?.id;
@@ -287,6 +293,9 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
     return null;
   };
 
+  // 有周期数据、但相关工具全被关掉：整块不占位
+  if (payload && presentTools.length > 0 && cycleTools.length === 0) return null;
+
   return (
     <VStack gap={10}>
       <HStack gap={10} align="baseline">
@@ -315,7 +324,7 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
         visibleTools.map(group)
       )}
       {cycleTool === null &&
-        (payload?.missing ?? []).map((tool) => (
+        (payload?.missing ?? []).filter(ledgerToolEnabled).map((tool) => (
           <span key={tool} style={{ fontSize: fs(9), color: T.tertiary }}>
             {missingHint(tool)}
           </span>

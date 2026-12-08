@@ -2,8 +2,8 @@
 // 周额度周期 → 额度轨迹（剩余额度阶梯线 / 长跨度每日 token 柱状图）→ 每天用了多少额度 → 最近额度变化 → 模型活动标记。
 import { useEffect, useMemo, useState } from "react";
 import { L } from "../lib/i18n";
-import { usePrefsVersion } from "../lib/prefs";
-import { quotaHistoryPointsSince, useQuotaHistory } from "../lib/quotaHistory";
+import { usePref, usePrefsVersion } from "../lib/prefs";
+import { quotaHistoryPointsSince, useQuotaHistory, type QuotaHistoryPoint } from "../lib/quotaHistory";
 import { useUsageStore } from "../lib/store";
 import { Card, HStack, VStack } from "../ui/kit";
 import { fs, T } from "../ui/theme";
@@ -20,7 +20,8 @@ import {
   toolTint,
 } from "./quotaHistory/curveSections";
 import { loadQuotaDetail, useQuotaDetail } from "./quotaHistory/detail";
-import { ANTIGRAVITY_WINDOWS, dailyConsumption, projectQuotaHistory, QUOTA_HISTORY_TOOLS, type QuotaHistoryTool } from "./quotaHistory/projection";
+import { ANTIGRAVITY_WINDOWS, dailyConsumption, pickQuotaTool, projectQuotaHistory, QUOTA_HISTORY_TOOLS, toolHasQuotaReadings, type QuotaHistoryTool } from "./quotaHistory/projection";
+import { QUOTA_HISTORY_TOOL_KEY, quotaToolEnabled } from "./quotaHistory/toolSelection";
 import { QuotaHistoryChart } from "./quotaHistory/QuotaChart";
 
 /** 跨度（小时）。 */
@@ -69,11 +70,13 @@ const selectStyle = {
 
 function Controls({
   tool,
+  tools,
   setTool,
   span,
   setSpan,
 }: {
   tool: QuotaHistoryTool;
+  tools: QuotaHistoryTool[];
   setTool: (tool: QuotaHistoryTool) => void;
   span: QuotaHistorySpan;
   setSpan: (span: QuotaHistorySpan) => void;
@@ -86,11 +89,17 @@ function Controls({
         <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{daily ? L("按天聚合 · 真实 token 消耗") : L("按分钟聚合 · 剩余额度")}</span>
       </VStack>
       <HStack gap={10} style={{ flexWrap: "wrap" }}>
-        {!daily && (
-          <select aria-label={L("额度轨迹")} value={tool} onChange={event => setTool(event.target.value as QuotaHistoryTool)} style={{ ...selectStyle, width: 136 }}>
-            {QUOTA_HISTORY_TOOLS.map(value => <option key={value} value={value}>{value}</option>)}
-          </select>
-        )}
+        {!daily &&
+          (tools.length > 1 ? (
+            <select aria-label={L("额度轨迹")} value={tool} onChange={event => setTool(event.target.value as QuotaHistoryTool)} style={{ ...selectStyle, width: 136 }}>
+              {tools.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+          ) : (
+            // 只剩一个工具（其余在「工具与额度」里关掉了）就不给下拉框，直接当标题用
+            <span style={{ ...selectStyle, display: "inline-flex", alignItems: "center", border: "1px solid transparent", fontWeight: 600 }}>
+              {tool}
+            </span>
+          ))}
         <MiniSegmented width={tool === "Antigravity" ? 148 : 216} value={span} onChange={setSpan}
           options={SPANS.filter(value => tool !== "Antigravity" || !showsDailyTokens(value)).map((value) => ({ value, label: spanLabel(value) }))} />
       </HStack>
@@ -98,8 +107,7 @@ function Controls({
   );
 }
 
-function QuotaCurveSection({ tool, span }: { tool: QuotaHistoryTool; span: QuotaHistorySpan }) {
-  const points = useQuotaHistory();
+function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; span: QuotaHistorySpan; points: QuotaHistoryPoint[] }) {
   const [antigravityWindow, setAntigravityWindow] = useState(ANTIGRAVITY_WINDOWS[0].title);
   const selectedWindow = tool === "Antigravity" ? antigravityWindow : undefined;
   const now = Date.now() / 1000;
@@ -144,12 +152,27 @@ function QuotaCurveSection({ tool, span }: { tool: QuotaHistoryTool; span: Quota
 }
 
 export default function QuotaHistoryPage() {
-  usePrefsVersion();
+  const prefsVersion = usePrefsVersion();
   // 每次刷新后重渲染一次，让横轴的「现在」跟着走
   useUsageStore();
   const detail = useQuotaDetail();
-  const [tool, setTool] = useState<QuotaHistoryTool>("Claude Code");
+  const points = useQuotaHistory();
+  const [pickedTool, setPickedTool] = usePref<QuotaHistoryTool | null>(QUOTA_HISTORY_TOOL_KEY, null);
   const [span, setSpan] = useState<QuotaHistorySpan>(24);
+
+  // 「工具与额度」里关掉的工具不出现在额度曲线里；全关了就退回完整列表，免得整页变空。
+  // getPref 不是响应式的，靠 prefsVersion 触发重算。
+  const tools = useMemo(
+    () => {
+      const enabled = QUOTA_HISTORY_TOOLS.filter(quotaToolEnabled);
+      return enabled.length > 0 ? enabled : QUOTA_HISTORY_TOOLS;
+    },
+    [prefsVersion],
+  );
+  const tool = useMemo(
+    () => pickQuotaTool(tools, pickedTool, (candidate: QuotaHistoryTool) => toolHasQuotaReadings(points, candidate)) ?? QUOTA_HISTORY_TOOLS[0],
+    [tools, pickedTool, points],
+  );
 
   useEffect(() => {
     loadQuotaDetail(true);
@@ -164,8 +187,8 @@ export default function QuotaHistoryPage() {
   return (
     <VStack gap={13}>
       <CycleSection detail={detail} />
-      <Controls tool={tool} setTool={setTool} span={span} setSpan={setSpan} />
-      {showsDailyTokens(span) ? <DailyTokensSection points={recentDaily} /> : <QuotaCurveSection tool={tool} span={span} />}
+      <Controls tool={tool} tools={tools} setTool={setPickedTool} span={span} setSpan={setSpan} />
+      {showsDailyTokens(span) ? <DailyTokensSection points={recentDaily} /> : <QuotaCurveSection tool={tool} span={span} points={points} />}
       <span style={{ fontSize: fs(9.5), color: T.tertiary }}>
         {showsDailyTokens(span)
           ? L("长跨度画的是每日真实 token 消耗，已合并所有设备的账本（CLI 清理旧日志也不缩水）；额度百分比快照只保留 7 天，画不了这么长。")
