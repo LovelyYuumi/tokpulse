@@ -44,7 +44,7 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
   - `CommandOrControl+P`: Toggle **Status Bar / Tray Popover**
   - `CommandOrControl+Shift+H`: Toggle floating HUD capsule
 - **macOS Menu Bar Readout & Antigravity Quotas**: Runs as a pure menu bar app (`LSUIElement`, no Dock icon); display Claude, Codex, Antigravity (`5h`, `Week`, `3P 5h`, `3P Week`), Kimi, or Grok quota % or token usage right beside the template icon. On Windows, hover the tray icon for full breakdown.
-- **468×680 Progressive-Disclosure Popover**: Left-click the tray/menu-bar icon or press `CommandOrControl+P` to open a single-column frosted popover anchored near the tray icon (`Esc` to hide, `R` to refresh). **Starred tools jump to the top and open directly in full detail.**
+- **760×840 Two-Column Popover**: Left-click the tray/menu-bar icon or press `CommandOrControl+P` to open a two-column frosted popover anchored near the tray icon (`Esc` to hide, `R` to refresh). **Every tool card opens in full detail by default**, with a persistent daily quota-burn section (today's percentage + 7-day mini bars) below the cards.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
 ### 3. Warm Persistent Collector Engine

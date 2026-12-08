@@ -96,20 +96,20 @@ export default function GuidePage() {
           <div className="guide-mockup" aria-hidden="true">
             <div className="guide-mock-popover">
               <div className="guide-mock-row">
-                <Icon name="star.fill" size={10} color={rgba(Theme.orange)} />
+                <Icon name="square.grid.2x2" size={10} color={rgba(Theme.orange)} />
                 <div className="guide-mock-track">
                   <div className="guide-mock-fill" style={{ width: "68%", background: rgba(Theme.gemini) }} />
                 </div>
               </div>
               <div className="guide-mock-row">
-                <Icon name="star.fill" size={10} color="var(--text-tertiary)" />
+                <Icon name="chart.xyaxis.line" size={10} color="var(--text-tertiary)" />
                 <div className="guide-mock-track">
                   <div className="guide-mock-fill" style={{ width: "92%", background: rgba(Theme.codex) }} />
                 </div>
               </div>
             </div>
           </div>
-          <span className="guide-surface-meta">{L("星标直展 · 一键速览")}</span>
+          <span className="guide-surface-meta">{L("双列全展 · 一键速览")}</span>
         </div>
 
         <div className="guide-surface-card">
@@ -161,7 +161,7 @@ export default function GuidePage() {
 
       {/* 8 Icon Tiles */}
       <div className="guide-mosaic">
-        <FeatureTile icon="star.fill" tint={Theme.orange} title={L("星标置顶")} sub={L("弹层直接展开详情")} />
+        <FeatureTile icon="square.grid.2x2" tint={Theme.orange} title={L("双列仪表盘")} sub={L("弹层全卡同屏直展")} />
         <FeatureTile icon="bell" tint={Theme.cyan} title={L("主动提醒")} sub={L("低额预警 · 满血恢复")} />
         <FeatureTile icon="pin" tint={Theme.orange} title={L("贴边与锁位")} sub={L("左右贴边 · 防误触固定")} />
         <FeatureTile icon="eye.off" tint={Theme.gemini} title={L("隐私脱敏")} sub={L("一键隐藏账号与邮箱")} />
