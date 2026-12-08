@@ -820,7 +820,9 @@ function normalizeSettingsTab(raw: unknown): SettingsTab {
 }
 
 function Panel({ ready }: { ready: boolean }) {
-  const [mode, setMode] = useState<PanelMode>("cards");
+  const [mode, setMode] = useState<PanelMode>(() =>
+    new URLSearchParams(window.location.search).get("page") === "quotaHistory" ? "quotaHistory" : "cards",
+  );
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [range, setRange] = useState<RangeKey>(() => {
     const value = new URLSearchParams(window.location.search).get("range") as RangeKey;
@@ -865,9 +867,16 @@ function Panel({ ready }: { ready: boolean }) {
             if (event.payload) setSettingsTab(normalizeSettingsTab(event.payload));
             setMode("settings");
           }),
-          listen<RangeKey | null>("tokpulse://open-home", (event) => {
-            setMode("cards");
-            if (event.payload && DISPLAY_RANGES.includes(event.payload)) setRange(event.payload);
+          listen<RangeKey | { range?: RangeKey | null; page?: string } | null>("tokpulse://open-home", (event) => {
+            const payload = event.payload;
+            // 旧负载是纯 RangeKey；带 page 的新负载是对象（弹层「查看完整曲线」跳额度曲线页）
+            if (payload && typeof payload === "object") {
+              setMode(payload.page === "quotaHistory" ? "quotaHistory" : "cards");
+              if (payload.range && DISPLAY_RANGES.includes(payload.range)) setRange(payload.range);
+            } else {
+              setMode("cards");
+              if (payload && DISPLAY_RANGES.includes(payload)) setRange(payload);
+            }
           }),
         ]);
         if (disposed) listeners.forEach((unlisten) => unlisten());

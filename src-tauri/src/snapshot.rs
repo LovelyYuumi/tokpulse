@@ -13,6 +13,9 @@ pub struct UsageState {
     pub refreshing: bool,
     #[serde(default)]
     pub source: Option<String>,
+    /// Daily quota-burn summary computed by the panel; followers render it as-is.
+    #[serde(default)]
+    pub quota_daily: Option<Value>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -102,5 +105,26 @@ mod tests {
         assert_eq!(store.read().state.usage, Some(usage));
         assert_eq!(store.read().state.updated_at, Some(1234));
         assert!(!store.read().state.refreshing);
+    }
+
+    #[test]
+    fn quota_daily_round_trips_and_defaults_to_none_for_older_payloads() {
+        let legacy = serde_json::json!({
+            "usage": { "codex": { "tokens": 1 } },
+            "error": null,
+            "updated_at": 42,
+            "refreshing": false
+        });
+        let decoded: UsageState = serde_json::from_value(legacy).unwrap();
+        assert!(decoded.quota_daily.is_none());
+
+        let summary = serde_json::json!({ "generatedAt": 42, "tools": [] });
+        let store = SnapshotStore::default();
+        let snapshot = store.publish(UsageState {
+            quota_daily: Some(summary.clone()),
+            ..Default::default()
+        });
+        let encoded = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(encoded["state"]["quota_daily"], summary);
     }
 }

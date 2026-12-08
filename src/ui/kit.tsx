@@ -61,6 +61,9 @@ export function Tip({ text, children }: { text?: string | null; children: ReactN
 
 export const CardHeadTrailing = createContext<ReactNode>(null);
 
+/** 弹层抽屉的紧凑模式：外层卡片头已有名称/总量/成本，抽屉内去重复、指标压成迷你网格。 */
+export const CompactCards = createContext(false);
+
 export function CardHead({
   title,
   tint,
@@ -73,6 +76,36 @@ export function CardHead({
   trailing?: ReactNode;
 }) {
   const provided = useContext(CardHeadTrailing);
+  const compact = useContext(CompactCards);
+  const tail = trailing ?? provided;
+  // 紧凑模式：名称外层卡片头已有，只留会话数徽章与尾部按钮
+  if (compact) {
+    if (sessions <= 0 && tail == null) return null;
+    return (
+      <HStack gap={8}>
+        {sessions > 0 && (
+          <span
+            style={{
+              fontSize: fs(9.5),
+              fontWeight: 600,
+              fontFamily: MONO,
+              color: rgba(tint),
+              padding: "1px 6px",
+              borderRadius: 5,
+              border: `1px solid ${rgba(tint, 0.28)}`,
+              background: rgba(tint, 0.1),
+              flexShrink: 0,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {L("%@ 会话", sessions)}
+          </span>
+        )}
+        <Spacer />
+        {tail}
+      </HStack>
+    );
+  }
   return (
     <HStack gap={8}>
       <span
@@ -113,6 +146,8 @@ export function CardHead({
 }
 
 export function CostHeadline({ value, caption }: { value: string; caption: string }) {
+  // 紧凑模式：总量外层卡片头已有，不重复
+  if (useContext(CompactCards)) return null;
   return (
     <HStack gap={8} align="baseline">
       <span style={{ fontFamily: DISPLAY, fontSize: fs(23), fontWeight: 700, color: T.primary, fontVariantNumeric: "tabular-nums", letterSpacing: -0.5 }}>
@@ -138,6 +173,35 @@ export const metric = (icon: string, label: string, value: string, help?: string
 });
 
 export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
+  const compact = useContext(CompactCards);
+  // 紧凑模式：单行 label:value，双列卡片下密度最高
+  if (compact) {
+    return (
+      <TipWrap text={m.help}>
+        <div
+          data-metric={JSON.stringify([m.icon, m.label])}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+            minWidth: 0,
+            padding: "4px 8px",
+            borderRadius: 6,
+            background: "var(--bg-panel-inset)",
+          }}
+        >
+          <span style={{ fontSize: fs(8.5), color: T.tertiary, display: "flex", alignItems: "center", gap: 3, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <Icon name={m.icon} size={fs(8.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
+            {m.label}
+          </span>
+          <span style={{ fontSize: fs(10.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+            {m.value}
+          </span>
+        </div>
+      </TipWrap>
+    );
+  }
   return (
     <TipWrap text={m.help}>
       <div
@@ -148,18 +212,18 @@ export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
           justifyContent: "space-between",
           gap: 8,
           minWidth: 0,
-          padding: "8px 10px",
-          borderRadius: 9,
+          padding: compact ? "5px 8px" : "8px 10px",
+          borderRadius: compact ? 7 : 9,
           background: "var(--bg-panel-inset)",
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: fs(9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
-            <Icon name={m.icon} size={fs(9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
+        <div style={{ display: "flex", flexDirection: "column", gap: compact ? 1 : 2, minWidth: 0 }}>
+          <span style={{ fontSize: fs(compact ? 8.5 : 9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
+            <Icon name={m.icon} size={fs(compact ? 9 : 9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
             {m.label}
             {m.help && <Icon name="info.circle" size={fs(8)} strokeWidth={2} />}
           </span>
-          <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
+          <span style={{ fontSize: fs(compact ? 11 : 12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
             {m.value}
           </span>
         </div>
@@ -190,6 +254,29 @@ function Ring({ value, tint, size, line }: { value: number; tint: RGB; size: num
 }
 
 export function RingMetricCell({ value, label, tint }: { value: number; label: string; tint: RGB }) {
+  const compact = useContext(CompactCards);
+  // 紧凑模式：圆环纯装饰，改单行百分比
+  if (compact) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+          minWidth: 0,
+          padding: "4px 8px",
+          borderRadius: 6,
+          background: "var(--bg-panel-inset)",
+        }}
+      >
+        <span style={{ fontSize: fs(8.5), color: T.tertiary, whiteSpace: "nowrap" }}>{label}</span>
+        <span style={{ fontSize: fs(10.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+          {Math.round(value)}%
+        </span>
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -215,13 +302,21 @@ export function RingMetricCell({ value, label, tint }: { value: number; label: s
 }
 
 export function MetricGrid({ top = [], hit = 0, extra = [], tint }: { top?: Metric[]; hit?: number; extra?: Metric[]; tint: RGB }) {
+  const compact = useContext(CompactCards);
   const cells = [
     ...top.map((m) => ({ id: `metric:${JSON.stringify([m.icon, m.label])}`, metric: m })),
     ...(hit > 0 ? [{ id: "cache-hit", metric: null }] : []),
     ...extra.map((m) => ({ id: `metric:${JSON.stringify([m.icon, m.label])}`, metric: m })),
   ];
   return (
-    <div data-metric-grid style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 7 }}>
+    <div
+      data-metric-grid
+      style={{
+        display: "grid",
+        gridTemplateColumns: compact ? "repeat(auto-fit, minmax(150px, 1fr))" : "minmax(0, 1fr) minmax(0, 1fr)",
+        gap: compact ? 5 : 7,
+      }}
+    >
       {cells.map((cell) =>
         cell.metric ? (
           <MetricCell key={cell.id} m={cell.metric} tint={tint} />

@@ -1027,3 +1027,12 @@
 "打开状态栏弹层 (%@)" = "Open Tray Popover (%@)";
 "已自动识别 %@ 款工具 · 右键悬浮胶囊可切极简/双行" = "Detected %@ tools · Right-click HUD to switch Minimal/Detailed";
 "开关弹层" = "Toggle";
+"每日额度消耗" = "Daily quota burn";
+"近 7 天" = "Last 7 days";
+"今日 %@" = "Today %@";
+"7 天剩余走势" = "7-day remaining trend";
+"暂无额度快照" = "No quota snapshots yet";
+"查看完整曲线" = "View full curves";
+"双列全展 · 一键速览" = "Two columns, all cards open";
+"双列仪表盘" = "Two-column dashboard";
+"弹层全卡同屏直展" = "Every card open in the popover";

@@ -1,4 +1,5 @@
 import type { Usage } from "./types";
+import type { QuotaDailySummary } from "../pages/quotaHistory/projection";
 
 export interface SharedUsageState {
   usage: Usage | null;
@@ -6,6 +7,8 @@ export interface SharedUsageState {
   updated_at: number | null;
   refreshing: boolean;
   source?: "cache" | "local" | "live";
+  /** panel 算好的每日额度消耗摘要（弹层直接渲染，不读文件）。 */
+  quota_daily?: QuotaDailySummary | null;
 }
 
 export interface UsageSnapshot {

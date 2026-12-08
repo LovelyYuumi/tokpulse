@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
 import { summarizeTelemetry, type HealthLevel } from "../hud/hudMetrics";
-import { cardTokens, pinnedToolIds, sortedUsageCards, togglePinTool } from "../lib/cardOrder";
+import { cardTokens, pinnedToolIds, sortedUsageCards } from "../lib/cardOrder";
 import { call, inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
 import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold, setHudVisible } from "../lib/hudPrefs";
@@ -18,7 +18,8 @@ import { hidePopover, openMainWindow, openSettingsWindow } from "../lib/surface"
 import { DISPLAY_RANGES, type RangeKey } from "../lib/types";
 import { fetchSharedUpdateState, requestUpdateAction, type SharedUpdateState } from "../lib/updater";
 import { Icon, TokPulseLogo } from "../ui/Icon";
-import { CardHeadTrailing } from "../ui/kit";
+import { QuotaDailySection } from "./QuotaDailySection";
+import { CompactCards } from "../ui/kit";
 import { TipWrap } from "../ui/Tooltip";
 import { fs, rgba, T, Theme } from "../ui/theme";
 import "./popover.css";
@@ -84,14 +85,12 @@ export function PopoverApp() {
   const [updateState, setUpdateState] = useState<SharedUpdateState | null>(null);
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
   const [copyFooter, setCopyFooter] = useState(false);
-  const [copiedTool, setCopiedTool] = useState<string | null>(null);
   const copyTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const masked = privacyMaskEnabled();
   const welcomeDismissed = getPref<boolean>(POPOVER_WELCOME_DISMISSED_KEY, false);
   const pinned = pinnedToolIds();
-  const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
 
   useEffect(() => {
     loadQuotaDetail(false, true);
@@ -195,40 +194,13 @@ export function PopoverApp() {
     setOpenOverrides((prev) => ({ ...prev, [id]: !currentlyOpen }));
   };
 
-  const handleTogglePin = (id: string) => {
-    togglePinTool(id);
-    setOpenOverrides((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  };
-
   const copySummaryImage = async () => {
     if (!usage) return;
     const { copyUsageImage, currentShareVisibility } = await import("../lib/share");
     if (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated)) {
-      setCopiedTool(null);
       setCopyFooter(true);
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopyFooter(false), 1600);
-    }
-  };
-
-  const copySingleCard = async (spec: CardSpec) => {
-    if (!usage) return;
-    const { copySingleToolImage, currentShareVisibility } = await import("../lib/share");
-    let targetRange = range;
-    if (spec.id === "grok-bot") {
-      const { grokBotDisplay } = await import("../cards/grok");
-      targetRange = grokBotDisplay(usage, range).key;
-    }
-    if (await copySingleToolImage(spec.id, usage, targetRange, currentShareVisibility(), lastUpdated)) {
-      setCopyFooter(false);
-      setCopiedTool(spec.id);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopiedTool(null), 1600);
     }
   };
 
@@ -443,9 +415,14 @@ export function PopoverApp() {
               {L("今日暂无活跃工具数据")}
             </div>
           ) : (
-            ordered.map((spec) => {
-              const isPinned = pinnedSet.has(spec.id);
-              const isOpen = openOverrides[spec.id] ?? isPinned;
+            <div className="popover-grid">
+              {[ordered.slice(0, Math.ceil(ordered.length / 2)), ordered.slice(Math.ceil(ordered.length / 2))]
+                .filter((col) => col.length > 0)
+                .map((col, ci) => (
+                  <div key={ci} className="popover-col">
+                    {col.map((spec) => {
+              // 默认全部展开：打开弹层即见所有卡片详情，各卡独立收起/展开
+              const isOpen = openOverrides[spec.id] ?? true;
               const m = metricsById.get(spec.id);
               const tokens = m ? m.todayTokens : cardTokens(spec.id, usage, range);
               const cost = m?.todayCost ?? 0;
@@ -455,50 +432,11 @@ export function PopoverApp() {
                   ? [{ id: "q", label: m.quotaLabel || L("额度"), remainingPct: m.remainingPct, reset: m.reset, health: m.health }]
                   : [];
               const quotaRows = windows.length ? windows : fallbackQuota;
-              const done = copiedTool === spec.id;
-
-              const copyBtn = safe(() => spec.copyable?.(ctx!) ?? true, false) ? (
-                <TipWrap text={done ? L("已复制图片") : L("复制此工具用量图")}>
-                  <button
-                    type="button"
-                    className="plain"
-                    onClick={() => void copySingleCard(spec)}
-                    style={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: 6,
-                      flex: "none",
-                      display: "grid",
-                      placeItems: "center",
-                      border: "1px solid var(--border-subtle)",
-                      background: done ? rgba(spec.tint, 0.16) : "var(--bg-panel-inset)",
-                      color: done ? rgba(spec.tint) : T.tertiary,
-                    }}
-                  >
-                    <Icon name={done ? "checkmark" : "photo.on.rectangle"} size={fs(9.5)} strokeWidth={2.4} />
-                  </button>
-                </TipWrap>
-              ) : null;
 
               return (
                 <div key={`${spec.id}:${range}`} className="pop-card">
                   <span className="pop-card-strip" style={{ background: rgba(spec.tint, 0.92) }} aria-hidden="true" />
                   <div className="pop-card-head">
-                    <TipWrap text={isPinned ? L("取消置顶") : L("置顶常用工具")}>
-                      <button
-                        type="button"
-                        className={`pop-pin-btn${isPinned ? " pinned" : ""}`}
-                        aria-pressed={isPinned}
-                        aria-label={isPinned ? L("取消置顶") : L("置顶常用工具")}
-                        onClick={(e) => {
-                          blurPointer(e);
-                          handleTogglePin(spec.id);
-                        }}
-                      >
-                        <Icon name="star.fill" size={11} />
-                      </button>
-                    </TipWrap>
-
                     <button
                       type="button"
                       className="pop-expand-trigger"
@@ -548,15 +486,20 @@ export function PopoverApp() {
 
                   {isOpen && (
                     <div className="pop-drawer">
-                      <CardHeadTrailing.Provider value={copyBtn}>
+                      <CompactCards.Provider value={true}>
                         {safe(() => spec.render(ctx!), <span style={{ color: T.tertiary, fontSize: fs(10) }}>{L("暂无数据")}</span>)}
-                      </CardHeadTrailing.Provider>
+                      </CompactCards.Provider>
                     </div>
                   )}
                 </div>
               );
-            })
+                    })}
+                  </div>
+                ))}
+            </div>
           )}
+
+          <QuotaDailySection />
 
           <div style={{ fontSize: fs(9.5), color: T.tertiary, textAlign: "center", opacity: 0.78 }}>
             {L("成本按公开 API 单价估算，非订阅实付")}

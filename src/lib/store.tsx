@@ -5,6 +5,8 @@ import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { usePrefsVersion } from "./prefs";
 import { newerSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
+import { loadQuotaHistory, quotaHistoryPoints, subscribeQuotaHistory } from "./quotaHistory";
+import { buildQuotaDailySummary, type QuotaDailySummary } from "../pages/quotaHistory/projection";
 import { readTokeiFile, writeTokeiFile } from "./native";
 import { withShortcutTooltip } from "./shortcutFormat";
 import { decodeUsagePreview, encodeUsagePreview, initialUsage, USAGE_PREVIEW_FILE } from "./usagePreview";
@@ -21,6 +23,8 @@ export interface UsageStore {
   previewing: boolean;
   lastUpdated: string;
   updatedAt: number | null;
+  /** 每日额度消耗摘要：Leader 本地计算，Follower 从快照接收。 */
+  quotaDaily: QuotaDailySummary | null;
   refresh: () => void;
 }
 
@@ -51,6 +55,7 @@ export function UsageProvider({
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [source, setSource] = useState<SharedUsageState["source"]>("live");
+  const [quotaDaily, setQuotaDaily] = useState<QuotaDailySummary | null>(null);
   usePrefsVersion();
 
   const date = updatedAt != null ? new Date(updatedAt) : null;
@@ -129,11 +134,20 @@ export function UsageProvider({
 
   useEffect(() => {
     if (!inTauri || follower) return;
-    const state: SharedUsageState = { usage, error, updated_at: updatedAt, refreshing, source };
+    const state: SharedUsageState = { usage, error, updated_at: updatedAt, refreshing, source, quota_daily: quotaDaily };
     void call("publish_usage_snapshot", { snapshot: state }).catch((err) =>
       console.error("TokPulse usage snapshot publish failed", err),
     );
-  }, [usage, error, updatedAt, refreshing, source, follower]);
+  }, [usage, error, updatedAt, refreshing, source, quotaDaily, follower]);
+
+  // Leader：额度历史一变（每次采集落盘 / 首次读文件）就重算每日摘要，随上面的 effect 一起发布。
+  useEffect(() => {
+    if (!inTauri || follower) return;
+    const update = () => setQuotaDaily(buildQuotaDailySummary(quotaHistoryPoints()));
+    const off = subscribeQuotaHistory(update);
+    void loadQuotaHistory().then(update).catch((err) => console.error("TokPulse quota daily load failed", err));
+    return off;
+  }, [follower]);
 
   useEffect(() => {
     let disposed = false;
@@ -149,6 +163,7 @@ export function UsageProvider({
         setUpdatedAt(selected.state.updated_at);
         setRefreshing(selected.state.refreshing);
         setSource(selected.state.source ?? "live");
+        setQuotaDaily(selected.state.quota_daily ?? null);
       };
       void import("@tauri-apps/api/event")
         .then(async ({ listen }) => {
@@ -226,6 +241,7 @@ export function UsageProvider({
         previewing: source !== "live" && refreshing,
         lastUpdated,
         updatedAt,
+        quotaDaily,
         refresh,
       }}
     >

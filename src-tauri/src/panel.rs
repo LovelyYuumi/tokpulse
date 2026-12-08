@@ -46,14 +46,22 @@ pub fn toggle(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn open_main_window(app: AppHandle, range: Option<String>) -> Result<(), String> {
+pub fn open_main_window(app: AppHandle, range: Option<String>, page: Option<String>) -> Result<(), String> {
     if range.as_deref().is_some_and(|range| {
         !["today", "yesterday", "week", "last_week", "month", "year"].contains(&range)
     }) {
         return Err("Unknown time range".into());
     }
+    if page.as_deref().is_some_and(|page| page != "quotaHistory") {
+        return Err("Unknown page".into());
+    }
     show(&app);
-    app.emit_to(LABEL, "tokpulse://open-home", range)
+    // 无 page 时保持旧负载（RangeKey | null），有 page 时发对象，panel 端两种都认。
+    let payload = match page {
+        Some(page) => serde_json::json!({ "range": range, "page": page }),
+        None => serde_json::json!(range),
+    };
+    app.emit_to(LABEL, "tokpulse://open-home", payload)
         .map_err(|e| e.to_string())
 }
 

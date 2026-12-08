@@ -8,9 +8,11 @@ export const surfaceMode: "hud" | "popover" | "panel" =
 export const isHudSurface = surfaceMode === "hud";
 export const isPopoverSurface = surfaceMode === "popover";
 
-export function openMainWindow(range: RangeKey = "today") {
-  if (inTauri) return call("open_main_window", { range });
-  window.location.assign(`/?range=${encodeURIComponent(range)}`);
+export function openMainWindow(range: RangeKey = "today", page?: "quotaHistory") {
+  if (inTauri) return call("open_main_window", page ? { range, page } : { range });
+  const params = new URLSearchParams({ range });
+  if (page) params.set("page", page);
+  window.location.assign(`/?${params.toString()}`);
 }
 
 export function hideMainWindow() {

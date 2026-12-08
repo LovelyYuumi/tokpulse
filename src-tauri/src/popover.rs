@@ -8,8 +8,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, W
 use crate::placement::{position_popover_near_tray, Bounds};
 
 pub const LABEL: &str = "popover";
-const WIDTH_LOGICAL: f64 = 468.0;
-const HEIGHT_LOGICAL: f64 = 680.0;
+const WIDTH_LOGICAL: f64 = 760.0;
+const HEIGHT_LOGICAL: f64 = 840.0;
 const MIN_HEIGHT_LOGICAL: f64 = 380.0;
 
 #[cfg(target_os = "macos")]
