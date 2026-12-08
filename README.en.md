@@ -159,14 +159,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 
 ---
 
-## Developer & Memory Docs
-
-- [AGENTS.md](AGENTS.md): Persistent context for AI coding agents & contributors (invariants, full 45-command / 10-event Tauri IPC map, guardrails, verification checklist).
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): System architecture diagrams, HUD state machine, Python daemon JSON-RPC spec, and three-window lifecycle.
-- [docs/DECISIONS.md](docs/DECISIONS.md): Architecture Decision Records (ADR-001 through ADR-012).
-
----
-
 ## Roadmap
 
 - **v0.1.0 (Released)**: Cross-platform Tauri 2 desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI, dual-track signed auto-updater, zero telemetry & OS keyring integration.

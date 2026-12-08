@@ -10,3 +10,9 @@ Thumbs.db
 *.log
 AGENTS.local.md
 *.local.md
+
+# 内部文档：仅本机维护使用，不随仓库分发
+AGENTS.md
+docs/
+.task-handoff/
+

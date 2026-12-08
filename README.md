@@ -165,16 +165,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 
 ---
 
-## 开发者与项目记忆文档
-
-如果你打算二次开发或使用 AI Coding Agent 协作维护本仓库，建议先阅读：
-
-- [AGENTS.md](AGENTS.md)：项目上下文记忆、硬性约束、45 个 Tauri IPC 命令 / 10 个事件契约、i18n 守卫与常见坑点清单。
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、HUD 状态机、Python Daemon JSON-RPC 协议、三窗口数据流与打包流程。
-- [docs/DECISIONS.md](docs/DECISIONS.md)：核心架构决策记录（ADR-001 ~ ADR-012）。
-
----
-
 ## 演进路线（Roadmap）
 
 - **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
