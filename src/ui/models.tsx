@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useContext, useId, useState, type ReactNode } from "react";
 import * as Fmt from "../lib/fmt";
 import { data, L } from "../lib/i18n";
 import { modelPerf, type PerfModelStat, type PerfStat, type TokenModelStat } from "../lib/types";
 import { Icon } from "./Icon";
-import { Disclosure, HStack, Spacer } from "./kit";
+import { CompactCards, Disclosure, HStack, Spacer } from "./kit";
 import { fill, fs, rgba, T, type RGB } from "./theme";
 
 const MONO = "var(--mono)";
@@ -138,7 +138,86 @@ export function ModelDetailRow({ row, tint }: { row: ModelRow; tint: RGB }) {
   );
 }
 
-export function ModelDisclosure({
+const COMPACT_ROWS = 4;
+
+function CompactModelTable({ rows, tint, label }: { rows: ModelRow[]; tint: RGB; label?: string }) {
+  const tableId = useId();
+  const [showAll, setShowAll] = useState(false);
+  const [detail, setDetail] = useState<string | null>(null);
+  const sorted = [...rows].sort((a, b) => b.total - a.total);
+  const visibleRows = showAll ? sorted : sorted.slice(0, COMPACT_ROWS);
+  const includesWait = visibleRows.some(({ perf }) => (perf?.en ?? 0) > 0);
+  return (
+    <div className="pop-models">
+      <table id={tableId} className="pop-model-table" aria-label={L("按模型 (%@)", rows.length)}>
+        {label && <caption>{label}</caption>}
+        <thead>
+          <tr>
+            <th scope="col">{L("模型")}</th>
+            <th scope="col" title={L("平均输出速度")}>tok/s</th>
+            <th scope="col">{L("缓存命中")}</th>
+            <th scope="col">Token</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visibleRows.map((row, index) => {
+            const name = data(row.name);
+            const expanded = detail === row.id;
+            const drawerId = `${tableId}-${index}`;
+            const speed = row.perf && row.perf.n > 0 && Number.isFinite(row.perf.tps) && row.perf.tps > 0 ? row.perf : null;
+            return (
+              <Fragment key={row.id}>
+                <tr>
+                  <th scope="row">
+                    {row.hasBreakdown ? (
+                      <button type="button" className="plain pop-model-trigger" title={name} aria-expanded={expanded} aria-controls={drawerId} onClick={() => setDetail(expanded ? null : row.id)}>
+                        <Icon name={expanded ? "chevron.down" : "chevron.right"} size={9} /><span>{name}</span>
+                      </button>
+                    ) : <span title={name}>{name}</span>}
+                  </th>
+                  <td>{speed ? <span title={Fmt.tps(speed.tps)}>{Fmt.tps(speed.tps).replace(/\s+tok\/s$/, "")}{(speed.en ?? 0) > 0 ? "*" : ""}</span> : "—"}</td>
+                  <td>{row.hit > 0 ? `${Math.round(row.hit)}%` : "—"}</td>
+                  <td>{row.total > 0 ? Fmt.human(row.total) : "—"}</td>
+                </tr>
+                {row.hasBreakdown && (
+                  <tr id={drawerId} className="pop-model-detail" hidden={!expanded}>
+                    <td colSpan={4}>{expanded && <ModelDetailRow row={row} tint={tint} />}</td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      {(includesWait || rows.length > COMPACT_ROWS) && (
+        <div className="pop-model-foot">
+          {includesWait && <span>{L("* 速度含首字等待")}</span>}
+          {rows.length > COMPACT_ROWS && (
+            <button type="button" className="plain pop-model-more" aria-controls={tableId} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+              {showAll ? L("收起其余模型") : L("查看全部 %@ 个模型", rows.length)}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ModelDisclosure(props: {
+  rows: ModelRow[];
+  tint: RGB;
+  periodLabel: string;
+  defaultOpen?: boolean;
+  alwaysShowCost?: boolean;
+  compactLabel?: string;
+}) {
+  const compact = useContext(CompactCards);
+  return compact && props.rows.length > 0
+    ? <CompactModelTable rows={props.rows} tint={props.tint} label={props.compactLabel} />
+    : compact ? null : <FullModelDisclosure {...props} />;
+}
+
+function FullModelDisclosure({
   rows,
   tint,
   periodLabel,

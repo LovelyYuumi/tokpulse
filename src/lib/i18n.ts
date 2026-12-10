@@ -112,6 +112,10 @@ export function currentLanguage(): Lang {
   return ready ? requested : loadedLanguage ?? requested;
 }
 
+export function updateDocumentLanguage() {
+  document.documentElement.lang = currentLanguage() === "zh" ? "zh-Hans" : "en";
+}
+
 let languageChange = 0;
 export function setLanguage(value: LangSetting) {
   const change = ++languageChange;
@@ -119,6 +123,7 @@ export function setLanguage(value: LangSetting) {
     if (change === languageChange) {
       dataPatterns = null;
       setPref(LANGUAGE_KEY, value);
+      updateDocumentLanguage();
     }
   });
 }
@@ -127,6 +132,7 @@ onPrefChanged((key, fromRemote) => {
   if (!fromRemote || (key !== LANGUAGE_KEY && key !== null)) return;
   void prepareLanguage().then(() => {
     dataPatterns = null;
+    updateDocumentLanguage();
     invalidatePrefs();
   });
 });

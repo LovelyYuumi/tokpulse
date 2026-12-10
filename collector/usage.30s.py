@@ -1155,6 +1155,8 @@ _SCAN_CACHE_MIGRATABLE_VERSION = 19
 _CODEX_EVENT_CACHE_SUFFIX = ".codex-events"
 _CODEX_PARSER_VERSION = 9
 _CODEX_ACCOUNTING_VERSION = 7
+_CODEX_RESPONSE_COVERAGE = "_codex_response_coverage"
+_CODEX_SOURCE_TOKEN_FIELDS = ("in", "out", "cached", "reason")
 
 
 # ---------- Codex Luna Reserve ----------
@@ -1753,7 +1755,7 @@ def _ledger_values(left, right, subtract=False):
     """Combine JSON day counters, including model/hour details; never sum metadata."""
     result = {}
     for key in left.keys() | right.keys():
-        if key == "_sources":
+        if key in ("_sources", _CODEX_RESPONSE_COVERAGE):
             continue
         a, b = left.get(key), right.get(key)
         if key == "perf":
@@ -1782,6 +1784,23 @@ def _ledger_source_preferred(candidate, kept):
     return (revision(candidate) > revision(kept) or
             (revision(candidate) == revision(kept) and
              _ledger_day_total(candidate) >= _ledger_day_total(kept)))
+
+
+def _codex_same_response_coverage(candidate, kept):
+    coverage = candidate.get(_CODEX_RESPONSE_COVERAGE)
+    return coverage is not None and coverage == kept.get(_CODEX_RESPONSE_COVERAGE)
+
+
+def _codex_source_preferred(candidate, kept, tool):
+    if kept is None or _ledger_record_version(kept) < _CODEX_ACCOUNTING_VERSION:
+        return _ledger_source_preferred(candidate, kept)
+    if tool == "codex" and _codex_same_response_coverage(candidate, kept):
+        # Same complete set of responses and token counts: a smaller main
+        # share moved to Reserve, not out of retention. Do not let a stale
+        # writer move the same responses back to main.
+        return all(candidate.get(k, 0) <= kept.get(k, 0) for k in _CODEX_SOURCE_TOKEN_FIELDS)
+    # A live snapshot of one surviving page is not a correction to the session.
+    return all(candidate.get(k, 0) >= kept.get(k, 0) for k in _CODEX_SOURCE_TOKEN_FIELDS)
 
 
 def _codex_legacy_day(day):
@@ -1813,11 +1832,12 @@ def _ledger_merge_sources(kept, current, tool=None):
         # the whole old total plus all currently visible sessions.
         sources["legacy"] = _perf_drop_empty(_ledger_values(kept, live, subtract=True))
     for source, snapshot in current.items():
-        authoritative_codex_source = (
-            tool in ("codex", "codex_reserve")
-            and snapshot.get("_accounting_version", 0) >= _CODEX_ACCOUNTING_VERSION
-        )
-        if authoritative_codex_source or _ledger_source_preferred(snapshot, sources.get(source)):
+        saved = sources.get(source)
+        if tool in ("codex", "codex_reserve") and source != "legacy":
+            prefer = _codex_source_preferred(snapshot, saved, tool)
+        else:
+            prefer = _ledger_source_preferred(snapshot, saved)
+        if prefer:
             sources[source] = snapshot
     # A fully reconstructed token remainder has no remaining token-priced cost.
     # This also repairs orphan USD from an earlier aggregate-to-CNY migration.
@@ -1883,7 +1903,7 @@ def _ledger_same(left, right, skip=()):
     return left == right
 
 
-def ledger_reconcile(tool, live_days, source_days=None):
+def ledger_reconcile(tool, live_days, source_days=None, *, prepared_sources=False):
     """对账:live_days={day: day_dict}(现存日志实时聚合,任意字段结构)。
 
     返回 {day: day_data} 的完整视图:
@@ -1891,6 +1911,7 @@ def ledger_reconcile(tool, live_days, source_days=None):
     - 实时值 < 账本值的天(日志被部分/全部清理):返回账本存档值
     - 账本独有的天(日志已整体消失):账本兜底
     天级整取整用,不做字段级混合,天然避免重复计数。
+    prepared_sources: source days are fresh, normalized snapshots owned by the ledger.
     纯内存操作;落盘由 compute() 末尾的 ledger_flush() 统一完成(锁内高水位合并)。"""
     ledger = _load_ledger()
     stored = ledger["tools"].setdefault(tool, {})
@@ -1907,7 +1928,7 @@ def ledger_reconcile(tool, live_days, source_days=None):
         for source, days in source_days.items():
             source_id = hashlib.sha256(str(source).encode()).hexdigest()
             for dk, day in days.items():
-                by_day.setdefault(dk, {})[source_id] = _ledger_values({}, day)
+                by_day.setdefault(dk, {})[source_id] = day if prepared_sources else _ledger_values({}, day)
         for dk in stored.keys() | live_days.keys() | by_day.keys():
             kept = stored.get(dk)
             current = by_day.get(dk, {})
@@ -2048,7 +2069,7 @@ def _empty_codex():
                     "cost": 0.0, "sessions": set(), "models": {}} for k in RANGE_KEYS}
     return {"ranges": _blank(), "reserve_ranges": _blank(),
             "reserve_quota": None, "limits": None, "plan": None,
-            "limits_updated": None, "limits_consumed": None}
+            "limits_updated": None}
 
 
 def _empty_gemini():
@@ -3886,28 +3907,28 @@ def _codex_event_cache_path(file_path):
     return os.path.join(_codex_event_cache_dir(), f"{digest}.jsonl")
 
 
-def _codex_event_cache_has_expected_events(file_path, expected_count):
-    """Validate a shortened sidecar without loading its events into memory."""
+def _codex_event_cache_committed_size(file_path, expected_count):
+    """Locate the committed event boundary without loading the sidecar."""
+    if expected_count == 0:
+        return 0
     if expected_count < 0:
-        return False
-    count = 0
-    last_byte = b""
+        return None
+    offset = 0
     try:
         with open(_codex_event_cache_path(file_path), "rb", buffering=0) as handle:
-            while True:
-                chunk = handle.read(1024 * 1024)
-                if not chunk:
-                    break
-                count += chunk.count(b"\n")
-                if count > expected_count:
-                    return False
-                last_byte = chunk[-1:]
+            while chunk := handle.read(1024 * 1024):
+                count = chunk.count(b"\n")
+                if count >= expected_count:
+                    before = chunk.rsplit(b"\n", count - expected_count + 1)[0]
+                    return offset + len(before) + 1
+                expected_count -= count
+                offset += len(chunk)
     except OSError:
-        return False
-    return count == expected_count and (expected_count == 0 or last_byte == b"\n")
+        pass
+    return None
 
 
-def _codex_event_cache_ready(file_path, entry, repair_short=False):
+def _codex_event_cache_ready(file_path, entry, repair_boundary=False):
     if not isinstance(entry, dict) or entry.get("event_count") is None:
         return False
     try:
@@ -3917,20 +3938,21 @@ def _codex_event_cache_ready(file_path, entry, repair_short=False):
         return False
     if expected_size < 0:
         return False
-    if actual_size >= expected_size:
+    if actual_size == expected_size:
         return True
-    if not repair_short:
-        return False
+    if not repair_boundary:
+        return actual_size > expected_size
     try:
         expected_count = int(entry.get("event_count", -1))
     except (TypeError, ValueError):
         return False
-    if not _codex_event_cache_has_expected_events(file_path, expected_count):
+    # A mirror or repricing can resize a committed row, and an interrupted
+    # append can leave uncommitted rows after it. Recover by event count, not
+    # by truncating the sidecar at the old, potentially stale byte offset.
+    committed_size = _codex_event_cache_committed_size(file_path, expected_count)
+    if committed_size is None:
         return False
-    # Repricing can make serialized floating-point costs a few bytes shorter.
-    # The event count proves the atomic sidecar is complete, so retain it and
-    # repair the append boundary instead of reparsing the source rollout.
-    entry["event_cache_size"] = actual_size
+    entry["event_cache_size"] = committed_size
     return True
 
 
@@ -4277,7 +4299,17 @@ def _codex_add_event(days, event):
     li, lc, lo, lr, _ = event[6:11]
     model = event[11] if len(event) > 11 else None
     cost = _codex_estimated_cost(model, li, lc, lo)
+    response_id = event[12] if len(event) > 12 else None
+    first_identified = response_id and dk not in days
     day = days.setdefault(dk, _codex_day())
+    if response_id:
+        if first_identified or _CODEX_RESPONSE_COVERAGE in day:
+            # Additive so page moves and canonical-file order do not change the
+            # proof. Include counts but not model or price: those can be corrected.
+            digest = hashlib.sha256(repr((response_id, li, lc, lo, lr)).encode()).digest()
+            day[_CODEX_RESPONSE_COVERAGE] = day.get(_CODEX_RESPONSE_COVERAGE, 0) + int.from_bytes(digest, "big")
+    else:
+        day.pop(_CODEX_RESPONSE_COVERAGE, None)
     day["in"] += li
     day["cached"] += lc
     day["out"] += lo
@@ -4349,38 +4381,46 @@ def _codex_split_day(day):
 
 
 def _codex_split_sources(file_cache):
-    main_days, reserve_days = {}, {}
     main_sources, reserve_sources = {}, {}
     main_sessions, reserve_sessions = {}, {}
+    coverage, incomplete = {}, set()
     for path, entry in file_cache.items():
         if not isinstance(entry, dict):
             continue
         identity = str(entry.get("session_id") or path)
+        has_peers = len(entry.get("dedupe_peers") or ()) > 1
         for dk, day in (entry.get("days") or {}).items():
+            digest = day.get(_CODEX_RESPONSE_COVERAGE)
+            if digest is not None:
+                key = (identity, dk)
+                coverage[key] = coverage.get(key, 0) + digest
+            elif has_peers:
+                incomplete.add((identity, dk))
             main, reserve = _codex_split_day(day)
-            has_main = _codex_day_has_usage(main)
-            has_reserve = _codex_day_has_usage(reserve)
-            if has_main:
-                main_days[dk] = _ledger_values(main_days.get(dk, {}), main)
-                main_sessions.setdefault(dk, set()).add(identity)
-            if has_reserve:
-                reserve_days[dk] = _ledger_values(reserve_days.get(dk, {}), reserve)
-                reserve_sessions.setdefault(dk, set()).add(identity)
-            if has_main:
-                source_days = main_sources.setdefault(identity, {})
-                source_days[dk] = _ledger_values(source_days.get(dk, {}), main)
-                source_days[dk]["_accounting_version"] = _CODEX_ACCOUNTING_VERSION
-                source_days[dk]["_ledger_version"] = _CODEX_ACCOUNTING_VERSION
-            if has_reserve:
-                source_days = reserve_sources.setdefault(identity, {})
-                source_days[dk] = _ledger_values(source_days.get(dk, {}), reserve)
-                source_days[dk]["_accounting_version"] = _CODEX_ACCOUNTING_VERSION
-                source_days[dk]["_ledger_version"] = _CODEX_ACCOUNTING_VERSION
-    return main_days, reserve_days, main_sources, reserve_sources, main_sessions, reserve_sessions
+            for contribution, sources, sessions in (
+                    (main, main_sources, main_sessions),
+                    (reserve, reserve_sources, reserve_sessions)):
+                if not _codex_day_has_usage(contribution):
+                    continue
+                sessions.setdefault(dk, set()).add(identity)
+                source_days = sources.setdefault(identity, {})
+                snapshot = _ledger_values(source_days.get(dk, {}), contribution)
+                snapshot["_accounting_version"] = _CODEX_ACCOUNTING_VERSION
+                snapshot["_ledger_version"] = _CODEX_ACCOUNTING_VERSION
+                source_days[dk] = snapshot
+    for (identity, dk), digest in coverage.items():
+        if (identity, dk) not in incomplete:
+            for sources in (main_sources, reserve_sources):
+                snapshot = sources.get(identity, {}).get(dk)
+                if snapshot is not None:
+                    snapshot[_CODEX_RESPONSE_COVERAGE] = digest
+    return main_sources, reserve_sources, main_sessions, reserve_sessions
 
 
 def _codex_migrate_mixed_ledger(main_sources, reserve_sources):
-    """Replace pre-split Codex source snapshots using the reconstructed v7 split."""
+    """Split old mixed Codex snapshots and record proven main-to-Reserve removals."""
+    if not reserve_sources:
+        return
     stored = _load_ledger().setdefault("tools", {}).setdefault("codex", {})
     main_by_day, reserve_by_day = {}, {}
     for target, sources in ((main_by_day, main_sources), (reserve_by_day, reserve_sources)):
@@ -4395,7 +4435,12 @@ def _codex_migrate_mixed_ledger(main_sources, reserve_sources):
         if not isinstance(kept, dict):
             continue
         main_current = main_by_day.get(dk, {})
-        if "_sources" not in kept:
+        legacy_aggregate = "_sources" not in kept
+        if legacy_aggregate:
+            # Pruning drops provenance, not the day schema. A split aggregate
+            # already excludes Reserve and must not have it subtracted again.
+            if _ledger_record_version(kept) >= _CODEX_ACCOUNTING_VERSION:
+                continue
             actual = {}
             for source_id in main_current.keys() | reserve_current.keys():
                 actual = _ledger_values(actual, main_current.get(source_id, {}))
@@ -4405,19 +4450,33 @@ def _codex_migrate_mixed_ledger(main_sources, reserve_sources):
             legacy["_ledger_version"] = _CODEX_ACCOUNTING_VERSION
             sources = {"legacy": legacy} if _codex_day_has_usage(legacy) else {}
         else:
-            sources = dict(kept.get("_sources") or {})
+            sources = kept.get("_sources") or {}
 
+        migrated = legacy_aggregate
         for source_id, reserve_snapshot in reserve_current.items():
+            saved = sources.get(source_id)
+            if saved is None and not legacy_aggregate:
+                continue
             replacement = main_current.get(source_id)
+            upgrading = legacy_aggregate or _ledger_record_version(saved) < _CODEX_ACCOUNTING_VERSION
             if replacement is None:
+                # An entirely reclassified source has no main snapshot for the
+                # normal source merge. Persist a tombstone with the same proof.
                 replacement = {"_accounting_version": _CODEX_ACCOUNTING_VERSION,
                                "_ledger_version": _CODEX_ACCOUNTING_VERSION}
-            # The current v7 event cache is authoritative for this visible source.
-            # Replace even at the same accounting version so an incremental
-            # response-first backfill can move usage out of the main ledger.
-            if sources.get(source_id) != replacement:
-                sources[source_id] = replacement
-
+                if _CODEX_RESPONSE_COVERAGE in reserve_snapshot:
+                    replacement[_CODEX_RESPONSE_COVERAGE] = reserve_snapshot[_CODEX_RESPONSE_COVERAGE]
+            if not upgrading and not (
+                    _codex_same_response_coverage(replacement, saved)
+                    and _codex_source_preferred(replacement, saved, "codex")
+                    and any(replacement.get(k, 0) < saved.get(k, 0) for k in _CODEX_SOURCE_TOKEN_FIELDS)):
+                continue
+            if not migrated:
+                sources = dict(sources)
+                migrated = True
+            sources[source_id] = replacement
+        if not migrated:
+            continue
         result = {}
         for snapshot in sources.values():
             result = _ledger_values(result, snapshot)
@@ -4466,16 +4525,17 @@ def _codex_backfill_reserve_mirror(file_path, events, entry, mirror):
     cached = False
     if not candidates and isinstance(entry, dict):
         try:
-            candidates = list(_iter_codex_cached_events(file_path))
+            candidates = list(_iter_codex_cached_events(file_path, limit=entry.get("event_count")))
             cached = True
         except OSError:
             return False
     for event in reversed(candidates):
         if len(event) > 9 and list(event[6:10]) == mirror:
-            changed = _codex_reclassify_reserve_event(event)
-            if changed and cached:
+            if _codex_reclassify_reserve_event(event) and cached:
                 entry["event_cache_size"] = _codex_write_event_cache(file_path, candidates)
-            return changed
+            # The sidecar may already have been rewritten by an interrupted scan
+            # whose aggregate and rollout offset were never checkpointed.
+            return True
     return False
 
 
@@ -4494,7 +4554,7 @@ def _codex_link_segment_mirrors(file_cache):
         identified = {}
         try:
             for path in paths:
-                events = list(_iter_codex_cached_events(path))
+                events = list(_iter_codex_cached_events(path, limit=file_cache[path].get("event_count")))
                 loaded[path] = events
                 for event in events:
                     key = _codex_event_key(event)
@@ -5133,11 +5193,20 @@ def _codex_page_key(path, entry):
     return json.dumps(base, sort_keys=True) if isinstance(base, dict) else None
 
 
+def _codex_has_legacy_events(path, entry):
+    try:
+        events = (entry["events"] if "events" in entry else
+                  _iter_codex_cached_events(path, limit=entry.get("event_count")))
+        return any(len(event) >= 11 and (len(event) <= 12 or not event[12]) for event in events)
+    except OSError:
+        return False
+
+
 def _codex_canonical_file_cache(file_cache):
     """Keep resumed segments; discard only copies covered by another segment.
 
-    有 response_ids 的文件按 id 覆盖去重；没有 id 的旧式文件无法逐条比对，
-    同一会话、同一页只留最完整的一份。续页各是一页，不会被当成前一页的副本丢掉。
+    有 response_ids 的文件按 id 覆盖去重，但不同续页里的无 id 记录不在覆盖范围内。
+    没有 id 的旧式文件无法逐条比对，同一会话、同一页只留最完整的一份。
     """
     canonical = {}
     groups = {}
@@ -5156,6 +5225,7 @@ def _codex_canonical_file_cache(file_cache):
                 int(entry.get("parsed_size", 0) or 0))
     for copies in groups.values():
         covered = set()
+        identified_copies = []
         legacy_pages = set()
         # 只有同一会话里有两个以上无 id 的文件时才需要分页，平常不碰文件。
         paged = sum(1 for _, entry in copies if not entry.get("response_ids")) > 1
@@ -5163,8 +5233,15 @@ def _codex_canonical_file_cache(file_cache):
             ids = set(entry.get("response_ids") or [])
             if ids:
                 if ids <= covered:
-                    continue
+                    page = _codex_page_key(path, entry)
+                    # Only retain the covered copy when pagination explicitly
+                    # distinguishes it from the selected copies of the thread.
+                    if (page is None or page in legacy_pages
+                            or any(_codex_page_key(p, e) == page for p, e in identified_copies)
+                            or not _codex_has_legacy_events(path, entry)):
+                        continue
                 covered.update(ids)
+                identified_copies.append((path, entry))
             else:
                 page = _codex_page_key(path, entry) if paged else None
                 if page in legacy_pages:
@@ -5250,10 +5327,12 @@ def scan_codex(bounds, cache, local_only=False):
             cur_file = f
         sig = f"{st.st_mtime_ns}:{size}"
         entry = fc.get(f)
+        if isinstance(entry, dict) and entry.get("dedupe_pending"):
+            dedupe_paths.add(f)
         previous_event_cache_size = (
             entry.get("event_cache_size") if isinstance(entry, dict) else None
         )
-        event_cache_ready = _codex_event_cache_ready(f, entry, repair_short=True)
+        event_cache_ready = _codex_event_cache_ready(f, entry, repair_boundary=True)
         if (event_cache_ready and isinstance(entry, dict)
                 and entry.get("event_cache_size") != previous_event_cache_size):
             cache["_dirty"] = True
@@ -5367,7 +5446,7 @@ def scan_codex(bounds, cache, local_only=False):
                             # overlapping runtime segments can deduplicate it too.
                             prior_events = events
                             if not prior_events and append_from is not None:
-                                prior_events = list(_iter_codex_cached_events(f))
+                                prior_events = list(_iter_codex_cached_events(f, limit=entry.get("event_count")))
                             if (response_id and prior_events
                                     and list(prior_events[-1][2:10]) == snapshot_key):
                                 prior_events[-1][12] = response_id
@@ -5487,7 +5566,7 @@ def scan_codex(bounds, cache, local_only=False):
                 was_canonical = bool(entry.get("canonical"))
                 if dedupe_open:
                     dedupe_paths.add(f)
-                else:
+                if f not in dedupe_paths:
                     for event in events:
                         _codex_add_event(deduped_days, event)
 
@@ -5521,6 +5600,10 @@ def scan_codex(bounds, cache, local_only=False):
             }
             if history_base is not _CODEX_UNKNOWN:
                 fc[f]["history_base"] = history_base
+            # Checkpoints commit offsets before canonical/replay accounting. A
+            # restarted worker must rebuild these days even if the rollout is unchanged.
+            if f in dedupe_paths:
+                fc[f]["dedupe_pending"] = True
             cache["_dirty"] = True
             if _time.monotonic() >= next_checkpoint:
                 _save_scan_cache(cache)
@@ -5609,6 +5692,8 @@ def scan_codex(bounds, cache, local_only=False):
         if entry.get("days") != days:
             entry["days"] = days
             cache["_dirty"] = True
+        if entry.pop("dedupe_pending", False):
+            cache["_dirty"] = True
 
     # Assembly: per-day → range buckets
     def _codex_range_keys(d):
@@ -5621,13 +5706,15 @@ def scan_codex(bounds, cache, local_only=False):
         if d >= year_d: ks.append("year")
         return ks
 
-    (live_days, live_reserve_days, main_sources, reserve_sources,
-     main_sessions, reserve_sessions) = _codex_split_sources(canonical_fc)
+    main_sources, reserve_sources, main_sessions, reserve_sessions = _codex_split_sources(canonical_fc)
     _codex_migrate_mixed_ledger(main_sources, reserve_sources)
 
-    merged_days = ledger_reconcile("codex", live_days, main_sources)
+    # Source reconciliation supplies all counters. Retain the live day keys in
+    # their original order for reconciliation and floating-point range assembly.
+    merged_days = ledger_reconcile(
+        "codex", {dk: {} for dk in main_sessions}, main_sources, prepared_sources=True)
     merged_reserve_days = ledger_reconcile(
-        "codex_reserve", live_reserve_days, reserve_sources)
+        "codex_reserve", {dk: {} for dk in reserve_sessions}, reserve_sources, prepared_sources=True)
 
     def _assemble_codex_ranges(target, days, sessions):
         for dk, day in days.items():
@@ -5697,14 +5784,6 @@ def scan_codex(bounds, cache, local_only=False):
             plan_type = live_plan or (live_limits or {}).get("plan_type") or plan_type
             limits_updated = int(live_updated)
 
-    # 窗口翻篇后本机又消耗了多少 —— 用来区分「确实回满了」和「读数已经失真」。
-    # now_epoch=0 让映射函数只做槽位归类,不触发过期处理。
-    slots = _codex_quota_values(latest_limits, now_epoch=0)
-    limits_consumed = {
-        "p5": _codex_used_since(merged_days, slots["r5"]),
-        "pw": _codex_used_since(merged_days, slots["rw"]),
-    }
-
     # For third-party providers the official OpenAI quota is not meaningful,
     # and stale limits from older sessions must not be shown.
     if _codex_is_custom_provider():
@@ -5723,10 +5802,7 @@ def scan_codex(bounds, cache, local_only=False):
         r_primary = (reserve_limits.get("primary") or {})
         is_week = r_primary.get("window_minutes") == 7 * 24 * 60
         pct_key, reset_key = ("pw", "rw") if is_week else ("p5", "r5")
-        initial = _codex_quota_values(reserve_limits, now_epoch=0)
-        consumed = _codex_used_since(merged_reserve_days, initial[reset_key])
-        normalized = _codex_quota_values(
-            reserve_limits, consumed={pct_key: consumed})
+        normalized = _codex_quota_values(reserve_limits)
         reserve_quota = {
             "used_percent": normalized[pct_key],
             "resets_at": normalized[reset_key],
@@ -5744,43 +5820,11 @@ def scan_codex(bounds, cache, local_only=False):
         "limits": latest_limits,
         "plan": plan_type,
         "limits_updated": limits_updated,
-        "limits_consumed": limits_consumed,
     }
 
 
-def _codex_used_since(days, since_epoch):
-    """since_epoch 之后本机消耗的 codex token;拿不到就返回 None。
-
-    账本里 in 已含 cached,所以口径是 in+out(与 hours 一致)。起始那天按 hours[24]
-    从重置小时切起;宁可把重置那个整点全算进来,也不要漏报消耗——漏报会让一份
-    已经失真的额度读数被当成"还满着"。
-    """
-    if not isinstance(days, dict) or not since_epoch:
-        return None
-    try:
-        start = datetime.fromtimestamp(float(since_epoch))
-    except (TypeError, ValueError, OverflowError, OSError):
-        return None
-    start_day = start.date().isoformat()
-    total = 0
-    for dk, day in days.items():
-        if not isinstance(day, dict) or dk < start_day:
-            continue
-        whole_day = int(day.get("in", 0) or 0) + int(day.get("out", 0) or 0)
-        if dk > start_day:
-            total += whole_day
-            continue
-        hours = day.get("hours") or []
-        # 没有小时分布(老账本条目)就整天算,保守方向是宁多勿少
-        total += sum(int(h or 0) for h in hours[start.hour:24]) if hours else whole_day
-    return total
-
-
-def _codex_quota_values(limits, now_epoch=None, consumed=None):
-    """Map Codex rate-limit slots by duration; primary/secondary roles can change.
-
-    consumed = {"p5": n, "pw": n}:该窗口 resets_at 之后本机又消耗了多少 token。
-    """
+def _codex_quota_values(limits, now_epoch=None):
+    """Map Codex slots by duration and keep expired account readings visibly stale."""
     values = {"p5": None, "pw": None, "r5": None, "rw": None,
               "p5_stale": False, "pw_stale": False}
     for slot_name in ("primary", "secondary"):
@@ -5798,14 +5842,8 @@ def _codex_quota_values(limits, now_epoch=None, consumed=None):
     now_epoch = now_epoch if now_epoch is not None else int(datetime.now().timestamp())
     for pct_key, reset_key in (("p5", "r5"), ("pw", "rw")):
         reset = values[reset_key]
-        if not reset or now_epoch <= reset:
-            continue
-        # 窗口已经翻篇。此后一个 token 都没用 = 确实回满了;用过 = 这份读数已经
-        # 失真,标出来让界面说"已过期"。谎报满额比承认不知道危险得多(issue #63)。
-        if (consumed or {}).get(pct_key) == 0:
-            values[pct_key] = 0.0
-            values[reset_key] = None
-        elif values[pct_key] is not None:
+        # No local activity after reset cannot prove the account quota is full.
+        if reset and now_epoch >= reset and values[pct_key] is not None:
             values[f"{pct_key}_stale"] = True
     return values
 
@@ -17972,7 +18010,7 @@ def compute(local_only=False):
     cur = cc["cur"]
     cur_total = cur["in"] + cur["out"] + cur["cr"] + cur["cw"]
 
-    quota = _codex_quota_values(cx["limits"], consumed=cx.get("limits_consumed"))
+    quota = _codex_quota_values(cx["limits"])
     p5, pw = quota["p5"], quota["pw"]
     r5, rw = quota["r5"], quota["rw"]
 
@@ -20666,7 +20704,7 @@ def _quota_codex_events(spans, cache=None):
     lo_min = min(lo for lo, _ in spans)
     hi_max = max(hi for _, hi in spans)
     file_cache = (cache if cache is not None else _load_scan_cache()).get("codex") or {}
-    events = []
+    selected = []
     for path, entry in file_cache.items():
         if not isinstance(entry, dict) or not entry.get("event_count"):
             continue
@@ -20678,11 +20716,23 @@ def _quota_codex_events(spans, cache=None):
             continue
         if last is not None and last < lo_min:
             continue
+        selected.append((path, entry))
+    if any(len(entry.get("dedupe_peers") or ()) > 1 for _, entry in selected):
+        selected.sort()  # Use the scanner's winner for a shared response ID.
+    events, shared_seen = [], {}
+    for path, entry in selected:
+        peers = entry.get("dedupe_peers") or ()
+        seen = shared_seen.setdefault(peers[0], set()) if len(peers) > 1 else None
+        drop_count = int(entry.get("drop_count", 0) or 0)
         try:
-            for row in _iter_codex_cached_events(
-                    path, start_index=int(entry.get("drop_count", 0) or 0)):
+            for row in _iter_codex_cached_events(path, start_index=drop_count,
+                                                  limit=max(int(entry["event_count"]) - drop_count, 0)):
                 if len(row) < 9:
                     continue
+                if seen is not None and len(row) > 12 and row[12]:
+                    if row[12] in seen:
+                        continue
+                    seen.add(row[12])
                 dt = parse_ts(row[0])
                 if dt is None:
                     continue

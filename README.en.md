@@ -44,7 +44,7 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
   - `CommandOrControl+P`: Toggle **Status Bar / Tray Popover**
   - `CommandOrControl+Shift+H`: Toggle floating HUD capsule
 - **macOS Menu Bar Readout & Antigravity Quotas**: Runs as a pure menu bar app (`LSUIElement`, no Dock icon); display Claude, Codex, Antigravity (`5h`, `Week`, `3P 5h`, `3P Week`), Kimi, or Grok quota % or token usage right beside the template icon. On Windows, hover the tray icon for full breakdown.
-- **760×840 Two-Column Popover**: Left-click the tray/menu-bar icon or press `CommandOrControl+P` to open a two-column frosted popover anchored near the tray icon (`Esc` to hide, `R` to refresh). **Every tool card opens in full detail by default**, with a persistent daily quota-burn section (today's percentage + 7-day mini bars) below the cards.
+- **740×760 Tray Popover**: Click the tray/menu-bar icon or press `CommandOrControl+P` (`Esc` to hide, `R` to refresh). Runtime Overview opens tool cards by default, showing output speed, cache hits, and key model readings without a click. The status strip shows the lowest quota and its reset time. Switch between six usage ranges or open Quota Trends for estimated daily consumption and seven-day history. Use Lite mode in the footer to turn off animations and glow without hiding any readings.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
 ### 3. Warm Persistent Collector Engine
@@ -81,25 +81,12 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 
 ## Download & Installation
 
-### macOS (Recommended: One-Line Terminal Install, macOS 13.0+, Apple Silicon `arm64` / Intel `x86_64`)
+### macOS (13.0+, Apple silicon / Intel)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
-```
+1. Download the matching `.dmg` from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases): `aarch64` for Apple silicon or `x64` for Intel.
+2. Open the disk image and drag `TokPulse.app` to Applications. After launching, use the menu-bar icon or `⌘P` to open the popover.
 
-Automatically detects Apple Silicon / Intel, downloads the latest Release, verifies `codesign` integrity, clears quarantine attributes, installs to `/Applications/TokPulse.app`, and launches directly with **zero Gatekeeper prompt** (no "Apple cannot verify..." warning triggered by browser-downloaded DMGs).
-
-<details>
-<summary>Prefer manual DMG installation?</summary>
-
-1. Download the `.dmg` matching your Mac architecture from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases), open it, and drag `TokPulse.app` into `Applications` (each DMG also includes `安装说明.txt`).
-2. **First-launch note for unnotarized browser downloads**: If macOS Gatekeeper warns that Apple cannot verify the app, clear quarantine once or allow it in Privacy & Security:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/TokPulse.app
-   ```
-   Or open **System Settings → Privacy & Security → Open Anyway** (future in-app updates bypass Gatekeeper automatically).
-
-</details>
+Updater signatures are separate from Apple notarization. macOS may warn about unnotarized builds; verify the download source first and keep system protections enabled.
 
 ### Windows (Windows 10 / 11 x64)
 
@@ -145,17 +132,14 @@ pnpm tauri dev            # Full native app (panel + floating HUD + tray + warm 
 pnpm build                # TypeScript check + i18n guard + Vite bundle
 pnpm check:i18n           # Check for unwrapped CJK strings and en.lproj parity
 pnpm test                 # Frontend unit tests (tests/*.test.mjs)
-python -m unittest tests.test_daemon tests.test_updater_manifest -v  # Python daemon & manifest tests
+python -m unittest discover -s tests -p 'test_*.py' -v  # Collector, daemon, and release tests
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 ```
 
 ### Packaging & Releases
 - **Windows (`.exe` NSIS)**: Stage Python 3.12 embeddable + `zstandard` + `cryptography` under `src-tauri/python/` and run `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`.
-- **macOS (`.dmg`)**: Run `pnpm tauri build --bundles dmg` (defaults to full bundle `ad-hoc` signing; set `APPLE_SIGNING_IDENTITY` and App Store Connect credentials to enable Developer ID signing & notarization). If Gatekeeper flags a browser-downloaded ad-hoc build on first launch, run once:
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/TokPulse.app
-  ```
-- **CI Releases**: Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build installers and draft/publish a GitHub Release.
+- **macOS (`.dmg`)**: Run `pnpm tauri build --bundles dmg`. Builds are ad-hoc signed by default; configure Apple Developer ID and notarization credentials for a notarized build.
+- **CI releases**: Once all four version entries match and `main` is green, tag that commit with `vMAJOR.MINOR.PATCH` and push the tag. The [release workflow](.github/workflows/release.yml) checks all three installers, updater signatures, and draft assets before publishing. Manual runs build without publishing.
 
 ---
 
@@ -168,7 +152,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 - **v0.2.3 (Released)**: Always-visible TPS pill in minimal HUD mode (preserved on hover and docked auto-peek at unified 408px width) and cyan-teal (`#2DD4BF → #38BDF8`) default tray/menu-bar icon including zero-flash startup icon.
 - **v0.2.4 (Released)**: Remove the noisy "No local data found" tool list from both the Popover and Main Panel; enable Antigravity weekly quota by default with lowest-remaining-first ordering in the menu bar and tooltip, and unify percentage clamping/rounding and expired-window staleness checks across all surfaces.
 - **v0.2.5 (Released)**: Decouple cold-start update checks from the 4-hour periodic cooldown so launching the app always performs one silent check after 3s while keeping the 4-hour background interval.
-- **v0.2.6 (Current)**: Rebuild the tray popover as a 760×840 two-column mini dashboard (every tool card open by default with aligned tops, star/per-card copy removed) plus a persistent daily quota-burn section (today's percentage, 7-day mini bars, expandable remaining trend); the quota curve page now respects the Tools & Quota toggles and remembers the selected tool.
+- **v0.2.6 (Released)**: Rebuild the tray popover as a 760×840 two-column mini dashboard (every tool card open by default with aligned tops, star/per-card copy removed) plus a persistent daily quota-burn section (today's percentage, 7-day mini bars, expandable remaining trend); the quota curve page now respects the Tools & Quota toggles and remembers the selected tool.
+- **v0.2.7**: A Prism tray popover with height-aware columns, visible model speed and cache readings, and highlights only when readings change. Lite mode keeps all data available without animations. Also reduces redundant collection and improves Codex history retention, timeout recovery, and release signature checks.
 - **Planned (v0.3+)**:
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);

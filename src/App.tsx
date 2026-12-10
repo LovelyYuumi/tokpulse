@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { ProviderQuotaStat } from "./cards/providerQuota";
 import { CARDS } from "./cards/registry";
 import type { CardContext, CardSpec } from "./cards/spec";
 import { appendPulseSample, buildHudCycleItems, classifyHealth, summarizeTelemetry, type HealthLevel, type HudToolEntry } from "./hud/hudMetrics";
@@ -19,11 +20,12 @@ import {
 } from "./lib/quotaAlerts";
 import { loadQuotaDetail, useQuotaDetail } from "./lib/quotaDetail";
 import { quotaHistoryPoints, recordQuotaHistory } from "./lib/quotaHistory";
+import { selectQuotaFocus } from "./lib/quotaFocus";
 import { formatQuotaWindowLabel, formatToolQuotaHeading } from "./lib/quotaLabel";
 import { formatShortcutLabel, guessIsMac } from "./lib/shortcutFormat";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
 import { renderTrayIconPng, trayIconColor, trayIconSignature, trayIconStyle } from "./lib/trayIcon";
-import { primaryTrayRemainingPct, trayMenuBarTitle } from "./lib/trayQuota";
+import { primaryTrayRemainingPct, TRAY_QUOTA_SOURCES, trayMenuBarTitle } from "./lib/trayQuota";
 import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
@@ -66,6 +68,35 @@ function healthColorVar(health: HealthLevel): string {
   }
 }
 
+function pulseQuotaHealthLabel(health: HealthLevel): string {
+  switch (health) {
+    case "critical": return L("额度告急");
+    case "warn": return L("额度偏低");
+    case "healthy": return L("额度正常");
+    default: return L("额度状态未知");
+  }
+}
+
+function knownReset(reset: number | null | undefined): reset is number {
+  return reset != null && Number.isFinite(reset) && reset > 0;
+}
+
+function hasOutdatedQuota(usage: Usage, now: number): boolean {
+  // Some extractors drop expired windows entirely when there is no usage in the selected range.
+  if (TRAY_QUOTA_SOURCES.some(({ reading }) => {
+    const { value, stale, reset } = reading(usage);
+    return Number.isFinite(value) && (stale || (knownReset(reset) && reset <= now));
+  })) return true;
+
+  const providers: (ProviderQuotaStat | undefined)[] = [
+    usage.antigravity, usage.cursor, usage.zed, usage.sub2api, usage.zai, usage.devin?.quota, usage.minimax?.quota,
+  ];
+  return providers.some((quota) => quota?.available && quota.windows?.some((window) =>
+    window.usage_known !== false && Number.isFinite(window.used_pct) &&
+    (quota.stale || (knownReset(window.reset) && window.reset <= now)),
+  ));
+}
+
 function NavRail({
   mode,
   setMode,
@@ -81,6 +112,10 @@ function NavRail({
   const updater = useUpdater();
   const [awake, setAwake] = useState(false);
   const masked = privacyMaskEnabled();
+  const versionLabel = updater.available
+    ? L("发现新版本 v%@", updater.available.version)
+    : L("已是最新版 v%@", updater.currentVersion);
+  const shareLabel = copy.state.footer ? L("已复制") : L("分享图");
 
   useEffect(() => {
     void call<boolean>("keep_awake_active").then((value) => setAwake(Boolean(value)));
@@ -103,7 +138,7 @@ function NavRail({
   return (
     <aside className="nav-rail" aria-label="TokPulse">
       <TipWrap text="TokPulse">
-        <button type="button" className="plain rail-brand" onClick={() => setMode("cards")}>
+        <button type="button" className="plain rail-brand" aria-label="TokPulse" onClick={() => setMode("cards")}>
           <TokPulseLogo size={26} />
           <span className="rail-brand-text">
             <span className="rail-brand-name">TokPulse</span>
@@ -123,6 +158,7 @@ function NavRail({
               <button
                 type="button"
                 className={`rail-nav-btn${active ? " active" : ""}`}
+                aria-label={item.label}
                 aria-current={active ? "page" : undefined}
                 onClick={() => setMode(item.id)}
                 style={{ fontSize: fs(11.5) }}
@@ -137,16 +173,11 @@ function NavRail({
       </nav>
 
       <div className="rail-bottom">
-        <TipWrap
-          text={
-            updater.available
-              ? L("发现新版本 v%@", updater.available.version)
-              : L("已是最新版 v%@", updater.currentVersion)
-          }
-        >
+        <TipWrap text={versionLabel}>
           <button
             type="button"
             className={`rail-version-btn${updater.available ? " has-update" : ""}`}
+            aria-label={updater.available ? `${L("有新版本")} v${updater.available.version}` : versionLabel}
             onClick={() => (updater.available ? void updater.installUpdate() : setMode("settings"))}
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -164,6 +195,7 @@ function NavRail({
             <button
               type="button"
               className={`rail-dock-btn${masked ? " active" : ""}`}
+              aria-label={L("隐私脱敏")}
               aria-pressed={masked}
               onClick={() => setPrivacyMask(!masked)}
             >
@@ -176,6 +208,7 @@ function NavRail({
             <button
               type="button"
               className={`rail-dock-btn${awake ? " active" : ""}`}
+              aria-label={L("防休眠")}
               aria-pressed={awake}
               onClick={() => void toggleAwake()}
             >
@@ -188,6 +221,7 @@ function NavRail({
             <button
               type="button"
               className={`rail-dock-btn${copy.state.footer ? " active" : ""}`}
+              aria-label={shareLabel}
               onClick={async () => {
                 const { copyUsageImage, currentShareVisibility } = await import("./lib/share");
                 if (usage && (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated))) {
@@ -196,12 +230,12 @@ function NavRail({
               }}
             >
               <Icon name={copy.state.footer ? "checkmark" : "photo.on.rectangle"} size={13} />
-              <span className="rail-dock-label">{copy.state.footer ? L("已复制") : L("分享图")}</span>
+              <span className="rail-dock-label">{shareLabel}</span>
             </button>
           </TipWrap>
 
           <TipWrap text={L("立即扫描日志并刷新全部工具数据")}>
-            <button type="button" className="rail-dock-btn" onClick={refresh}>
+            <button type="button" className="rail-dock-btn" aria-label={L("刷新")} onClick={refresh}>
               <Icon name="arrow.clockwise" size={13} />
               <span className="rail-dock-label">{L("刷新")}</span>
             </button>
@@ -212,6 +246,7 @@ function NavRail({
           <button
             type="button"
             className="rail-dock-btn danger"
+            aria-label={L("退出")}
             style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: fs(10.5) }}
             onClick={() => void call("quit_app")}
           >
@@ -317,7 +352,7 @@ function PulseStage({
   setRange: (k: RangeKey) => void;
   samples: number[];
 }) {
-  const { usage } = useUsageStore();
+  const { usage, error, previewing } = useUsageStore();
   const [hudVisible, setHudVis] = useState(true);
   const [hudShortcut, setHudShortcut] = useState(DEFAULT_HUD_CONFIG.hud_shortcut);
   const [isMac, setIsMac] = useState(guessIsMac);
@@ -355,8 +390,15 @@ function PulseStage({
     setHudVis(next.visible);
   };
 
-  const lowest = summary.lowestQuota;
-  const lowestColor = lowest ? healthColorVar(lowest.health) : "var(--accent)";
+  const now = Date.now();
+  const quotaFocus = selectQuotaFocus(summary.tools, now);
+  const lowest = error ? null : quotaFocus.lowest;
+  const quotaColor = lowest ? healthColorVar(lowest.window.health) : T.secondary;
+  const quotaDetailLabel = lowest
+    ? `${pulseQuotaHealthLabel(lowest.window.health)} · ${knownReset(lowest.window.reset) ? L("%@ 后重置", Fmt.countdown(lowest.window.reset)) : L("重置时间未知")}`
+    : error ? L("额度刷新失败")
+      : quotaFocus.staleCount > 0 || (usage && hasOutdatedQuota(usage, now / 1000)) ? L("额度数据已过期")
+        : previewing ? L("额度更新中…") : L("额度不可用");
   const hudShortcutLabel = formatShortcutLabel(hudShortcut, isMac);
 
   return (
@@ -447,16 +489,14 @@ function PulseStage({
             <div className="pulse-kpi">
               <div className="pulse-kpi-head">
                 <span className="pulse-kpi-title">
-                  {lowest ? formatToolQuotaHeading(lowest.name, lowest.quotaLabel) : L("额度警戒")}
+                  {lowest ? formatToolQuotaHeading(lowest.tool.name, lowest.window.label) : L("额度警戒")}
                 </span>
-                <Icon name="bell" size={11} color={lowestColor} />
+                <Icon name="bell" size={11} color={quotaColor} />
               </div>
-              <div className="pulse-kpi-value" style={{ color: lowest ? lowestColor : T.primary }}>
-                {lowest && lowest.remainingPct != null ? `${Math.round(lowest.remainingPct)}%` : "OK"}
+              <div className="pulse-kpi-value" style={{ color: quotaColor }}>
+                {lowest ? `${Math.round(lowest.window.remainingPct)}%` : "—"}
               </div>
-              <div className="pulse-kpi-sub">
-                {lowest?.reset != null ? L("%@ 后重置", Fmt.countdown(lowest.reset)) : L("当前额度健康")}
-              </div>
+              <div className="pulse-kpi-sub" style={{ whiteSpace: "normal" }}>{quotaDetailLabel}</div>
             </div>
           </TipWrap>
         </div>
@@ -674,11 +714,37 @@ function SignalTable({
   );
 }
 
-function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: RangeKey) => void; copy: Copy }) {
-  const { usage, error, refreshing, previewing } = useUsageStore();
+function CardsEmptyAction({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      className="rail-dock-btn"
+      style={{ paddingInline: 10, opacity: disabled ? 0.6 : undefined, cursor: disabled ? "default" : undefined }}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {label}
+    </button>
+  );
+}
+
+function CardsPage({
+  range, setRange, copy, onOpenToolsSettings,
+}: {
+  range: RangeKey;
+  setRange: (k: RangeKey) => void;
+  copy: Copy;
+  onOpenToolsSettings: () => void;
+}) {
+  const { usage, error, refreshing, previewing, refresh } = useUsageStore();
   const detail = useQuotaDetail();
   const prefsVersion = usePrefsVersion();
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const clearSearch = () => {
+    setQuery("");
+    searchInput.current?.focus();
+  };
   const [viewMode, setViewMode] = useState<HomeViewMode>(() =>
     getPref<string>(HOME_VIEW_KEY, "cards") === "signals" ? "signals" : "cards",
   );
@@ -706,12 +772,15 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
 
   if (!usage) {
     return (
-      <div style={{ height: 140, display: "grid", placeItems: "center", color: T.secondary, fontSize: fs(12) }}>
+      <div style={{ minHeight: 140, display: "grid", placeContent: "center", justifyItems: "center", gap: 10, color: T.secondary, fontSize: fs(12) }}>
         {error ? (
-          <span style={{ display: "flex", gap: 8, alignItems: "center", maxWidth: "100%" }}>
-            <Icon name="exclamationmark.triangle.fill" color={rgba(Theme.claude)} size={fs(13)} />
-            <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{error}</span>
-          </span>
+          <>
+            <span role="status" style={{ display: "flex", gap: 8, alignItems: "center", maxWidth: "100%" }}>
+              <Icon name="exclamationmark.triangle.fill" color={rgba(Theme.claude)} size={fs(13)} />
+              <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{error}</span>
+            </span>
+            <CardsEmptyAction label={L("立即刷新")} onClick={refresh} disabled={refreshing} />
+          </>
         ) : (
           <Loading />
         )}
@@ -755,6 +824,7 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
         <div className="search-field">
           <Icon name="magnifyingglass" size={12} color={T.tertiary} />
           <input
+            ref={searchInput}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -763,7 +833,7 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
           />
           {query && (
             <TipWrap text={L("清空搜索")}>
-              <button type="button" className="plain" onClick={() => setQuery("")} style={{ color: T.tertiary }}>
+              <button type="button" className="plain" aria-label={L("清空搜索")} onClick={clearSearch} style={{ color: T.tertiary }}>
                 <Icon name="xmark" size={11} />
               </button>
             </TipWrap>
@@ -799,7 +869,27 @@ function CardsPage({ range, setRange, copy }: { range: RangeKey; setRange: (k: R
       </div>
 
       {filtered.length === 0 ? (
-        <div style={{ padding: 28, textAlign: "center", color: T.tertiary, fontSize: fs(11) }}>{L("没有匹配的工具")}</div>
+        <div style={{ display: "grid", justifyItems: "center", gap: 10, padding: 28, textAlign: "center", color: T.secondary, fontSize: fs(11) }}>
+          {ordered.length > 0 ? (
+            <>
+              <span role="status">{L("没有匹配的工具")}</span>
+              <CardsEmptyAction label={L("清空搜索")} onClick={clearSearch} />
+            </>
+          ) : previewing ? (
+            <Loading />
+          ) : (
+            <>
+              <span role="status">
+                <strong style={{ display: "block", marginBottom: 4, color: T.primary }}>{L("暂无可显示的工具")}</strong>
+                {L("在支持的工具中产生用量后刷新，或检查工具与额度设置。")}
+              </span>
+              <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 8 }}>
+                <CardsEmptyAction label={L("工具与额度")} onClick={onOpenToolsSettings} />
+                <CardsEmptyAction label={L("立即刷新")} onClick={refresh} disabled={refreshing} />
+              </div>
+            </>
+          )}
+        </div>
       ) : viewMode === "signals" ? (
         <SignalTable cards={filtered} metricsById={metricsById} renderCard={renderCard} />
       ) : (
@@ -904,7 +994,17 @@ function Panel({ ready }: { ready: boolean }) {
       case "guide":
         return <GuidePage />;
       default:
-        return <CardsPage range={range} setRange={setRange} copy={copy} />;
+        return (
+          <CardsPage
+            range={range}
+            setRange={setRange}
+            copy={copy}
+            onOpenToolsSettings={() => {
+              setSettingsTab("tools");
+              setMode("settings");
+            }}
+          />
+        );
     }
   }, [mode, settingsTab, range, copy, ready]);
 

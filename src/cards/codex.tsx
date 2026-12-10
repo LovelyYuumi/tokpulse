@@ -152,9 +152,10 @@ function CodexCard({ ctx }: { ctx: CardContext }) {
       )}
       {reserve && (reserve.sessions ?? 0) > 0 && (
         <ModelDisclosure
-          rows={tokenModelRows(reserve.models ?? [], { reasonIncludedInOutput: true })}
+          rows={tokenModelRows(reserve.models ?? [], { reasonIncludedInOutput: true, perf: reserve.perf })}
           tint={Theme.codex}
           periodLabel={ctx.rangeLabel}
+          compactLabel={L("Reserve 模型")}
         />
       )}
       {(x.p5_stale === true || x.pw_stale === true || reserveQuota?.stale === true) && (

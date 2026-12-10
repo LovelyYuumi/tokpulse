@@ -37,6 +37,21 @@
   --status-healthy: #2dd4bf;
   --status-warn: #f59e0b;
   --status-critical: #ef4444;
+
+  /* Popover prism palette */
+  --prism-night: #10101e;
+  --prism-glass: #1d1833;
+  --prism-violet: 170 119 255;
+  --prism-magenta: 242 118 255;
+  --prism-cyan: 111 229 255;
+  --prism-ink: #dfcaff;
+  --prism-hot: #f8e6ff;
+  --prism-well: #090915;
+  --prism-specular: 255 255 255;
+  --prism-edge: rgb(var(--prism-violet) / 0.33);
+  --prism-grid: rgb(var(--prism-violet) / 0.18);
+  --prism-reflection: rgb(var(--prism-violet) / 0.16);
+  --prism-hairline: rgb(var(--prism-violet) / 0.16);
   color-scheme: light dark;
 }
 
@@ -78,6 +93,17 @@
   --status-healthy: #0d9488;
   --status-warn: #d97706;
   --status-critical: #dc2626;
+
+  --prism-night: #faf8ff;
+  --prism-glass: #ede4fb;
+  --prism-violet: 121 68 205;
+  --prism-magenta: 184 67 170;
+  --prism-cyan: 29 122 170;
+  --prism-ink: #512a83;
+  --prism-hot: #fff3ff;
+  --prism-well: #e5daef;
+  --prism-grid: rgb(var(--prism-violet) / 0.12);
+  --prism-reflection: rgb(var(--prism-violet) / 0.08);
   color-scheme: light;
 }
 

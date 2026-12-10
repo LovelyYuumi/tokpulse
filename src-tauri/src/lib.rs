@@ -215,8 +215,17 @@ fn copy_png_to_clipboard(app: AppHandle, png_bytes: Vec<u8>) -> Result<(), Strin
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            panel::show(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let show_popover = cfg!(debug_assertions) && args.iter().any(|arg| arg == "--show-popover");
+            // The macOS instance listener runs off-thread; NSPanel ordering must run on the UI thread.
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if show_popover {
+                    popover::show(&handle, None);
+                } else {
+                    panel::show(&handle);
+                }
+            });
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,

@@ -8,8 +8,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Rect, W
 use crate::placement::{position_popover_near_tray, Bounds};
 
 pub const LABEL: &str = "popover";
-const WIDTH_LOGICAL: f64 = 760.0;
-const HEIGHT_LOGICAL: f64 = 840.0;
+const WIDTH_LOGICAL: f64 = 740.0;
+const HEIGHT_LOGICAL: f64 = 760.0;
 const MIN_HEIGHT_LOGICAL: f64 = 380.0;
 
 #[cfg(target_os = "macos")]
@@ -232,7 +232,7 @@ pub fn show(app: &AppHandle, tray_rect: Option<Rect>) {
     }
 
     let _ = app.emit_to(LABEL, "tokpulse://popover-shown", ());
-    let _ = app.emit_to(crate::panel::LABEL, "tokpulse://refresh", ());
+    let _ = app.emit_to(crate::panel::LABEL, "tokpulse://refresh", "popover-open");
 }
 
 pub fn hide(app: &AppHandle, from_blur: bool) {

@@ -4,7 +4,7 @@ import { L } from "./i18n";
 import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { usePrefsVersion } from "./prefs";
-import { newerSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
+import { newerSnapshot, shouldRefreshOnPopoverOpen, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
 import { loadQuotaHistory, quotaHistoryPoints, subscribeQuotaHistory } from "./quotaHistory";
 import { buildQuotaDailySummary, type QuotaDailySummary } from "../pages/quotaHistory/projection";
 import { readTokeiFile, writeTokeiFile } from "./native";
@@ -68,6 +68,7 @@ export function UsageProvider({
       : timeLabel;
 
   const snapshot = useRef<UsageSnapshot | null>(null);
+  const lastFullRefresh = useRef<number | null>(null);
   const inFlight = useRef(false);
   const pending = useRef(false);
   const firstRefresh = useRef(true);
@@ -109,6 +110,7 @@ export function UsageProvider({
         setUsage(next);
         setError(null);
         const now = Date.now();
+        lastFullRefresh.current = now;
         setUpdatedAt(now);
         setSource("live");
         const preview = encodeUsagePreview(next, now);
@@ -207,7 +209,11 @@ export function UsageProvider({
       void import("@tauri-apps/api/event")
         .then(async ({ listen }) => {
           const offs = await Promise.all([
-            listen("tokpulse://refresh", () => refresh()),
+            listen("tokpulse://refresh", ({ payload }) => {
+              if (payload !== "popover-open" || shouldRefreshOnPopoverOpen(lastFullRefresh.current, inFlight.current, Date.now())) {
+                refresh();
+              }
+            }),
             listen("tokpulse://fs-activity", () => {
               if (!inFlight.current) refresh();
             }),

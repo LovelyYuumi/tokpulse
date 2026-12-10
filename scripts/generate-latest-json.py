@@ -4,10 +4,64 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
+import subprocess
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
+
+
+def strict_assets(version: str, root: Path) -> dict[str, Path]:
+    targets = {
+        "windows-x86_64": f"TokPulse_{version}_x64-setup.exe",
+        "darwin-aarch64": "TokPulse_arm64.app.tar.gz",
+        "darwin-x86_64": "TokPulse_x86_64.app.tar.gz",
+    }
+    expected = set(targets.values()) | {f"{name}.sig" for name in targets.values()} | {
+        f"TokPulse_{version}_aarch64.dmg",
+        f"TokPulse_{version}_x64.dmg",
+    }
+    assets: dict[str, Path] = {}
+    for path in sorted(root.rglob("*")):
+        if not path.is_symlink() and path.is_dir():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Not a regular release asset: {path.relative_to(root)}")
+        if path.name in assets:
+            raise ValueError(f"Duplicate release asset: {path.relative_to(root)}")
+        assets[path.name] = path
+
+    unexpected = assets.keys() - expected
+    missing = expected - assets.keys()
+    if unexpected:
+        raise ValueError("Unexpected release assets: " + ", ".join(sorted(unexpected)))
+    if missing:
+        raise ValueError("Missing release assets: " + ", ".join(sorted(missing)))
+    for name, path in assets.items():
+        if not name.endswith(".sig") and not path.stat().st_size:
+            raise ValueError(f"Empty release asset: {name}")
+    for name in targets.values():
+        if assets[name].parent != assets[f"{name}.sig"].parent:
+            raise ValueError(f"Release asset and signature must come from the same artifact: {name}")
+    return {target: assets[name] for target, name in targets.items()}
+
+
+def verify_signature(asset: Path, signature: str, public_key: str) -> None:
+    # Tauri wraps the text of both minisign files in base64.
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            key_path = Path(tmp) / "updater.pub"
+            sig_path = Path(tmp) / "asset.minisig"
+            key_path.write_bytes(base64.b64decode(public_key.strip(), validate=True))
+            sig_path.write_bytes(base64.b64decode(signature, validate=True))
+            subprocess.run(
+                ["minisign", "-Vq", "-p", str(key_path), "-x", str(sig_path), "-m", str(asset.resolve())],
+                check=True,
+            )
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"Updater signature verification failed for {asset.name}: {exc}") from exc
 
 
 def build_manifest(
@@ -16,39 +70,30 @@ def build_manifest(
     artifacts_dir: Path,
     notes: str = "",
     pub_date: str | None = None,
+    *,
+    strict: bool = False,
+    updater_pubkey: str | None = None,
 ) -> dict | None:
     version = tag[1:] if tag.startswith("v") else tag
     base_url = f"https://github.com/{repo}/releases/download/{tag}"
+    if updater_pubkey is not None and (not strict or not updater_pubkey.strip()):
+        raise ValueError("Signature verification requires strict mode and a non-blank updater public key")
 
     platforms: dict[str, dict[str, str]] = {}
-    sigs = sorted(artifacts_dir.rglob("*.sig"))
-    if not sigs:
-        return None
-
-    for sig_path in sigs:
-        asset_name = sig_path.name[:-4]
-        asset_path = sig_path.with_name(asset_name)
-        if not asset_path.is_file():
-            continue
+    targets = strict_assets(version, artifacts_dir).items() if strict else local_targets(artifacts_dir)
+    for target, asset in targets:
+        sig_path = asset.with_name(asset.name + ".sig")
         signature = sig_path.read_text(encoding="utf-8").strip()
         if not signature:
+            if strict:
+                raise ValueError(f"Blank updater signature: {sig_path.name}")
             continue
-
-        lower = asset_name.lower()
-        target_key: str | None = None
-        if lower.endswith(".exe"):
-            target_key = "windows-x86_64"
-        elif lower.endswith(".app.tar.gz"):
-            if "arm64" in lower or "aarch64" in lower:
-                target_key = "darwin-aarch64"
-            elif "x64" in lower or "x86_64" in lower:
-                target_key = "darwin-x86_64"
-
-        if target_key:
-            platforms[target_key] = {
-                "signature": signature,
-                "url": f"{base_url}/{quote(asset_name)}",
-            }
+        if updater_pubkey is not None:
+            verify_signature(asset, signature, updater_pubkey)
+        platforms[target] = {
+            "signature": signature,
+            "url": f"{base_url}/{quote(asset.name)}",
+        }
 
     if not platforms:
         return None
@@ -62,6 +107,21 @@ def build_manifest(
     }
 
 
+def local_targets(root: Path):
+    for sig_path in sorted(root.rglob("*.sig")):
+        asset = sig_path.with_name(sig_path.name[:-4])
+        if not asset.is_file():
+            continue
+        lower = asset.name.lower()
+        if lower.endswith(".exe"):
+            yield "windows-x86_64", asset
+        elif lower.endswith(".app.tar.gz"):
+            if "arm64" in lower or "aarch64" in lower:
+                yield "darwin-aarch64", asset
+            elif "x64" in lower or "x86_64" in lower:
+                yield "darwin-x86_64", asset
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate Tauri v2 latest.json")
     parser.add_argument("--tag", required=True)
@@ -69,14 +129,27 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--notes", default="")
+    parser.add_argument("--strict", action="store_true", help="Require the exact production asset set")
+    parser.add_argument("--tauri-config", type=Path, help="Verify updater signatures using the configured public key and minisign")
     args = parser.parse_args()
 
-    manifest = build_manifest(
-        tag=args.tag,
-        repo=args.repo,
-        artifacts_dir=Path(args.artifacts_dir),
-        notes=args.notes,
-    )
+    try:
+        pubkey = None
+        if args.tauri_config:
+            config = json.loads(args.tauri_config.read_text(encoding="utf-8"))
+            pubkey = config["plugins"]["updater"]["pubkey"]
+            if not isinstance(pubkey, str):
+                raise ValueError("Expected a string for plugins.updater.pubkey")
+        manifest = build_manifest(
+            tag=args.tag,
+            repo=args.repo,
+            artifacts_dir=Path(args.artifacts_dir),
+            notes=args.notes,
+            strict=args.strict,
+            updater_pubkey=pubkey,
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
     if manifest is None:
         print("No updater signatures found; skipping latest.json generation.")
         return 0

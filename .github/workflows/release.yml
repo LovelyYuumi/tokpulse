@@ -8,7 +8,52 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  validate-release:
+    name: Validate release tag
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
+    runs-on: ubuntu-latest
+    outputs:
+      tag_object: ${{ steps.tag.outputs.tag_object }}
+    steps:
+      - name: Skip release validation for build-only dispatch
+        if: github.event_name == 'workflow_dispatch'
+        run: echo 'Build-only dispatch; no release will be published.'
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'push'
+        with:
+          python-version: "3.12"
+      - name: Verify tag version and origin/main ancestry
+        if: github.event_name == 'push'
+        id: tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          python scripts/validate_release_version.py --tag "$RELEASE_TAG"
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          tag_object=$(git rev-parse --verify "refs/tags/$RELEASE_TAG")
+          tag_commit=$(git rev-parse --verify "${tag_object}^{commit}")
+          event_commit=$(git rev-parse --verify "${RELEASE_SHA}^{commit}")
+          if [[ "$tag_commit" != "$event_commit" || "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo 'Release tag, push event, and checked-out commit do not match.' >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo 'Release commit is not in origin/main history.' >&2
+            exit 1
+          fi
+          echo "tag_object=$tag_object" >> "$GITHUB_OUTPUT"
+
   test:
     name: Test (${{ matrix.os }})
     strategy:
@@ -34,10 +79,10 @@ jobs:
           workspaces: src-tauri
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-      - name: Run Python daemon tests
+      - name: Discover and run Python tests
         env:
           PYTHONUTF8: "1"
-        run: python -m unittest tests.test_daemon tests.test_updater_manifest -v
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Build & test frontend
         run: |
           pnpm build
@@ -48,13 +93,13 @@ jobs:
 
   build-windows:
     name: Build Windows NSIS
-    needs: [test]
-    # 安装包只在 tag / 手动触发时构建：main 推送与 PR 只跑测试，
-    # 避免同一 commit 的 main+tag 两次运行争抢 macOS runner 导致排队超时被取消
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    # Branch pushes and PRs run tests only; validate-release also gates tag builds.
+    needs: [test, validate-release]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -84,25 +129,30 @@ jobs:
       - name: Install dependencies & build installer
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
-          pnpm install --frozen-lockfile
           $configs = @("--config", "src-tauri/tauri.windows-bundle.conf.json")
-          if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+          if ($env:GITHUB_EVENT_NAME -eq "push") {
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+              throw "Updater signing key is required for tag builds."
+            }
             $configs += @("--config", "src-tauri/tauri.updater.conf.json")
           }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm tauri build --bundles nsis @configs
       - uses: actions/upload-artifact@v4
         with:
           name: tokpulse-windows-x64
-          path: src-tauri/target/release/bundle/nsis/*.exe*
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
           if-no-files-found: error
 
   build-macos:
     name: Build macOS DMG (${{ matrix.target }})
-    needs: [test]
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [test, validate-release]
     strategy:
       fail-fast: false
       matrix:
@@ -116,6 +166,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 12
@@ -133,8 +185,8 @@ jobs:
       - name: Install dependencies & build DMG
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -150,20 +202,35 @@ jobs:
               unset "$var"
             fi
           done
-          pnpm install --frozen-lockfile
-          EXTRA_CONFIG=""
-          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            EXTRA_CONFIG="--config src-tauri/tauri.updater.conf.json"
+          set --
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ ! "${TAURI_SIGNING_PRIVATE_KEY:-}" =~ [^[:space:]] ]]; then
+              echo 'Updater signing key is required for tag builds.' >&2
+              exit 1
+            fi
+            set -- --config src-tauri/tauri.updater.conf.json
           fi
-          # app 同时生成 updater 所需的 .app.tar.gz（latest.json 的 darwin 条目依赖它）
-          pnpm tauri build --target ${{ matrix.target }} --bundles app $EXTRA_CONFIG
-          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/TokPulse.app"
+          pnpm install --frozen-lockfile
+          pnpm tauri build --target ${{ matrix.target }} --bundles app "$@"
+          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          APP_PATH="$BUNDLE_DIR/TokPulse.app"
           APP_VERSION="$(node -p "require('./package.json').version")"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           mkdir -p dist-artifacts
           bash scripts/package-macos-dmg.sh "$APP_PATH" "dist-artifacts/TokPulse_${APP_VERSION}_${{ matrix.dmg_arch }}.dmg"
-          TAR_FILE=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz 2>/dev/null | head -n 1 || true)
-          if [ -n "$TAR_FILE" ] && [ -f "$TAR_FILE.sig" ]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            shopt -s nullglob
+            archives=("$BUNDLE_DIR"/*.app.tar.gz)
+            signatures=("$BUNDLE_DIR"/*.sig)
+            if [[ ${#archives[@]} -ne 1 || ${#signatures[@]} -ne 1 ]]; then
+              echo 'Expected exactly one macOS updater archive and one signature.' >&2
+              exit 1
+            fi
+            TAR_FILE="${archives[0]}"
+            if [[ "${signatures[0]}" != "$TAR_FILE.sig" || ! -s "$TAR_FILE" || ! -s "$TAR_FILE.sig" ]]; then
+              echo 'macOS updater archive and signature must be a non-empty pair.' >&2
+              exit 1
+            fi
             cp "$TAR_FILE" "dist-artifacts/TokPulse_${{ matrix.arch }}.app.tar.gz"
             cp "$TAR_FILE.sig" "dist-artifacts/TokPulse_${{ matrix.arch }}.app.tar.gz.sig"
           fi
@@ -175,35 +242,71 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-macos]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [validate-release, build-windows, build-macos]
     runs-on: ubuntu-latest
+    concurrency: release-${{ github.ref }}
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          merge-multiple: true
-      - name: Generate updater latest.json
+          # Preserve per-job directories so duplicate filenames cannot overwrite each other.
+          merge-multiple: false
+      - name: Validate release assets and generate updater latest.json
+        shell: bash
         run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
           python3 scripts/generate-latest-json.py \
-            --tag "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
             --artifacts-dir artifacts \
-            --output artifacts/latest.json
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          generate_release_notes: true
-          body: |
-            ### Quick Install / 快速安装
+            --output updater/latest.json \
+            --strict --tauri-config src-tauri/tauri.conf.json
+      - name: Upload and verify draft before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_OBJECT: ${{ needs.validate-release.outputs.tag_object }}
+        run: |
+          check_tag() {
+            local ref="refs/tags/$RELEASE_TAG" remote
+            remote=$(git ls-remote --exit-code origin "$ref")
+            if [[ "$remote" != "$TAG_OBJECT"$'\t'"$ref" ]]; then
+              echo 'Remote tag no longer matches the validated tag.' >&2
+              exit 1
+            fi
+          }
+          check_tag
+          find artifacts -type f -print0 > assets.list
+          files=(updater/latest.json)
+          while IFS= read -r -d '' asset; do
+            files+=("$asset")
+          done < assets.list
+          expected=$(printf '%s\n' "${files[@]##*/}" | jq -R . | jq -cs 'sort')
+          gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --draft --generate-notes --notes-file - <<'NOTES'
+          ### Quick Install / 快速安装
 
-            **macOS（推荐：一行命令安装，自动清除隔离标记、零弹窗打开 / Recommended: one-line zero-Gatekeeper install）**
-            ```bash
-            curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
-            ```
-            > 手动下载 `.dmg` 拖入「应用程序」后若提示“Apple 无法验证…”，请在终端执行 `xattr -dr com.apple.quarantine /Applications/TokPulse.app`（DMG 内亦附 `安装说明.txt`）。
+          **macOS**: Download the `.dmg` for your Mac (`aarch64` for Apple silicon, `x64` for Intel), open it, and drag TokPulse to Applications.
+          下载与你的 Mac 匹配的 `.dmg`（Apple 芯片选 `aarch64`，Intel 选 `x64`），打开后将 TokPulse 拖入「应用程序」。
 
-            **Windows (x64)**: 下载下方 `TokPulse_*_x64-setup.exe` 双击安装即可（内置 Python 运行时，无需额外配置）。
+          **Windows (x64)**: Run `TokPulse_*_x64-setup.exe`. Python is included.
+          运行 `TokPulse_*_x64-setup.exe`，无需另装 Python。
+          NOTES
+          if ! gh release view "$RELEASE_TAG" --json isDraft,assets | jq -e --argjson expected "$expected" '
+            .isDraft and ((.assets | length) == ($expected | length)) and
+            (([.assets[] | select(.state == "uploaded") | .name] | sort) == $expected)
+          ' > /dev/null; then
+            echo 'Release is not a draft with the expected uploaded assets; refusing to publish.' >&2
+            exit 1
+          fi
+          check_tag
+          gh release edit "$RELEASE_TAG" --verify-tag --draft=false

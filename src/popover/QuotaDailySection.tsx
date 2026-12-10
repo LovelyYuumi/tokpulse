@@ -1,6 +1,5 @@
-// 弹层「每日额度消耗」区块：panel 随快照发布的现成百分比，零计算直接渲染。
-// 收起态每工具一行（今日消耗 % + 7 天迷你柱），展开看剩余走势 sparkline 与逐日明细。
-import { useState } from "react";
+// 弹层直接渲染 panel 随快照发布的每日额度摘要。
+import { useId, useState } from "react";
 import { L } from "../lib/i18n";
 import { usePrefsVersion } from "../lib/prefs";
 import { useUsageStore } from "../lib/store";
@@ -8,6 +7,7 @@ import { openMainWindow } from "../lib/surface";
 import { isToday, mmdd } from "../pages/quotaHistory/chartKit";
 import {
   WINDOW_CLAUDE_WEEK,
+  type QuotaDailyConsumption,
   type QuotaDailyToolSummary,
   type QuotaDailyWindowSummary,
   type QuotaHistoryTool,
@@ -20,7 +20,11 @@ function toolTint(tool: QuotaHistoryTool): RGB {
   return tool === "Antigravity" ? Theme.gemini : tool === "Claude Code" ? Theme.claude : Theme.codex;
 }
 
-const percent1 = (value: number) => `${value.toFixed(1)}%`;
+function formatConsumption(row: QuotaDailyConsumption): string {
+  if (row.consumed === 0) return L("未见下降");
+  const value = row.consumed < 0.1 ? "<0.1%" : `${row.consumed.toFixed(1)}%`;
+  return row.isComplete ? value : L("约 %@", value);
+}
 
 /** 各工具默认看的窗口与主面板「每天用了多少额度」一致：Codex 周、Claude 周·全部、Antigravity 第一个有数据的。 */
 function defaultWindow(summary: QuotaDailyToolSummary): QuotaDailyWindowSummary {
@@ -63,6 +67,7 @@ function Sparkline({ spark, tint }: { spark: QuotaDailyWindowSummary["spark"]; t
 }
 
 function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
+  const drawerId = useId();
   const [open, setOpen] = useState(false);
   const [windowOverride, setWindowOverride] = useState<string | null>(null);
   const tint = toolTint(summary.tool);
@@ -79,12 +84,13 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
         type="button"
         className="pop-daily-row"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-controls={drawerId}
+        onClick={() => setOpen(current => !current)}
       >
         <span className="pop-daily-dot" style={{ background: rgba(tint, 0.95) }} aria-hidden="true" />
         <span className="pop-daily-name">{summary.tool}</span>
         <span className="pop-daily-today" style={{ color: today && today.consumed > 0 ? rgba(tint) : undefined }}>
-          {today ? L("今日 %@", today.consumed > 0 ? `−${percent1(today.consumed)}` : percent1(0)) : L("今日 %@", "—")}
+          {today ? L("今日：%@", formatConsumption(today)) : L("今日无快照")}
         </span>
         <span className="pop-daily-bars" aria-hidden="true">
           {bars.map(row => (
@@ -93,7 +99,7 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
               className="pop-daily-bar"
               style={{
                 height: `${Math.max(8, (row.consumed / largest) * 100)}%`,
-                background: rgba(tint, isToday(row.dayStart) ? 0.95 : 0.45),
+                background: row.consumed > 0 ? rgba(tint, isToday(row.dayStart) ? 0.95 : 0.45) : undefined,
                 opacity: row.isComplete ? 1 : 0.55,
               }}
             />
@@ -106,12 +112,12 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
         />
       </button>
 
-      {open && (
-        <div className="pop-daily-drawer">
+      {open ? (
+        <div className="pop-daily-drawer" id={drawerId}>
           {summary.windows.length > 1 && (
             <select
               className="pop-daily-window"
-              aria-label={summary.tool}
+              aria-label={L("额度窗口")}
               value={selected.window}
               onChange={event => setWindowOverride(event.target.value)}
             >
@@ -127,20 +133,20 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
             selected.days.map(row => (
               <div key={row.id} className="pop-daily-day">
                 <span className="pop-daily-day-label">{isToday(row.dayStart) ? L("今天") : mmdd(row.dayStart)}</span>
-                <span className="pop-daily-day-track">
-                  <span
-                    className="pop-daily-day-fill"
-                    style={{
-                      width: `${Math.max(2, (row.consumed / largest) * 100)}%`,
-                      background: rgba(tint, 0.85),
-                      opacity: row.isComplete ? 1 : 0.45,
-                    }}
-                  />
+                <span className="pop-daily-day-track" aria-hidden="true">
+                  {row.consumed > 0 && (
+                    <span
+                      className="pop-daily-day-fill"
+                      style={{
+                        width: `${Math.max(2, (row.consumed / largest) * 100)}%`,
+                        background: rgba(tint, 0.85),
+                        opacity: row.isComplete ? 1 : 0.45,
+                      }}
+                    />
+                  )}
                 </span>
-                <span className="pop-daily-day-pct">
-                  {row.isComplete ? percent1(row.consumed) : L("约 %@", percent1(row.consumed))}
-                </span>
-                {row.refills > 0 && <span className="pop-daily-day-refill">{L("回满 ×%@", row.refills)}</span>}
+                <span className="pop-daily-day-pct">{formatConsumption(row)}</span>
+                {row.refills > 0 && <span className="pop-daily-day-refill">{L("回升 ×%@", row.refills)}</span>}
               </div>
             ))
           )}
@@ -153,22 +159,35 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
             <Icon name="arrow.up.right" size={9} />
           </button>
         </div>
+      ) : (
+        <div id={drawerId} hidden />
       )}
     </div>
   );
 }
 
 export function QuotaDailySection() {
+  const methodId = useId();
   usePrefsVersion();
   const { quotaDaily } = useUsageStore();
-  // 「工具与额度」里关掉的工具不出现；没有摘要（旧 panel / 还没采到）整块隐藏
   const tools = (quotaDaily?.tools ?? []).filter(summary => quotaToolEnabled(summary.tool));
-  if (tools.length === 0) return null;
+  if (tools.length === 0) {
+    return (
+      <div className="pop-empty">
+        <Icon name="clock" size={23} />
+        <strong>{L("暂无额度快照")}</strong>
+        <p>{L("采集到额度快照后，这里会显示每日变化。")}</p>
+      </div>
+    );
+  }
   return (
-    <section className="pop-daily" aria-label={L("每日额度消耗")}>
+    <section className="pop-daily" aria-label={L("每日额度消耗")} aria-describedby={methodId}>
       <div className="pop-daily-head">
         <span className="pop-daily-title">{L("每日额度消耗")}</span>
         <span className="pop-daily-hint">{L("近 7 天")}</span>
+      </div>
+      <div className="pop-daily-method" id={methodId}>
+        {L("按相邻快照间的额度下降估算。未见下降不代表没有使用；仅统计至少 10 个百分点的回升。")}
       </div>
       {tools.map(summary => (
         <ToolRow key={summary.tool} summary={summary} />

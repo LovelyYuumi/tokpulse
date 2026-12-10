@@ -47,7 +47,7 @@
   - `Ctrl/Cmd + P`：呼出 / 收起 **状态栏 / 托盘紧凑弹层**
   - `Ctrl/Cmd + Shift + H`：显示 / 隐藏悬浮胶囊
 - **macOS 菜单栏常驻读数 & Antigravity 支持**：应用以纯菜单栏形态运行（无 Dock 图标、启动不弹窗），菜单栏白色模板图标右侧可直接显示 Claude、Codex、Antigravity（Gemini 5h/周 & 3P 5h/周）、Kimi、Grok 的额度百分比或 Token 用量；Windows 上悬停托盘图标查看完整明细。
-- **760×840 双列状态栏弹层**：点击菜单栏/托盘图标或按 `Ctrl/Cmd + P` 即在菜单栏/任务栏锚点附近弹出双列磨砂弹层（点击外部自动收起、`Esc` 隐藏、`R` 立即刷新）；**全部工具卡片默认同屏直展详情**、卡片区下方常驻「每日额度消耗」区块（今日消耗百分比 + 7 天迷你柱）、6 档时间范围切换与顶部极简纯图标操作区。
+- **740×760 状态栏弹层**：点击菜单栏/托盘图标或按 `Ctrl/Cmd + P` 打开（点击外部自动收起、`Esc` 隐藏、`R` 刷新）。运行概览默认展开工具卡片，直接查看输出速率、缓存命中和主要模型读数；顶部状态条显示最低额度和重置时间。可切换 6 档用量范围，额度趋势页展示估算的每日消耗和 7 天走势；底栏「轻量模式」关闭动画和高光，保留全部读数。
 - **主动桌面系统通知（macOS & Windows）**：在工具额度跨过低额阈值或重置恢复满额（`>=95%`）时发送原生系统通知提醒。
 
 ### 3. 常驻热采集引擎（Warm Collector + FS Watcher）
@@ -84,25 +84,12 @@
 
 ## 下载与安装
 
-### macOS（推荐：一行命令快速安装，macOS 13.0+，支持 Apple Silicon `arm64` / Intel `x86_64`）
+### macOS（13.0+，Apple 芯片 / Intel）
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
-```
+1. 前往 [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应的 `.dmg`：Apple 芯片选 `aarch64`，Intel 选 `x64`。
+2. 打开镜像，把 `TokPulse.app` 拖入「应用程序」。应用启动后从菜单栏图标或 `⌘P` 打开弹层。
 
-自动识别 Apple Silicon / Intel 架构，下载最新 Release 并校验 `codesign` 完整性、自动清除隔离标记，安装到 `/Applications/TokPulse.app` 并直接启动，**避免浏览器下载 DMG 触发“Apple 无法验证…”弹窗**。
-
-<details>
-<summary>更习惯手动下载 DMG？点此展开手动安装说明</summary>
-
-1. 前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应芯片架构的 `.dmg` 安装镜像，打开后将 `TokPulse.app` 拖入「应用程序（Applications）」（DMG 内附带 `安装说明.txt`）。
-2. **首次打开未公证应用说明**：从浏览器下载的 DMG 若触发“Apple 无法验证…”弹窗，可在终端执行一次：
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/TokPulse.app
-   ```
-   或在「系统设置 → 隐私与安全性」底部点击「仍要打开」（后续通过应用内自动更新升级不会再次拦截）。
-
-</details>
+应用内更新签名与 Apple 公证是两回事。未公证的构建可能触发 macOS 安全提示；请先确认下载来源，不要关闭系统级安全检查。
 
 ### Windows（Windows 10 / 11 x64）
 
@@ -151,17 +138,14 @@ pnpm tauri dev            # 启动完整原生桌面应用（主面板 + 悬浮�
 pnpm build                # TypeScript 类型检查 + i18n 守卫校验 + Vite 打包
 pnpm check:i18n           # 单独检查未包裹的中文字符及 en.lproj key 一致性
 pnpm test                 # 前端单测 (tests/*.test.mjs)
-python -m unittest tests.test_daemon tests.test_updater_manifest -v  # Python Daemon 与清单测试
+python -m unittest discover -s tests -p 'test_*.py' -v  # Python 采集、守护进程与发布测试
 cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测试
 ```
 
 ### 构建安装包 & 自动发版
 - **Windows NSIS**：将 Python 3.12 embeddable 及 `zstandard`、`cryptography` 放入 `src-tauri/python/`，执行 `pnpm tauri build --bundles nsis --config src-tauri/tauri.windows-bundle.conf.json`。
-- **macOS DMG**：执行 `pnpm tauri build --bundles dmg`（默认使用 `ad-hoc` 完整 Bundle 签名；配置 `APPLE_SIGNING_IDENTITY` 等环境变量时可自动切换 Developer ID 签名与公证）。从浏览器下载未经公证的 DMG 首次打开如被 Gatekeeper 拦截，可执行一次：
-  ```bash
-  xattr -dr com.apple.quarantine /Applications/TokPulse.app
-  ```
-- **GitHub Actions 自动发版**：创建并推送 `v*` 格式的 Tag（例如 `git tag v0.2.5 && git push origin v0.2.5`）将触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建并发布 Release。
+- **macOS DMG**：执行 `pnpm tauri build --bundles dmg`。默认是 ad-hoc 签名；配置 Apple Developer ID 和公证凭据后可签名并公证。
+- **GitHub Actions 自动发版**：四处版本号一致、`main` 测试通过后，向该提交添加并推送 `vMAJOR.MINOR.PATCH` 标签。[发布工作流](.github/workflows/release.yml) 校验三平台安装包、更新签名与草稿资产，再公开 Release。手动触发只构建，不发布。
 
 ---
 
@@ -174,7 +158,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust 后端单元测�
 - **v0.2.3（已发布）**：悬浮胶囊极简单行模式常驻显示 TPS 速率（悬停与贴边自动半隐不再遮挡，宽度统一为 408px），默认菜单栏/托盘图标配色升级为青碧信号（`#2DD4BF → #38BDF8`，含启动首帧无闪白图标）。
 - **v0.2.4（已发布）**：移除弹层与主面板底部的「未检测到本地数据」冗长列表；默认启用 Antigravity 周额度并按剩余百分比升序展示菜单栏读数与提示，全端统一取整钳位与过期窗口判定以消除菜单栏与弹窗百分比偏差。
 - **v0.2.5（已发布）**：修复「启动时自动检查更新」被 4 小时后台巡检冷却拦截的问题，每次冷启动延迟 3 秒稳定执行一次静默检查，后台运行仍保持 4 小时周期巡检。
-- **v0.2.6（当前版本）**：状态栏弹层重构为 760×840 双列迷你仪表盘（全部工具卡片默认同屏直展、顶部严格对齐、移除星标与单卡复制），新增「每日额度消耗」常驻区块（今日消耗百分比 + 7 天迷你柱 + 展开剩余走势）；额度曲线页跟随「工具与额度」开关过滤并记住上次选择的工具。
+- **v0.2.6（已发布）**：状态栏弹层重构为 760×840 双列迷你仪表盘（全部工具卡片默认同屏直展、顶部严格对齐、移除星标与单卡复制），新增「每日额度消耗」常驻区块（今日消耗百分比 + 7 天迷你柱 + 展开剩余走势）；额度曲线页跟随「工具与额度」开关过滤并记住上次选择的工具。
+- **v0.2.7**：棱镜弹层、错落双列卡片、直接显示模型速度和缓存命中、只在实际读数变化时高亮。轻量模式关闭特效不隐藏数据；减少重复采集并修复 Codex 账本保留、超时恢复与发布签名校验。
 - **后续规划（v0.3+）**：
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

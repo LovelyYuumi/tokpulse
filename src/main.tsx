@@ -4,7 +4,7 @@ import App from "./App";
 import { HudCapsule } from "./hud/HudCapsule";
 import { PopoverApp } from "./popover/PopoverApp";
 import { call, inTauri } from "./lib/collector";
-import { prepareLanguage } from "./lib/i18n";
+import { prepareLanguage, updateDocumentLanguage } from "./lib/i18n";
 import { getPref, setPref } from "./lib/prefs";
 import { applyPrivacyMaskAttr } from "./lib/privacyMask";
 import { UsageProvider } from "./lib/store";
@@ -45,6 +45,7 @@ async function syncCollectorConfig(): Promise<void> {
 const collectorReady = syncCollectorConfig();
 
 void prepareLanguage().then(() => {
+  updateDocumentLanguage();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       {isHudSurface ? (

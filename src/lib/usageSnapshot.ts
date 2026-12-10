@@ -16,6 +16,12 @@ export interface UsageSnapshot {
   state: SharedUsageState;
 }
 
+const POPOVER_FRESH_MS = 20_000;
+
+export function shouldRefreshOnPopoverOpen(lastFullRefresh: number | null, alreadyRefreshing: boolean, now: number): boolean {
+  return !alreadyRefreshing && (lastFullRefresh == null || lastFullRefresh > now || now - lastFullRefresh >= POPOVER_FRESH_MS);
+}
+
 /** 先订阅事件再读初始快照时，忽略晚到的旧响应。 */
 export function newerSnapshot(current: UsageSnapshot | null, next: UsageSnapshot): UsageSnapshot {
   return !current || next.revision > current.revision ? next : current;
