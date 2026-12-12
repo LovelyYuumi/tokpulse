@@ -12,16 +12,26 @@ fn notify(app: &AppHandle) {
 
 #[cfg(target_os = "macos")]
 pub fn register(app: &AppHandle) {
-    use block2::RcBlock;
-    use std::ptr::NonNull;
-    use tauri_nspanel::objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification};
-    use tauri_nspanel::objc2_foundation::NSNotification;
+    use tauri_nspanel::objc2_app_kit::NSWorkspace;
 
     let app = app.clone();
-    let callback = RcBlock::new(move |_: NonNull<NSNotification>| notify(&app));
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
-    // SAFETY: The workspace center copies the block for the lifetime of this
-    // process. It captures only the thread-safe app handle, no borrowed objects.
+    observe_wake(&center, move || notify(&app));
+}
+
+#[cfg(target_os = "macos")]
+fn observe_wake(
+    center: &tauri_nspanel::objc2_foundation::NSNotificationCenter,
+    wake: impl Fn() + Send + Sync + 'static,
+) {
+    use block2::RcBlock;
+    use std::ptr::NonNull;
+    use tauri_nspanel::objc2_app_kit::NSWorkspaceDidWakeNotification;
+    use tauri_nspanel::objc2_foundation::NSNotification;
+
+    let callback = RcBlock::new(move |_: NonNull<NSNotification>| wake());
+    // SAFETY: The center retains its observer and copies the block. The captured
+    // callback is thread-safe and outlives the app's workspace registration.
     unsafe {
         let _observer = center.addObserverForName_object_queue_usingBlock(
             Some(NSWorkspaceDidWakeNotification),
@@ -30,6 +40,31 @@ pub fn register(app: &AppHandle) {
             &callback,
         );
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn wake_callback_survives_registration_and_ignores_other_notifications() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tauri_nspanel::objc2_app_kit::{
+        NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
+    };
+    use tauri_nspanel::objc2_foundation::NSNotificationCenter;
+
+    let center = NSNotificationCenter::new();
+    let count = Arc::new(AtomicUsize::new(0));
+    let recorded = count.clone();
+    observe_wake(&center, move || {
+        recorded.fetch_add(1, Ordering::Relaxed);
+    });
+    // SAFETY: Only this test's observer receives these object-free events.
+    unsafe {
+        center.postNotificationName_object(NSWorkspaceWillSleepNotification, None);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+        center.postNotificationName_object(NSWorkspaceDidWakeNotification, None);
+    }
+    assert_eq!(count.load(Ordering::Relaxed), 1);
 }
 
 #[cfg(windows)]

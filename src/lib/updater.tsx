@@ -92,6 +92,14 @@ export type AvailableUpdate = {
   | { mode: "release"; downloadUrl: string | null }
 );
 
+function releaseVersion(value?: string): string {
+  const version = value?.trim().replace(/^v/i, "");
+  if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version)) {
+    throw new Error("Invalid release version");
+  }
+  return version;
+}
+
 async function findUpdate(current: string): Promise<AvailableUpdate | null> {
   if (inTauri) {
     try {
@@ -108,10 +116,11 @@ async function findUpdate(current: string): Promise<AvailableUpdate | null> {
       // Use the Rust fallback for unsigned releases and WebView CORS restrictions.
     }
     const info = await call<ReleaseFallbackInfo>("check_release_fallback");
-    if (!info?.version) throw new Error("Missing release version");
-    if (compareSemver(info.version, current) <= 0) return null;
+    if (!info) throw new Error("Missing release data");
+    const version = releaseVersion(info.version);
+    if (compareSemver(version, current) <= 0) return null;
     return {
-      version: info.version.replace(/^v/i, ""), mode: "release",
+      version, mode: "release",
       notes: info.notes ?? "", date: info.pub_date ?? null,
       downloadUrl: info.download_url ?? null, releaseUrl: info.release_url || RELEASES_PAGE,
     };
@@ -119,8 +128,8 @@ async function findUpdate(current: string): Promise<AvailableUpdate | null> {
 
   const manifest = await fetchLatestManifest().catch(() => null);
   if (manifest?.version) {
-    if (compareSemver(manifest.version, current) <= 0) return null;
-    const version = manifest.version.replace(/^v/i, "");
+    const version = releaseVersion(manifest.version);
+    if (compareSemver(version, current) <= 0) return null;
     const [os, arch] = await fetchPlatformInfo();
     const assets = os === "macos" ? await fetchReleaseAssetsQuietly() : null;
     const downloadUrl = os === "windows" ? manifest.platforms?.[`windows-${arch}`]?.url ?? null :
@@ -136,11 +145,11 @@ async function findUpdate(current: string): Promise<AvailableUpdate | null> {
   const release = (await resp.json()) as {
     tag_name?: string; body?: string; published_at?: string; html_url?: string; assets?: ReleaseAsset[];
   };
-  if (!release.tag_name) throw new Error("Missing release version");
-  if (compareSemver(release.tag_name, current) <= 0) return null;
+  const version = releaseVersion(release.tag_name);
+  if (compareSemver(version, current) <= 0) return null;
   const [os, arch] = await fetchPlatformInfo();
   return {
-    version: release.tag_name.replace(/^v/i, ""), mode: "release",
+    version, mode: "release",
     notes: release.body ?? "", date: release.published_at ?? null,
     downloadUrl: selectReleaseAssetUrl(release.assets ?? [], os, arch),
     releaseUrl: release.html_url ?? RELEASES_PAGE,

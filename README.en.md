@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.0 release notes](releases/v0.3.0.md)
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.1 release notes](releases/v0.3.1.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -76,9 +76,19 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
 - **Analysis**  Switch between Usage, Cost trends and the annual report. Usage and costs share a time range. Open Projects from the main navigation for directories and recent activity.
 - **Bilingual & Dual-Theme**: Built-in Simplified Chinese & English (`zh` / `en`), Dark / Light / System themes, and `tabular-nums` numeric alignment.
 
-### 5. Dual-Track In-App Auto-Updater
-- **Signed In-App Updates**: Integrates `tauri-plugin-updater` + `tauri-plugin-process` with Ed25519 signature verification (`latest.json`) for one-click installation and relaunch. The menu bar popover shows the new version and progress in the upper right.
-- **GitHub Releases Fallback**: Automatically falls back to querying the GitHub Releases API for platform-matching installers when signed updater artifacts are unavailable.
+### 5. Automatic checks and manual installation
+
+Use **Settings → Updates & Diagnostics → Automatically check for updates**. Your preference carries over when you upgrade. You can always select **Check for Updates** even if automatic checks are off.
+
+| Trigger | Behavior |
+| --- | --- |
+| App launch | Check once after about 3 seconds |
+| While running | Check one hour after the last successful check |
+| Wake from sleep | Run one overdue check, even after several missed hours |
+| Failed check | Retry after 15 minutes, then resume hourly checks on success |
+| Manual check | Check immediately unless a check is already running |
+
+Available updates appear in the main window and the menu bar or tray popover. A failed check leaves a known update visible. Select the update button to download, verify the signature, install and restart. When only a standalone installer is available, the button opens a manual download.
 
 ### 6. Privacy First · Zero Telemetry
 - All log scanning and cost estimation happen strictly locally; **upstream remote telemetry reporting has been completely removed**.
@@ -175,6 +185,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **v0.2.6 (Released)**: Rebuild the tray popover as a 760×840 two-column mini dashboard (every tool card open by default with aligned tops, star/per-card copy removed) plus a persistent daily quota-burn section (today's percentage, 7-day mini bars, expandable remaining trend); the quota curve page now respects the Tools & Quota toggles and remembers the selected tool.
 - **v0.2.7**: A Prism tray popover with height-aware columns, visible model speed and cache readings, and highlights only when readings change. Lite mode keeps all data available without animations. Also reduces redundant collection and improves Codex history retention, timeout recovery, and release signature checks.
 - **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
+- **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
