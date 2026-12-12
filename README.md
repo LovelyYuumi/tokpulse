@@ -19,7 +19,7 @@
 
 ---
 
-[下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.1 更新说明](releases/v0.3.1.md)
+[下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.2 更新说明](releases/v0.3.2.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -189,6 +189,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **v0.2.7**：棱镜弹层、错落双列卡片、直接显示模型速度和缓存命中、只在实际读数变化时高亮。轻量模式关闭特效不隐藏数据；减少重复采集并修复 Codex 账本保留、超时恢复与发布签名校验。
 - **[v0.3.0](releases/v0.3.0.md)**　速览支持多额度固定，修复 Codex 跨周期消耗误算，新增成本趋势、年度报告、12 套主题、问号说明和弹窗一键更新。
 - **[v0.3.1](releases/v0.3.1.md)**　自动检查改为每小时一次，支持休眠唤醒补查、失败后 15 分钟重试和双窗口更新提醒。
+- **[v0.3.2](releases/v0.3.2.md)**　主窗口和弹窗左上角的脉冲图标随主题与深浅模式变色，系统托盘图标仍可独立配色。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

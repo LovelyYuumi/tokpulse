@@ -222,18 +222,19 @@ export function Icon({
 
 export function TokPulseLogo({ size = 24 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#13171E" stroke="rgba(45, 212, 191, 0.42)" strokeWidth="1.2" />
-      <path d="M5 10.5H27" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="0.75" />
-      <path d="M5 21.5H27" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="0.75" />
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true"
+      style={{ flexShrink: 0, color: "var(--accent)" }}>
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="var(--bg-panel-inset)"
+        stroke="currentColor" strokeOpacity=".52" strokeWidth="1.2" />
+      <path d="M5 10.5H27M5 21.5H27" stroke="currentColor" strokeOpacity=".16" strokeWidth=".75" />
       <path
         d="M5.5 16.5H10.2L12.6 10.4L15.7 21.6L18.8 9.2L21.3 17.1H26.5"
-        stroke="#2DD4BF"
+        stroke="currentColor"
         strokeWidth="2.15"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="26.5" cy="17.1" r="1.7" fill="#2DD4BF" />
+      <circle cx="26.5" cy="17.1" r="1.9" fill="var(--fx-third, currentColor)" />
     </svg>
   );
 }

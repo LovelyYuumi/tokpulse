@@ -30,6 +30,11 @@ function luminance(hex) {
   return .2126 * r + .7152 * g + .0722 * b;
 }
 
+function contrast(a, b) {
+  const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (light + .05) / (dark + .05);
+}
+
 test("every effect palette keeps text and accent legible on both base and card colors", () => {
   for (const theme of themes) {
     if (theme.id === "classic") continue;
@@ -37,11 +42,21 @@ test("every effect palette keeps text and accent legible on both base and card c
       const vars = themeTokens(theme, scheme);
       for (const key of ["--text-primary", "--text-secondary", "--text-tertiary", "--accent"]) {
         for (const bg of ["--bg-root", "--bg-panel", "--bg-panel-inset"]) {
-          const [a, b] = [luminance(vars[key]), luminance(vars[bg])].sort((x, y) => x - y);
-          const contrast = (b + .05) / (a + .05);
-          assert.ok(contrast >= 4.5, [theme.id, scheme, key, bg, contrast].join(" "));
+          const ratio = contrast(vars[key], vars[bg]);
+          assert.ok(ratio >= 4.5, [theme.id, scheme, key, bg, ratio].join(" "));
         }
       }
+    }
+  }
+});
+
+test("the logo endpoint stays distinguishable from the inset plate in every effect theme", () => {
+  for (const theme of themes) {
+    if (theme.id === "classic") continue;
+    for (const scheme of ["light", "dark"]) {
+      const vars = themeTokens(theme, scheme);
+      const ratio = contrast(vars["--fx-third"], vars["--bg-panel-inset"]);
+      assert.ok(ratio >= 3, [theme.id, scheme, ratio].join(" "));
     }
   }
 });

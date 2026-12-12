@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.1 release notes](releases/v0.3.1.md)
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.2 release notes](releases/v0.3.2.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -186,6 +186,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **v0.2.7**: A Prism tray popover with height-aware columns, visible model speed and cache readings, and highlights only when readings change. Lite mode keeps all data available without animations. Also reduces redundant collection and improves Codex history retention, timeout recovery, and release signature checks.
 - **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
 - **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
+- **[v0.3.2](releases/v0.3.2.md)**  The pulse logo in the main window and popover follows the theme and color scheme. The system tray icon keeps its separate color setting.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
