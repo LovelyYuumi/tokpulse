@@ -53,8 +53,8 @@ export function UpdateSection() {
         ) : null}
       </div>
 
-      <ToggleRow title={L("启动时自动检查更新")}
-        help={L("启动时和运行期间会自动检查新版本。发现更新后会提示你，点击更新才会开始安装。")}
+      <ToggleRow title={L("自动检查更新")}
+        help={L("启动约 3 秒后检查，此后每小时检查一次。唤醒时补查已到期的更新，检查失败后 15 分钟重试。点击更新才会安装。")}
         on={updater.autoCheck} onChange={updater.setAutoCheck} />
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

@@ -4966,6 +4966,7 @@ dependencies = [
 name = "tokpulse"
 version = "0.3.0"
 dependencies = [
+ "block2",
  "dbus",
  "dbus-secret-service",
  "dirs 6.0.0",

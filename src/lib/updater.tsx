@@ -5,7 +5,8 @@ import { call, inTauri } from "./collector";
 import { installSignedUpdate } from "./installUpdate";
 import { fetchPlatformInfo, openExternal } from "./native";
 import { getPref, setPref } from "./prefs";
-import { compareSemver, selectReleaseAssetUrl, shouldRunAutoUpdateCheck, type ReleaseAsset } from "./semver";
+import { UpdateSchedule } from "./updateSchedule";
+import { compareSemver, selectReleaseAssetUrl, type ReleaseAsset } from "./semver";
 
 export const AUTO_UPDATE_CHECK_KEY = "autoCheckUpdates";
 export const DISMISSED_UPDATE_KEY = "dismissedUpdateVersion";
@@ -15,9 +16,6 @@ const RELEASES_API = "https://api.github.com/repos/LovelyYuumi/tokpulse/releases
 const RELEASES_PAGE = "https://github.com/LovelyYuumi/tokpulse/releases";
 // 静态清单不消耗 GitHub API 的 60 次/小时匿名配额，避免 HTTP 403。
 const LATEST_MANIFEST_URL = "https://github.com/LovelyYuumi/tokpulse/releases/latest/download/latest.json";
-const STARTUP_CHECK_DELAY_MS = 3_000;
-const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
-const PERIODIC_TICK_MS = 30 * 60 * 1000;
 
 interface LatestManifest {
   version?: string;
@@ -94,6 +92,61 @@ export type AvailableUpdate = {
   | { mode: "release"; downloadUrl: string | null }
 );
 
+async function findUpdate(current: string): Promise<AvailableUpdate | null> {
+  if (inTauri) {
+    try {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const update = await check({ timeout: 10_000 });
+      if (!update) return null;
+      const version = update.version.replace(/^v/i, "");
+      return {
+        version, mode: "native", update, downloadUrl: null,
+        notes: update.body ?? "", date: update.date ?? null,
+        releaseUrl: `${RELEASES_PAGE}/tag/v${version}`,
+      };
+    } catch {
+      // Use the Rust fallback for unsigned releases and WebView CORS restrictions.
+    }
+    const info = await call<ReleaseFallbackInfo>("check_release_fallback");
+    if (!info?.version) throw new Error("Missing release version");
+    if (compareSemver(info.version, current) <= 0) return null;
+    return {
+      version: info.version.replace(/^v/i, ""), mode: "release",
+      notes: info.notes ?? "", date: info.pub_date ?? null,
+      downloadUrl: info.download_url ?? null, releaseUrl: info.release_url || RELEASES_PAGE,
+    };
+  }
+
+  const manifest = await fetchLatestManifest().catch(() => null);
+  if (manifest?.version) {
+    if (compareSemver(manifest.version, current) <= 0) return null;
+    const version = manifest.version.replace(/^v/i, "");
+    const [os, arch] = await fetchPlatformInfo();
+    const assets = os === "macos" ? await fetchReleaseAssetsQuietly() : null;
+    const downloadUrl = os === "windows" ? manifest.platforms?.[`windows-${arch}`]?.url ?? null :
+      assets && selectReleaseAssetUrl(assets, os, arch);
+    return {
+      version, mode: "release", notes: manifest.notes ?? "", date: manifest.pub_date ?? null,
+      downloadUrl, releaseUrl: `${RELEASES_PAGE}/tag/v${version}`,
+    };
+  }
+
+  const resp = await fetchWithTimeout(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } }, 8000);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const release = (await resp.json()) as {
+    tag_name?: string; body?: string; published_at?: string; html_url?: string; assets?: ReleaseAsset[];
+  };
+  if (!release.tag_name) throw new Error("Missing release version");
+  if (compareSemver(release.tag_name, current) <= 0) return null;
+  const [os, arch] = await fetchPlatformInfo();
+  return {
+    version: release.tag_name.replace(/^v/i, ""), mode: "release",
+    notes: release.body ?? "", date: release.published_at ?? null,
+    downloadUrl: selectReleaseAssetUrl(release.assets ?? [], os, arch),
+    releaseUrl: release.html_url ?? RELEASES_PAGE,
+  };
+}
+
 export interface UpdaterContextValue {
   status: UpdateStatus;
   currentVersion: string;
@@ -134,11 +187,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => { void nativeUpdate?.close().catch(() => {}); }, [nativeUpdate]);
   const installingRef = useRef(false);
   const installedRef = useRef(false);
-  const lastAttempt = useRef(0);
-  const checkingRef = useRef(false);
+  const [schedule] = useState(() => new UpdateSchedule());
   const currentVersionRef = useRef(currentVersion);
   currentVersionRef.current = currentVersion;
-  const startupCheckedRef = useRef(false);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -156,172 +207,34 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const checkForUpdate = useCallback(async (manual = false) => {
-    if (checkingRef.current || installingRef.current || installedRef.current) return;
-    lastAttempt.current = Date.now();
-    startupCheckedRef.current = true;
-    checkingRef.current = true;
+    if (installingRef.current || installedRef.current || !schedule.begin()) return;
     setStatus("checking");
     setError(null);
     setProgress(null);
-
-    let resolvedVersion = currentVersionRef.current;
-    if (inTauri) {
-      try {
-        const { getVersion } = await import("@tauri-apps/api/app");
-        resolvedVersion = await getVersion();
-        setCurrentVersion(resolvedVersion);
-      } catch {
-        // ignore
-      }
-    }
-
-    const markChecked = () => {
+    let success = false;
+    try {
+      const result = await findUpdate(currentVersionRef.current);
+      success = true;
       const now = Date.now();
       setLastCheckedAt(now);
       setPref(LAST_UPDATE_CHECK_KEY, now);
-    };
-
-    try {
-      // Primary path: Tauri 2 signed native updater
-      if (inTauri) {
-        try {
-          const { check } = await import("@tauri-apps/plugin-updater");
-          const update = await check({ timeout: 10_000 });
-          if (update && update.version) {
-            markChecked();
-            setAvailable({
-              version: update.version,
-              notes: update.body ?? "",
-              date: update.date ?? null,
-              mode: "native",
-              update,
-              downloadUrl: null,
-              releaseUrl: `${RELEASES_PAGE}/tag/v${update.version.replace(/^v/i, "")}`,
-            });
-            setStatus("available");
-            if (manual) setDismissedVersion("");
-          } else {
-            markChecked();
-            setAvailable(null);
-            setStatus("upToDate");
-          }
-          return;
-        } catch {
-          // Fall through to Rust CORS-free manifest/release check when signature or target entry is absent.
-        }
-
-        // Fallback path in Tauri: Rust reqwest (bypasses WKWebView/WebView2 CORS on GitHub 302 redirects)
-        const info = await call<ReleaseFallbackInfo>("check_release_fallback");
-        if (info) {
-          markChecked();
-          if (compareSemver(info.version, resolvedVersion) > 0) {
-            setAvailable({
-              version: info.version.replace(/^v/i, ""),
-              notes: info.notes ?? "",
-              date: info.pub_date ?? null,
-              mode: "release",
-              downloadUrl: info.download_url ?? null,
-              releaseUrl: info.release_url || RELEASES_PAGE,
-            });
-            setStatus("available");
-            if (manual) setDismissedVersion("");
-          } else {
-            setAvailable(null);
-            setStatus("upToDate");
-          }
-          return;
-        }
-      }
-
-      // Browser preview fallback: static latest.json -> GitHub Releases API
-      let manifest: LatestManifest | null = null;
-      try {
-        manifest = await fetchLatestManifest();
-      } catch {
-        // latest.json 不可用时走下面的 GitHub API 兜底
-      }
-      if (manifest?.version) {
-        markChecked();
-        if (compareSemver(manifest.version, resolvedVersion) > 0) {
-          const version = manifest.version.replace(/^v/i, "");
-          const [os, arch] = await fetchPlatformInfo();
-          const platformKey = `${os === "macos" ? "darwin" : "windows"}-${arch}`;
-          let downloadUrl = os === "windows" ? manifest.platforms?.[platformKey]?.url ?? null : null;
-          if (os === "macos") {
-            // macOS 的 manifest 条目是 updater 用的 .app.tar.gz，手动下载应优先取 DMG
-            const assets = await fetchReleaseAssetsQuietly();
-            downloadUrl = (assets && selectReleaseAssetUrl(assets, os, arch)) ?? downloadUrl;
-          }
-          setAvailable({
-            version,
-            notes: manifest.notes ?? "",
-            date: manifest.pub_date ?? null,
-            mode: "release",
-            downloadUrl,
-            releaseUrl: `${RELEASES_PAGE}/tag/v${version}`,
-          });
-          setStatus("available");
-          if (manual) setDismissedVersion("");
-        } else {
-          setAvailable(null);
-          setStatus("upToDate");
-        }
-        return;
-      }
-
-      // Fallback path 2: GitHub Releases API（60 次/小时匿名配额；403 时给出限流提示）
-      const resp = await fetchWithTimeout(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } }, 8000);
-      if (resp.status === 404) {
-        markChecked();
-        setAvailable(null);
-        setStatus("upToDate");
-        return;
-      }
-      if (!resp.ok) {
-        const reason = resp.status === 403 ? "HTTP 403 (GitHub API rate limit)" : `HTTP ${resp.status}`;
-        throw new Error(reason);
-      }
-      const release = (await resp.json()) as {
-        tag_name?: string;
-        body?: string;
-        published_at?: string;
-        html_url?: string;
-        assets?: ReleaseAsset[];
-      };
-      markChecked();
-      const tag = release.tag_name ?? "";
-      if (tag && compareSemver(tag, resolvedVersion) > 0) {
-        const [os, arch] = await fetchPlatformInfo();
-        const assetUrl = selectReleaseAssetUrl(release.assets ?? [], os, arch);
-        setAvailable({
-          version: tag.replace(/^v/i, ""),
-          notes: release.body ?? "",
-          date: release.published_at ?? null,
-          mode: "release",
-          downloadUrl: assetUrl,
-          releaseUrl: release.html_url ?? RELEASES_PAGE,
-        });
-        setStatus("available");
-        if (manual) setDismissedVersion("");
-      } else {
-        setAvailable(null);
-        setStatus("upToDate");
-      }
+      // A temporary failure in the signed channel must not downgrade an existing
+      // one-click update to a manual download of the same version.
+      setAvailable((previous) => previous?.mode === "native" && result?.mode === "release" &&
+        previous.version === result.version ? previous : result);
+      setStatus(result ? "available" : "upToDate");
+      if (manual && result) setDismissedVersion("");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (manual) {
-        setError(msg);
-        setStatus("error");
-      } else {
-        setStatus("idle");
-      }
+      // Keep any known update visible while disconnected.
+      if (manual) setError(err instanceof Error ? err.message : String(err));
+      setStatus(manual ? "error" : "idle");
     } finally {
-      checkingRef.current = false;
+      schedule.finish(success);
     }
-  }, []);
+  }, [schedule]);
 
   const installUpdate = useCallback(async () => {
-    if (!available || checkingRef.current || installingRef.current) return;
+    if (!available || schedule.checking || installingRef.current) return;
     installingRef.current = true;
     setError(null);
     try {
@@ -344,8 +257,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setStatus(installedRef.current ? "restartRequired" : "error");
     } finally {
       installingRef.current = false;
+      if (!installedRef.current) schedule.wake();
     }
-  }, [available]);
+  }, [available, schedule]);
 
   const dismissUpdate = useCallback(() => {
     if (!available) return;
@@ -353,30 +267,20 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setPref(DISMISSED_UPDATE_KEY, available.version);
   }, [available]);
 
-  // Silent cold-start check (3s delay, not blocked by 4h periodic cooldown) + periodic 4h re-check while running
   useEffect(() => {
     if (!autoCheck) return;
-    let startupTimer: number | undefined;
-    if (!startupCheckedRef.current) {
-      startupTimer = window.setTimeout(() => {
-        if (startupCheckedRef.current) return;
-        startupCheckedRef.current = true;
-        if (shouldRunAutoUpdateCheck("startup", getPref<number>(LAST_UPDATE_CHECK_KEY, 0), Date.now(), CHECK_INTERVAL_MS)) {
-          void checkForUpdate(false);
-        }
-      }, STARTUP_CHECK_DELAY_MS);
-    }
-    const periodicTimer = window.setInterval(() => {
-      const last = getPref<number>(LAST_UPDATE_CHECK_KEY, 0);
-      if (shouldRunAutoUpdateCheck("periodic", last, Date.now(), CHECK_INTERVAL_MS)) {
-        void checkForUpdate(false);
-      }
-    }, PERIODIC_TICK_MS);
+    const wake = () => schedule.wake();
+    schedule.enable(() => void checkForUpdate(false));
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
     return () => {
-      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
-      window.clearInterval(periodicTimer);
+      schedule.disable();
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
     };
-  }, [autoCheck, checkForUpdate]);
+  }, [autoCheck, checkForUpdate, schedule]);
 
   // Publish update state to popover/HUD followers
   useEffect(() => {
@@ -393,10 +297,6 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [status, currentVersion, available, progress]);
 
   // Handle update requests triggered from tray menu or popover
-  const autoCheckRef = useRef(autoCheck);
-  autoCheckRef.current = autoCheck;
-  const checkRef = useRef(checkForUpdate);
-  checkRef.current = checkForUpdate;
   const installRef = useRef(installUpdate);
   installRef.current = installUpdate;
 
@@ -407,19 +307,14 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
       const actions = await listen<string>("tokpulse://update-action", (event) => {
         if (disposed) return;
-        if (event.payload === "check") void checkRef.current(true);
+        if (event.payload === "check") void checkForUpdate(true);
+        else if (event.payload === "wake") schedule.wake();
         else if (event.payload === "install") void installRef.current();
       });
       if (disposed) return actions();
       listeners.push(actions);
-      // Catch up after sleep without checking on every tray click or retrying a failed check in a loop.
       const shown = await listen<string>("tokpulse://refresh", ({ payload }) => {
-        if (disposed || payload !== "popover-open" || !autoCheckRef.current || !startupCheckedRef.current) return;
-        const now = Date.now();
-        if (now - lastAttempt.current < PERIODIC_TICK_MS) return;
-        if (shouldRunAutoUpdateCheck("periodic", getPref<number>(LAST_UPDATE_CHECK_KEY, 0), now, CHECK_INTERVAL_MS)) {
-          void checkRef.current(false);
-        }
+        if (!disposed && payload === "popover-open") schedule.wake();
       });
       if (disposed) shown();
       else listeners.push(shown);
@@ -428,7 +323,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       disposed = true;
       listeners.forEach((off) => off());
     };
-  }, []);
+  }, [schedule, checkForUpdate]);
 
   const dismissed = Boolean(available && dismissedVersion === available.version);
 

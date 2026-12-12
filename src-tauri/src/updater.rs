@@ -225,16 +225,6 @@ pub async fn check_release_fallback(app: AppHandle) -> Result<ReleaseFallbackInf
         .await
         .map_err(|e| e.to_string())?;
 
-    if resp.status().as_u16() == 404 {
-        return Ok(ReleaseFallbackInfo {
-            version: current_version,
-            notes: String::new(),
-            pub_date: None,
-            download_url: None,
-            release_url: RELEASES_PAGE_URL.to_string(),
-            platform_in_manifest: false,
-        });
-    }
     if resp.status().as_u16() == 403 {
         return Err("HTTP 403 (GitHub API rate limit)".to_string());
     }
@@ -250,11 +240,10 @@ pub async fn check_release_fallback(app: AppHandle) -> Result<ReleaseFallbackInf
         .trim()
         .trim_start_matches(['v', 'V'])
         .to_string();
-    let version = if tag.is_empty() {
-        current_version
-    } else {
-        tag
-    };
+    if tag.is_empty() {
+        return Err("Missing release version".into());
+    }
+    let version = tag;
     let assets: Vec<ReleaseAsset> = body
         .get("assets")
         .and_then(|v| serde_json::from_value(v.clone()).ok())

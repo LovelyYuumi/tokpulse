@@ -7,6 +7,7 @@ mod popover;
 mod power;
 mod snapshot;
 mod store;
+mod update_wake;
 mod updater;
 mod watcher;
 
@@ -321,6 +322,7 @@ pub fn run() {
             hud::init_window(app.handle());
             popover::init_window(app.handle());
             panel::register_shortcuts(app.handle());
+            update_wake::register(app.handle());
 
             let watcher_handle = app.handle().clone();
             std::thread::spawn(move || {

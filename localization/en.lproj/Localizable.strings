@@ -845,7 +845,7 @@
 "成本按公开 API 单价估算，非订阅实付" = "Estimated by public API pricing, not subscription billing";
 "版本与自动更新" = "Version & Updates";
 "当前版本 v%@" = "Current version v%@";
-"启动时自动检查更新" = "Check for updates on startup";
+"自动检查更新" = "Automatically check for updates";
 "正在检查…" = "Checking…";
 "正在下载 %@%%" = "Downloading %@%%";
 "立即下载并重启" = "Download & Restart";
@@ -1315,7 +1315,7 @@
 "让花瓣、星点等随主题飘动。想看清数字又保留背景动画，可以只关掉这一项。" = "Adds drifting petals, stars and other particles. Turn this off for clearer readings while keeping the background animated.";
 "移动鼠标时，光晕会跟随指针。点击时，落点会泛起一圈涟漪。关闭后仍可保留飘浮粒子。" = "A glow follows the pointer and a ripple appears on click. You can turn these off and keep floating particles.";
 "只暂停菜单栏或托盘弹窗的动效，数据照常刷新，主窗口不受影响。想让弹窗也播放动画，请关闭此项。" = "Pauses effects only in the menu bar or tray popover. Data still refreshes and the main window stays animated. Turn this off to restore popover effects.";
-"启动时和运行期间会自动检查新版本。发现更新后会提示你，点击更新才会开始安装。" = "Check for updates at startup and while the app is running. You will see a prompt before choosing to install an update.";
+"启动约 3 秒后检查，此后每小时检查一次。唤醒时补查已到期的更新，检查失败后 15 分钟重试。点击更新才会安装。" = "Check about 3 seconds after launch, then hourly. Catch up on wake if due and retry failed checks after 15 minutes. Installation requires your click.";
 "当前只有账号用量可用。账号统计可能包含其他设备上的使用记录。" = "Only account usage is available. It can include activity on other devices.";
 "汇总今天在这台电脑上读到的日志。账号用量单独列出，以免重复计算。" = "Shows today’s usage from logs on this computer. Account usage is listed separately to avoid double counting.";
 "%@的说明" = "About %@";
