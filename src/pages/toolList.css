@@ -1,0 +1,52 @@
+.tool-list {
+  container-type: inline-size;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  border-radius: 14px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.tool-line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) .86fr .94fr 1.1fr 5.7em;
+  padding: 12px 2.5cqi;
+  gap: 2cqi;
+  text-align: end;
+  color: var(--text-primary);
+  width: 100%;
+  border: none;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+.tool-line > :first-child { text-align: start; }
+.tool-labels { font-size: .95em; color: var(--text-secondary); background: var(--bg-panel-inset); }
+.tool-entry { border-top: 1px solid var(--border-subtle); }
+.tool-entry button.tool-line { min-height: 62px; cursor: pointer; outline-offset: -3px; }
+.tool-entry .tool-line:is(:hover,[aria-expanded=true]) { background: var(--accent-soft); }
+.tool-line small { color: var(--text-secondary); font-size: .88em; }
+.tool-name, .tool-expand, .tool-remaining { display: flex; gap: 6px; min-width: 0; align-items: center; }
+.tool-name b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 1.08em; font-weight: 590; }
+.tool-name i { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-right: 3px; }
+.tool-volume { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; font-weight: 600; gap: 5px 8px; }
+.tool-volume small { font-weight: 450; }
+.tool-share { width: 100%; height: 4px; border-radius: 4px; background: var(--border-subtle); }
+.tool-share i { display: block; height: 100%; min-width: 2px; border-radius: inherit; }
+.tool-expand { white-space: nowrap; color: var(--accent); justify-content: end; gap: 3px; font-size: .95em; }
+.tool-remaining { justify-content: end; flex-wrap: wrap; gap: 2px 6px; }
+.tool-remaining [data-health=warn] { color: var(--status-warn); }
+.tool-remaining [data-health=critical] { color: var(--status-critical); }
+.tool-drawer { padding: 8px 14px 14px; background: var(--bg-panel-inset); }
+.tool-drawer .card { box-shadow: none; }
+@container (max-width: 710px) {
+  .tool-line { grid-template-columns: minmax(0, 1.25fr) 1fr .9fr 1.05fr 5.7em; }
+  .tool-speed { display: none; }
+}
+@container (max-width: 535px) {
+  .tool-line { grid-template-columns: minmax(0, 1.25fr) 1fr 1fr 5.7em; }
+  .tool-price { display: none; }
+  .tool-name { gap: 4px; }
+  .tool-name i { margin: 0; }
+  .tool-volume { gap: 5px; }
+  .tool-drawer { padding: 6px; }
+}

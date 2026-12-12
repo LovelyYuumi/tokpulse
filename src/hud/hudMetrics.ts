@@ -52,10 +52,6 @@ export function classifyHealth(remainingPct: number | null, stale: boolean, aler
   return "healthy";
 }
 
-function isResetExpired(stale: boolean, reset: number | null, nowMs: number): boolean {
-  return stale && reset != null && reset * 1000 <= nowMs;
-}
-
 function sumTokens(r: TokenUsageRange | undefined): number {
   if (!r) return 0;
   if (r.tokens && r.tokens > 0) return r.tokens;
@@ -156,7 +152,7 @@ function buildQuotaSummary(
   nowMs: number,
   resolveWindowPerf?: (c: RawQuotaCandidate) => { tps: number | null; modelTps: HudModelSpeed[] },
 ): QuotaSummary {
-  const active = candidates.filter((c) => !isResetExpired(c.stale, c.reset, nowMs));
+  const active = candidates.filter((c) => Number.isFinite(c.used) && (c.reset == null || c.reset * 1000 > nowMs));
   const windows: HudQuotaWindow[] = active.map((c) => {
     const remainingPct = Math.max(0, Math.min(100, 100 - c.used));
     const wp = resolveWindowPerf ? resolveWindowPerf(c) : { tps: null, modelTps: [] };
@@ -173,10 +169,9 @@ function buildQuotaSummary(
   });
 
   if (windows.length === 0) {
-    const fallback = candidates[0];
     return {
       remainingPct: null,
-      reset: fallback?.reset ?? null,
+      reset: null,
       stale: candidates.length > 0,
       quotaLabel: null,
       health: "neutral",
@@ -622,4 +617,17 @@ export function buildHudCycleItems(tools: HudToolEntry[], skipFull = false): Hud
   if (!skipFull) return all;
   const filtered = all.filter((item) => item.remainingPct == null || item.remainingPct < 99.5);
   return filtered.length > 0 ? filtered : all;
+}
+
+/** Default to the window that explains an alert, while keeping the paging order stable. */
+export function initialHudIndex(items: HudCycleItem[]): number {
+  let index = 0;
+  let lowest = Infinity;
+  items.forEach((item, i) => {
+    if (item.stale || item.remainingPct == null || item.remainingPct >= lowest) return;
+    if (item.health !== "critical" && item.health !== "warn") return;
+    lowest = item.remainingPct;
+    index = i;
+  });
+  return index;
 }

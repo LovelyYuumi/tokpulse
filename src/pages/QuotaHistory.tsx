@@ -1,7 +1,8 @@
+import { Picker } from "../ui/Picker";
 // 额度曲线页（Mac 版 QuotaHistoryView，按已提交的版本移植）：
 // 周额度周期 → 额度轨迹（剩余额度阶梯线 / 长跨度每日 token 柱状图）→ 每天用了多少额度 → 最近额度变化 → 模型活动标记。
 import { useEffect, useMemo, useState } from "react";
-import { L } from "../lib/i18n";
+import { isChinese, L } from "../lib/i18n";
 import { usePref, usePrefsVersion } from "../lib/prefs";
 import { quotaHistoryPointsSince, useQuotaHistory, type QuotaHistoryPoint } from "../lib/quotaHistory";
 import { useUsageStore } from "../lib/store";
@@ -9,6 +10,7 @@ import { Card, HStack, VStack } from "../ui/kit";
 import { fs, T } from "../ui/theme";
 import { dayKey, MiniSegmented } from "./quotaHistory/chartKit";
 import { CycleSection } from "./quotaHistory/CycleSection";
+import { ForecastSection } from "./quotaHistory/ForecastSection";
 import {
   ActivitySection,
   ChangesSection,
@@ -91,16 +93,15 @@ function Controls({
       <HStack gap={10} style={{ flexWrap: "wrap" }}>
         {!daily &&
           (tools.length > 1 ? (
-            <select aria-label={L("额度轨迹")} value={tool} onChange={event => setTool(event.target.value as QuotaHistoryTool)} style={{ ...selectStyle, width: 136 }}>
-              {tools.map(value => <option key={value} value={value}>{value}</option>)}
-            </select>
+            <Picker<QuotaHistoryTool> label={L("额度轨迹")} value={tool} onChange={setTool}
+              options={tools.map(value => ({ value, label: value }))} />
           ) : (
             // 只剩一个工具（其余在「工具与额度」里关掉了）就不给下拉框，直接当标题用
             <span style={{ ...selectStyle, display: "inline-flex", alignItems: "center", border: "1px solid transparent", fontWeight: 600 }}>
               {tool}
             </span>
           ))}
-        <MiniSegmented width={tool === "Antigravity" ? 148 : 216} value={span} onChange={setSpan}
+        <MiniSegmented width={tool === "Antigravity" ? 148 : isChinese() ? 216 : 342} value={span} onChange={setSpan}
           options={SPANS.filter(value => tool !== "Antigravity" || !showsDailyTokens(value)).map((value) => ({ value, label: spanLabel(value) }))} />
       </HStack>
     </HStack>
@@ -126,13 +127,16 @@ function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; spa
       <Card tint={toolTint(tool)}>
         <VStack gap={12}>
           {tool === "Antigravity" && (
-            <select aria-label="Antigravity" value={antigravityWindow} onChange={event => setAntigravityWindow(event.target.value)} style={{ ...selectStyle, alignSelf: "flex-start" }}>
-              {ANTIGRAVITY_WINDOWS.map(window => <option key={window.id} value={window.title}>{L(window.title)}</option>)}
-            </select>
+            <Picker label="Antigravity" className="quota-window-picker" value={antigravityWindow} onChange={setAntigravityWindow}
+              options={ANTIGRAVITY_WINDOWS.map(window => ({ value: window.title, label: L(window.title) }))} />
           )}
           <QuotaSummary projection={projection} tool={tool} />
           {projection.lineData.length === 0 ? (
             <QuotaEmptyState tool={tool} />
+          ) : projection.hoverSamples.length === 1 ? (
+            <span role="status" style={{ fontSize: fs(11), color: T.secondary }}>
+              {L("已记录首个额度读数。采集到下一分钟的读数后，这里会显示变化趋势。")}
+            </span>
           ) : (
             <QuotaHistoryChart
               projection={projection}
@@ -145,8 +149,15 @@ function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; spa
         </VStack>
       </Card>
       <DailyConsumptionSection daily={daily} tool={tool} selectedWindow={selectedWindow} />
-      <ChangesSection projection={projection} tool={tool} />
-      {tool !== "Antigravity" && <ActivitySection projection={projection} />}
+      {(projection.dropEvents.length > 0 || (tool !== "Antigravity" && projection.activityEvents.length > 0)) && (
+        <details className="quota-more">
+          <summary>{L("查看额度变化记录")}</summary>
+          <VStack>
+            {projection.dropEvents.length > 0 && <ChangesSection projection={projection} tool={tool} />}
+            {tool !== "Antigravity" && projection.activityEvents.length > 0 && <ActivitySection projection={projection} />}
+          </VStack>
+        </details>
+      )}
     </>
   );
 }
@@ -175,7 +186,7 @@ export default function QuotaHistoryPage() {
   );
 
   useEffect(() => {
-    loadQuotaDetail(true);
+    loadQuotaDetail();
   }, []);
 
   // 账本只存有用量的日子，按行数取后 N 条会跨出区间，必须按日期截断
@@ -186,18 +197,20 @@ export default function QuotaHistoryPage() {
 
   return (
     <VStack gap={13}>
-      <CycleSection detail={detail} />
+      <ForecastSection />
       <Controls tool={tool} tools={tools} setTool={setPickedTool} span={span} setSpan={setSpan} />
       {showsDailyTokens(span) ? <DailyTokensSection points={recentDaily} /> : <QuotaCurveSection tool={tool} span={span} points={points} />}
-      <span style={{ fontSize: fs(9.5), color: T.tertiary }}>
+      <CycleSection detail={detail} />
+      <details className="quota-more">
+        <summary>{L("额度数据如何计算？")}</summary>
         {showsDailyTokens(span)
           ? L("长跨度画的是每日真实 token 消耗，已合并所有设备的账本（CLI 清理旧日志也不缩水）；额度百分比快照只保留 7 天，画不了这么长。")
           : tool === "Antigravity"
           ? L("Antigravity 额度来自本机定时快照；不同额度窗口分别记录，缺失或过期读数会跳过。历史从开始采集后逐步积累。")
           : L(
-              "额度曲线来自本机定时快照；每日用量是当天剩余额度下降之和，回满不抵扣，当天有一头没采到的标「约」；模型标记来自同一分钟内本地会话 token 增量，仅表示相关活动，不等同于官方逐模型扣费归因。",
+              "每日消耗按同一周期内的下降分段累计。周期切换不算消耗或回升，长时间缺采造成的跨日差值单列。模型活动只表示同一分钟内的本地用量变化。",
             )}
-      </span>
+      </details>
     </VStack>
   );
 }

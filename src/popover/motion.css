@@ -1,0 +1,97 @@
+.popover-shell { position: relative; }
+.popover-shell > .theme-atmosphere { --drift-alpha: .35; }
+.popover-shell .theme-atmosphere[data-kind=petal] i, .blossom-drift i {
+  border-radius: 100% 8% 85% 24%;
+  background: linear-gradient(145deg, var(--accent), var(--fx-second));
+}
+.blossom-drift { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+.blossom-drift i {
+  position: absolute;
+  top: -9px;
+  width: 5px;
+  height: 8px;
+  animation: blossom-fall linear infinite;
+}
+@keyframes blossom-fall {
+  0% { transform: translate(0, 0) rotate(30deg); opacity: 0; }
+  23% { opacity: .92; }
+  53% { transform: translate(calc(-1 * var(--drift)), 51px) rotate(148deg) scaleX(.55); }
+  100% { transform: translate(6px, 100px) rotate(315deg); opacity: 0; }
+}
+[data-scene=aurora] .popover-head::after {
+  content: "";
+  position: absolute;
+  inset: -8% 21% 18%;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(ellipse at 30% 65%, var(--fx-third), transparent 49%),
+              radial-gradient(ellipse at 70% 25%, var(--accent), transparent 48%);
+  animation: curtain-light 5s ease-in-out infinite alternate;
+}
+@keyframes curtain-light {
+  from { transform: translate3d(-12%, 0, 0) skewX(-12deg); opacity: .1; }
+  to { transform: translate3d(13%, -6%, 0) skewX(15deg); opacity: .36; }
+}
+
+.quota-art {
+  width: 37%;
+  max-width: 120px;
+  min-width: 0;
+  height: 35px;
+  margin-left: auto;
+  align-self: center;
+  color: var(--accent);
+  opacity: .56;
+  pointer-events: none;
+}
+.pinned-limit:nth-child(even) .quota-art { scale: -1 1; }
+.pinned-limit:is(:hover, :focus-visible) .quota-art { opacity: .95; }
+@container (max-width: 510px) {
+  .quota-art { display: none; }
+}
+:root:not([data-palette=classic]) .live-meter i {
+  position: relative;
+  overflow: hidden;
+  background: var(--fx-ramp);
+}
+:root:not([data-palette=classic]) :is([data-health=critical], [data-health=warn]) > .live-meter i {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--limit-tint) 75%, var(--fx-second)), var(--limit-tint));
+}
+:root:not([data-palette=classic]) .pinned-limit .live-meter { height: 6px; }
+[data-scene] .live-meter i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 24%, rgb(255 255 255 / .85) 48%, transparent 65%);
+  animation: quota-shine 1.1s ease-out backwards;
+  transform: translateX(100%);
+}
+[data-scene] .pinned-limit:nth-child(even) .live-meter i::after { animation-delay: 120ms; }
+[data-scene] .pinned-limit:is(:hover, :focus-visible) .live-meter i { box-shadow: 0 0 7px var(--fx-glow); }
+@keyframes quota-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+[data-scene] .quota-art { transition: opacity 160ms, transform 320ms ease-out; }
+[data-scene] .pinned-limit:is(:hover, :focus-visible) .quota-art { transform: translateY(-3px); }
+[data-scene] :is(.brief-remaining, .brief-total) strong {
+  animation: quota-number 360ms cubic-bezier(.2,.75,.24,1);
+}
+@keyframes quota-number { from { transform: translateY(4px); opacity: .62; } }
+[data-scene] .brief-trend .trend-line { animation: quota-trace 650ms ease-out; }
+[data-scene] .brief-trend .trend-wash { animation: quota-wash 800ms ease-out; }
+[data-scene] .trend-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: quota-arrival .65s .5s ease-out;
+}
+@keyframes quota-trace { from { stroke-dasharray: 0 1; } to { stroke-dasharray: 1 1; } }
+@keyframes quota-wash { 0%, 36% { opacity: 0; } }
+@keyframes quota-arrival { from { transform: scale(.5); opacity: .9; } to { transform: scale(1.6); opacity: 0; } }
+
+.popover-foot .restore-motion b { font-weight: 600; color: var(--accent); }
+@media (max-width: 550px) {
+  .restore-motion > span { display: none; }
+}
+@media (max-width: 480px) {
+  .popover-foot .popover-foot-meta[data-lite] { display: flex; }
+  .popover-foot-meta[data-lite] + .popover-foot-actions { width: auto; }
+  .popover-foot-meta[data-lite] + .popover-foot-actions > button[aria-haspopup=dialog] span { display: none; }
+}

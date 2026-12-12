@@ -14,15 +14,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-
-interface AnchorBox {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-  width: number;
-  height: number;
-}
+import { CircleQuestionMark } from "lucide-react";
+import { L } from "../lib/i18n";
 
 interface TipCoords {
   left: number;
@@ -30,21 +23,39 @@ interface TipCoords {
   ready: boolean;
 }
 
-export function TipWrap({
+interface TipProps {
+  text?: string | null;
+  shortcut?: string | null;
+  children?: ReactNode;
+  delayMs?: number;
+}
+
+export function TipWrap(props: TipProps & { children: ReactNode }) {
+  return props.text ? <TooltipAnchor {...props} /> : <>{props.children}</>;
+}
+
+export function HelpLabel({ label, help }: { label: string; help?: string }) {
+  if (!help) return <>{label}</>;
+  return (
+    <span className="help-label">
+      <span>{label}</span>
+      <TooltipAnchor helpLabel={label} text={help} delayMs={180} />
+    </span>
+  );
+}
+
+function TooltipAnchor({
   text,
   shortcut,
   children,
   delayMs = 120,
-}: {
-  text?: string | null;
-  shortcut?: string | null;
-  children: ReactNode;
-  delayMs?: number;
-}) {
+  helpLabel,
+}: TipProps & { helpLabel?: string }) {
   const tipId = useId();
-  const [anchor, setAnchor] = useState<AnchorBox | null>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [coords, setCoords] = useState<TipCoords>({ left: 0, top: 0, ready: false });
   const timerRef = useRef<number | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
 
   const clearTimer = useCallback(() => {
@@ -60,50 +71,63 @@ export function TipWrap({
     setCoords((prev) => (prev.ready ? { ...prev, ready: false } : prev));
   }, [clearTimer]);
 
+  // Allow the pointer to cross the small gap between the question mark and its explanation.
+  const leaveHelp = () => {
+    clearTimer();
+    if (anchor) timerRef.current = window.setTimeout(hide, 150);
+  };
+
   const scheduleShow = useCallback(
     (el: Element | null, immediate = false) => {
       if (!text || !el) return;
       clearTimer();
-      const box = el.getBoundingClientRect();
-      const snapshot: AnchorBox = {
-        left: box.left,
-        top: box.top,
-        right: box.right,
-        bottom: box.bottom,
-        width: box.width,
-        height: box.height,
-      };
-      if (immediate || delayMs <= 0) {
-        setAnchor(snapshot);
-        return;
-      }
-      timerRef.current = window.setTimeout(() => {
+      const show = () => {
         timerRef.current = null;
-        setAnchor(snapshot);
-      }, delayMs);
+        if (!el.isConnected || document.hidden || (!immediate && !el.matches(":hover"))) return;
+        setAnchor(el.getBoundingClientRect());
+      };
+      if (immediate || delayMs <= 0) show();
+      else timerRef.current = window.setTimeout(show, delayMs);
     },
     [clearTimer, delayMs, text],
   );
 
   useEffect(() => {
-    if (!text) hide();
-  }, [hide, text]);
-
-  useEffect(() => {
     if (!anchor) return;
     const onDismiss = () => hide();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") hide();
+      if (e.key !== "Escape" || e.isComposing) return;
+      if (helpLabel) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      hide();
     };
+    const outside = (event: Event) => {
+      const node = event.target as Node;
+      if (!buttonRef.current?.contains(node) && !tipRef.current?.contains(node)) hide();
+    };
+    if (helpLabel) {
+      window.addEventListener("pointerdown", outside, true);
+      window.addEventListener("focusin", outside, true);
+      window.addEventListener("blur", onDismiss);
+      document.addEventListener("visibilitychange", onDismiss);
+    }
     window.addEventListener("scroll", onDismiss, true);
     window.addEventListener("resize", onDismiss);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, !!helpLabel);
     return () => {
       window.removeEventListener("scroll", onDismiss, true);
       window.removeEventListener("resize", onDismiss);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, !!helpLabel);
+      if (helpLabel) {
+        window.removeEventListener("pointerdown", outside, true);
+        window.removeEventListener("focusin", outside, true);
+        window.removeEventListener("blur", onDismiss);
+        document.removeEventListener("visibilitychange", onDismiss);
+      }
     };
-  }, [anchor, hide]);
+  }, [anchor, hide, helpLabel]);
 
   useEffect(() => () => clearTimer(), [clearTimer]);
 
@@ -130,9 +154,7 @@ export function TipWrap({
     }
 
     setCoords({ left: Math.round(left), top: Math.round(top), ready: true });
-  }, [anchor, text, shortcut]);
-
-  if (!text) return <>{children}</>;
+  }, [anchor, text, shortcut, helpLabel]);
 
   const portal =
     anchor && typeof document !== "undefined"
@@ -141,22 +163,42 @@ export function TipWrap({
             ref={tipRef}
             id={tipId}
             role="tooltip"
-            className="ui-tooltip"
+            className={helpLabel ? "ui-tooltip help-tip" : "ui-tooltip"}
+            onMouseEnter={helpLabel ? clearTimer : undefined}
+            onMouseLeave={helpLabel ? leaveHelp : undefined}
             style={{
               position: "fixed",
               left: coords.left,
               top: coords.top,
               opacity: coords.ready ? 1 : 0,
-              pointerEvents: "none",
+              pointerEvents: helpLabel ? "auto" : "none",
               zIndex: 9999,
             }}
           >
+            {helpLabel && <strong>{helpLabel}</strong>}
             <span className="ui-tooltip-text">{text}</span>
             {shortcut && <kbd className="ui-tooltip-kbd">{shortcut}</kbd>}
           </div>,
           document.body,
         )
       : null;
+
+  if (helpLabel) {
+    return (
+      <>
+        <button type="button" ref={buttonRef} className="help-trigger"
+          aria-label={L("%@的说明", helpLabel)} aria-describedby={anchor ? tipId : undefined}
+          onMouseEnter={(e) => anchor ? clearTimer() : scheduleShow(e.currentTarget)}
+          onMouseLeave={leaveHelp}
+          onFocus={(e) => scheduleShow(e.currentTarget, true)}
+          onClick={(e) => scheduleShow(e.currentTarget, true)}
+          onBlur={hide}>
+          <CircleQuestionMark size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        {portal}
+      </>
+    );
+  }
 
   if (isValidElement(children) && typeof children.type === "string") {
     const child = children as ReactElement<Record<string, unknown>>;

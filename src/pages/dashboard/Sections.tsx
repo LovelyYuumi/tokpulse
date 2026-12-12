@@ -19,7 +19,7 @@ export function FaintDivider() {
   return <div style={{ height: 1, background: fill(0.1 * 0.15), flex: "none" }} />;
 }
 
-/** 名称 + token + 金额，下面一根按 √(tokens/最大值) 缩放的渐变胶囊条。 */
+/** 按 Token 数线性缩放，同一组的最大值为满宽。 */
 export function StatBar({
   name,
   tokens,
@@ -35,7 +35,7 @@ export function StatBar({
   maxTokens: number;
   tint: RGB;
 }) {
-  const ratio = maxTokens > 0 ? Math.sqrt(tokens / maxTokens) : 0;
+  const ratio = maxTokens > 0 ? Math.max(0, tokens / maxTokens) : 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -62,7 +62,7 @@ export function StatBar({
           {Fmt.nativeMoney(cost, costCny)}
         </span>
       </div>
-      <div style={{ height: 5, position: "relative" }}>
+      <div style={{ height: 5, position: "relative", borderRadius: 3, background: "var(--border-subtle)" }}>
         <div
           className="dash-bar"
           style={{
@@ -70,7 +70,7 @@ export function StatBar({
             left: 0,
             top: 0,
             height: 5,
-            width: `max(5px, ${Math.min(1, ratio) * 100}%)`,
+            width: `${Math.min(1, ratio) * 100}%`,
             borderRadius: 2.5,
             background: `linear-gradient(90deg, ${rgba(tint, 0.5)}, ${rgba(tint)})`,
           }}
@@ -149,8 +149,8 @@ export function modelTint(tool: string): RGB {
 
 /** 按 token 从多到少取前 8 个；最长的那根条以第一名为满。 */
 function topModels(models: ModelCost[]) {
-  const top = [...models].sort((a, b) => (b.tokens ?? 0) - (a.tokens ?? 0)).slice(0, 8);
-  const maxTokens = top.length ? (top[0].tokens ?? 1) : 1;
+  const top = [...models].sort((a, b) => modelTokens(b) - modelTokens(a)).slice(0, 8);
+  const maxTokens = top.length ? modelTokens(top[0]) : 0;
   return { top, maxTokens };
 }
 
@@ -199,13 +199,15 @@ export function ProviderModelSection({ models }: { models: ModelCost[] }) {
 /** 项目排行：标题可点，收起时只写「已隐藏 N 个项目」（偏好 hideProjects 与 Mac 同名）。 */
 export function ProjectsSection({ projects }: { projects: WrappedProject[] }) {
   const [hideProjects, setHideProjects] = usePref<boolean>("hideProjects", false);
-  const maxTokens = projects.length ? projects[0].tokens : 1;
+  const ranked = [...projects].sort((a, b) => b.tokens - a.tokens);
+  const maxTokens = ranked[0]?.tokens ?? 0;
   const EyeIcon = hideProjects ? EyeOff : Eye;
   const Chevron = hideProjects ? ChevronDown : ChevronUp;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
       <button
         className="plain"
+        aria-expanded={!hideProjects}
         onClick={() => setHideProjects(!hideProjects)}
         style={{ display: "flex", alignItems: "center", gap: 5, width: "100%" }}
       >
@@ -217,7 +219,7 @@ export function ProjectsSection({ projects }: { projects: WrappedProject[] }) {
       {hideProjects ? (
         <span style={{ fontSize: fs(10), color: T.tertiary }}>{L("已隐藏 %@ 个项目", projects.length)}</span>
       ) : (
-        projects.map((p, i) => (
+        ranked.map((p, i) => (
           <StatBar
             key={`${p.name}:${i}`}
             name={p.name}

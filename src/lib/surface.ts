@@ -8,7 +8,7 @@ export const surfaceMode: "hud" | "popover" | "panel" =
 export const isHudSurface = surfaceMode === "hud";
 export const isPopoverSurface = surfaceMode === "popover";
 
-export function openMainWindow(range: RangeKey = "today", page?: "quotaHistory") {
+export function openMainWindow(range: RangeKey = "today", page?: "quotaHistory" | "dashboard") {
   if (inTauri) return call("open_main_window", page ? { range, page } : { range });
   const params = new URLSearchParams({ range });
   if (page) params.set("page", page);

@@ -9,7 +9,7 @@ use crate::placement::{position_popover_near_tray, Bounds};
 
 pub const LABEL: &str = "popover";
 const WIDTH_LOGICAL: f64 = 740.0;
-const HEIGHT_LOGICAL: f64 = 760.0;
+const HEIGHT_LOGICAL: f64 = 590.0;
 const MIN_HEIGHT_LOGICAL: f64 = 380.0;
 
 #[cfg(target_os = "macos")]
@@ -80,16 +80,14 @@ pub fn init_window(app: &AppHandle) {
             hide(&handle, false);
         }
         WindowEvent::Focused(false) => {
-            let ignore_blur = handle
-                .try_state::<PopoverState>()
-                .is_some_and(|state| {
-                    state
-                        .0
-                        .lock()
-                        .ok()
-                        .and_then(|timing| timing.last_shown_at)
-                        .is_some_and(|ts| ts.elapsed() < Duration::from_millis(160))
-                });
+            let ignore_blur = handle.try_state::<PopoverState>().is_some_and(|state| {
+                state
+                    .0
+                    .lock()
+                    .ok()
+                    .and_then(|timing| timing.last_shown_at)
+                    .is_some_and(|ts| ts.elapsed() < Duration::from_millis(160))
+            });
             if !ignore_blur {
                 hide(&handle, true);
             }
@@ -249,11 +247,14 @@ pub fn hide(app: &AppHandle, from_blur: bool) {
         use tauri_nspanel::ManagerExt;
         if let Ok(panel) = app.get_webview_panel(LABEL) {
             panel.hide();
+            let _ = app.emit_to(LABEL, "tokpulse://popover-hidden", ());
             return;
         }
     }
     if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.hide();
+        if window.hide().is_ok() {
+            let _ = app.emit_to(LABEL, "tokpulse://popover-hidden", ());
+        }
     }
 }
 

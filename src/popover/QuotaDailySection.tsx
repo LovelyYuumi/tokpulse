@@ -1,13 +1,13 @@
+import { Picker } from "../ui/Picker";
 // 弹层直接渲染 panel 随快照发布的每日额度摘要。
 import { useId, useState } from "react";
 import { L } from "../lib/i18n";
 import { usePrefsVersion } from "../lib/prefs";
 import { useUsageStore } from "../lib/store";
-import { openMainWindow } from "../lib/surface";
+import { dailyBreakdown, dailyLabel } from "../pages/quotaHistory/dailyLabel";
 import { isToday, mmdd } from "../pages/quotaHistory/chartKit";
 import {
   WINDOW_CLAUDE_WEEK,
-  type QuotaDailyConsumption,
   type QuotaDailyToolSummary,
   type QuotaDailyWindowSummary,
   type QuotaHistoryTool,
@@ -18,12 +18,6 @@ import { rgba, Theme, type RGB } from "../ui/theme";
 
 function toolTint(tool: QuotaHistoryTool): RGB {
   return tool === "Antigravity" ? Theme.gemini : tool === "Claude Code" ? Theme.claude : Theme.codex;
-}
-
-function formatConsumption(row: QuotaDailyConsumption): string {
-  if (row.consumed === 0) return L("未见下降");
-  const value = row.consumed < 0.1 ? "<0.1%" : `${row.consumed.toFixed(1)}%`;
-  return row.isComplete ? value : L("约 %@", value);
 }
 
 /** 各工具默认看的窗口与主面板「每天用了多少额度」一致：Codex 周、Claude 周·全部、Antigravity 第一个有数据的。 */
@@ -43,14 +37,20 @@ function Sparkline({ spark, tint }: { spark: QuotaDailyWindowSummary["spark"]; t
   const x = (t: number) => ((t - first) / span) * 100;
   const y = (v: number) => 30 - (Math.min(Math.max(v, 0), 100) / 100) * 28;
   // 阶梯线：剩余快照是离散读数，水平段保持到下一个点再跳变
-  const path = spark
-    .map((point, i) => {
-      const px = x(point.t).toFixed(2);
-      const py = y(point.v).toFixed(2);
-      return i === 0 ? `M${px},${py}` : `H${px}V${py}`;
-    })
-    .join("");
-  const area = `${path}V30H${x(first).toFixed(2)}Z`;
+  let path = "";
+  let area = "";
+  for (const [i, point] of spark.entries()) {
+    const px = x(point.t).toFixed(2);
+    const py = y(point.v).toFixed(2);
+    if (i === 0 || point.breakBefore) {
+      path += `M${px},${py}`;
+      area += `M${px},30V${py}`;
+    } else {
+      path += `H${px}V${py}`;
+      area += `H${px}V${py}`;
+    }
+    if (i === spark.length - 1 || spark[i + 1].breakBefore) area += "V30Z";
+  }
   return (
     <div className="pop-daily-spark">
       <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
@@ -88,9 +88,9 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
         onClick={() => setOpen(current => !current)}
       >
         <span className="pop-daily-dot" style={{ background: rgba(tint, 0.95) }} aria-hidden="true" />
-        <span className="pop-daily-name">{summary.tool}</span>
+        <span className="pop-daily-name">{summary.tool} · {L(selected.window)}</span>
         <span className="pop-daily-today" style={{ color: today && today.consumed > 0 ? rgba(tint) : undefined }}>
-          {today ? L("今日：%@", formatConsumption(today)) : L("今日无快照")}
+          {today ? L("今日：%@", dailyLabel(today)) : L("今日无快照")}
         </span>
         <span className="pop-daily-bars" aria-hidden="true">
           {bars.map(row => (
@@ -115,16 +115,8 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
       {open ? (
         <div className="pop-daily-drawer" id={drawerId}>
           {summary.windows.length > 1 && (
-            <select
-              className="pop-daily-window"
-              aria-label={L("额度窗口")}
-              value={selected.window}
-              onChange={event => setWindowOverride(event.target.value)}
-            >
-              {summary.windows.map(w => (
-                <option key={w.window} value={w.window}>{L(w.window)}</option>
-              ))}
-            </select>
+            <Picker className="quota-window-picker" label={L("额度窗口")} value={selected.window} onChange={setWindowOverride}
+              options={summary.windows.map(w => ({ value: w.window, label: L(w.window) }))} />
           )}
           <Sparkline spark={selected.spark} tint={tint} />
           {selected.days.length === 0 ? (
@@ -145,19 +137,12 @@ function ToolRow({ summary }: { summary: QuotaDailyToolSummary }) {
                     />
                   )}
                 </span>
-                <span className="pop-daily-day-pct">{formatConsumption(row)}</span>
+                <span className="pop-daily-day-pct">{dailyLabel(row)}</span>
                 {row.refills > 0 && <span className="pop-daily-day-refill">{L("回升 ×%@", row.refills)}</span>}
+                {(row.parts || row.unassigned != null) && <span className="pop-day-note">{dailyBreakdown(row)}</span>}
               </div>
             ))
           )}
-          <button
-            type="button"
-            className="pop-daily-link"
-            onClick={() => void openMainWindow("today", "quotaHistory")}
-          >
-            <span>{L("查看完整曲线")}</span>
-            <Icon name="arrow.up.right" size={9} />
-          </button>
         </div>
       ) : (
         <div id={drawerId} hidden />
@@ -187,7 +172,7 @@ export function QuotaDailySection() {
         <span className="pop-daily-hint">{L("近 7 天")}</span>
       </div>
       <div className="pop-daily-method" id={methodId}>
-        {L("按相邻快照间的额度下降估算。未见下降不代表没有使用；仅统计至少 10 个百分点的回升。")}
+        {L("按同一周期内的剩余额度下降估算。周期切换的差值和无法归属的跨日变化不计入。")}
       </div>
       {tools.map(summary => (
         <ToolRow key={summary.tool} summary={summary} />

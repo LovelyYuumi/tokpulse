@@ -7,6 +7,8 @@ export function UpdateSection() {
   const updater = useUpdater();
   const checking = updater.status === "checking";
   const downloading = updater.status === "downloading";
+  const ready = updater.status === "ready";
+  const restartRequired = updater.status === "restartRequired";
   const lastCheckedLabel = updater.lastCheckedAt
     ? new Date(updater.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : null;
@@ -51,26 +53,28 @@ export function UpdateSection() {
         ) : null}
       </div>
 
-      <ToggleRow title={L("启动时自动检查更新")} on={updater.autoCheck} onChange={updater.setAutoCheck} />
+      <ToggleRow title={L("启动时自动检查更新")}
+        help={L("启动时和运行期间会自动检查新版本。发现更新后会提示你，点击更新才会开始安装。")}
+        on={updater.autoCheck} onChange={updater.setAutoCheck} />
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <ActionButton
           icon="arrow.clockwise"
           title={checking ? L("正在检查…") : L("检查更新")}
-          disabled={checking || downloading}
+          disabled={checking || downloading || ready || restartRequired}
           onClick={() => void updater.checkForUpdate(true)}
         />
         {updater.available && (
           <ActionButton
             icon="arrow.down.circle"
             title={
-              downloading
-                ? L("正在下载 %@%%", updater.progress ?? 0)
+              ready ? L("正在重启…") : restartRequired ? L("重试重启") : downloading
+                ? (updater.progress == null ? L("正在下载…") : L("正在下载 %@%%", updater.progress))
                 : updater.available.mode === "native"
                   ? L("立即下载并重启")
                   : L("前往 GitHub 下载")
             }
-            disabled={downloading}
+            disabled={checking || downloading || ready}
             onClick={() => void updater.installUpdate()}
           />
         )}

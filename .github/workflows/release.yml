@@ -264,10 +264,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
+          notes="releases/$RELEASE_TAG.md"
+          summary=""
+          if [[ -s "$notes" ]]; then
+            summary=$(head -n 3 "$notes")
+          fi
           python3 scripts/generate-latest-json.py \
             --tag "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --artifacts-dir artifacts \
+            --notes "$summary" \
             --output updater/latest.json \
             --strict --tauri-config src-tauri/tauri.conf.json
       - name: Upload and verify draft before publishing
@@ -292,7 +298,12 @@ jobs:
             files+=("$asset")
           done < assets.list
           expected=$(printf '%s\n' "${files[@]##*/}" | jq -R . | jq -cs 'sort')
-          gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --draft --generate-notes --notes-file - <<'NOTES'
+          notes="releases/$RELEASE_TAG.md"
+          if [[ -s "$notes" ]]; then
+            cat "$notes" > release-notes.md
+          fi
+          cat >> release-notes.md <<'NOTES'
+
           ### Quick Install / 快速安装
 
           **macOS**: Download the `.dmg` for your Mac (`aarch64` for Apple silicon, `x64` for Intel), open it, and drag TokPulse to Applications.
@@ -301,6 +312,7 @@ jobs:
           **Windows (x64)**: Run `TokPulse_*_x64-setup.exe`. Python is included.
           运行 `TokPulse_*_x64-setup.exe`，无需另装 Python。
           NOTES
+          gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag --draft --generate-notes --notes-file release-notes.md
           if ! gh release view "$RELEASE_TAG" --json isDraft,assets | jq -e --argjson expected "$expected" '
             .isDraft and ((.assets | length) == ($expected | length)) and
             (([.assets[] | select(.state == "uploaded") | .name] | sort) == $expected)

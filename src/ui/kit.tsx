@@ -1,12 +1,13 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { classifyHealth } from "../hud/hudMetrics";
 import * as Fmt from "../lib/fmt";
+import { hudAlertThreshold } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
 import { quotaResetElapsed } from "../lib/quotaFocus";
 import type { PerfStat } from "../lib/types";
 import { Icon } from "./Icon";
 import { TipWrap } from "./Tooltip";
-import { CARD_RADIUS, fill, fs, gradient, rgba, T, Theme, type RGB } from "./theme";
+import { CARD_RADIUS, fs, gradient, rgba, T, Theme, type RGB } from "./theme";
 
 const MONO = "var(--mono)";
 const DISPLAY = "var(--display)";
@@ -95,17 +96,7 @@ export function CardHead({
   }
   return (
     <HStack gap={8}>
-      <span
-        style={{
-          width: 7,
-          height: 7,
-          borderRadius: 2,
-          background: rgba(tint),
-          boxShadow: `0 0 6px ${rgba(tint, 0.55)}`,
-          flex: "none",
-        }}
-      />
-      <span className="card-title" style={{ fontFamily: DISPLAY, fontSize: fs(13.5), fontWeight: 700, color: T.primary, letterSpacing: 0.1 }}>
+      <span className="card-title" style={{ fontFamily: DISPLAY, fontSize: fs(14.5), fontWeight: 700, color: T.primary, letterSpacing: 0.1 }}>
         {title}
       </span>
       {sessions > 0 && (
@@ -114,7 +105,7 @@ export function CardHead({
             fontSize: fs(9.5),
             fontWeight: 600,
             fontFamily: MONO,
-            color: rgba(tint),
+            color: T.secondary,
             padding: "1px 6px",
             borderRadius: 5,
             border: `1px solid ${rgba(tint, 0.28)}`,
@@ -123,7 +114,7 @@ export function CardHead({
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {sessions}
+          {L("%@ 会话", sessions)}
         </span>
       )}
       <Spacer />
@@ -161,80 +152,18 @@ export const metric = (icon: string, label: string, value: string, help?: string
   compactLabel,
 });
 
-export function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
+function MetricCell({ m, tint }: { m: Metric; tint: RGB }) {
   return (
     <TipWrap text={m.help}>
-      <div
-        data-metric={JSON.stringify([m.icon, m.label])}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          minWidth: 0,
-          padding: "8px 10px",
-          borderRadius: 9,
-          background: "var(--bg-panel-inset)",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: fs(9), color: T.tertiary, display: "flex", alignItems: "center", gap: 4, overflowWrap: "anywhere" }}>
-            <Icon name={m.icon} size={fs(9.5)} color={rgba(tint, 0.85)} strokeWidth={2.4} />
-            {m.label}
-            {m.help && <Icon name="info.circle" size={fs(8)} strokeWidth={2} />}
-          </span>
-          <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
-            {m.value}
-          </span>
-        </div>
+      <div className="metric-cell" tabIndex={m.help ? 0 : undefined} data-metric={JSON.stringify([m.icon, m.label])}>
+        <span style={{ fontSize: fs(10) }}>
+          <Icon name={m.icon} size={fs(10)} color={rgba(tint)} />
+          {m.compactLabel ?? m.label}
+          {m.help && <Icon name="info.circle" size={fs(9)} />}
+        </span>
+        <b style={{ fontSize: fs(11.5) }}>{m.value}</b>
       </div>
     </TipWrap>
-  );
-}
-
-function Ring({ value, tint, size, line }: { value: number; tint: RGB; size: number; line: number }) {
-  const r = (size - line) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = Math.max(0.001, Math.min(1, value / 100));
-  return (
-    <svg width={size} height={size} style={{ flex: "none", transform: "rotate(-90deg)" }}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={fill(0.12)} strokeWidth={line} />
-      <circle
-        cx={size / 2}
-        cy={size / 2}
-        r={r}
-        fill="none"
-        stroke={rgba(tint)}
-        strokeWidth={line}
-        strokeLinecap="round"
-        strokeDasharray={`${c * pct} ${c}`}
-      />
-    </svg>
-  );
-}
-
-export function RingMetricCell({ value, label, tint }: { value: number; label: string; tint: RGB }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 8,
-        minWidth: 0,
-        padding: "8px 10px",
-        borderRadius: 9,
-        background: "var(--bg-panel-inset)",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <span style={{ fontSize: fs(9), color: T.tertiary }}>{label}</span>
-        <span style={{ fontSize: fs(12.5), fontWeight: 600, fontFamily: MONO, color: T.primary, fontVariantNumeric: "tabular-nums" }}>
-          {Math.round(value)}%
-        </span>
-      </div>
-      <Ring value={value} tint={tint} size={22} line={2.6} />
-    </div>
   );
 }
 
@@ -270,76 +199,55 @@ function useReadingChange(value: string, label: string, prominent: boolean) {
   return reading;
 }
 
-function CompactMetric({ m, prominent }: { m: Metric; prominent: boolean }) {
+function InstrumentReading({ m, prominent }: { m: Metric; prominent: boolean }) {
   const reading = useReadingChange(m.value, m.label, prominent);
   const match = prominent ? /^(\d+(?:\.\d+)?)(\s?tok\/s|%|s)$/.exec(m.value) : null;
   return (
     <TipWrap text={m.help}>
-      <div ref={reading} className="pop-instrument-reading" data-metric={JSON.stringify([m.icon, m.label])}>
+      <div ref={reading} tabIndex={m.help ? 0 : undefined} className="instrument-reading" data-metric={JSON.stringify([m.icon, m.label])}>
         <dt title={m.label}>{m.compactLabel ?? m.label}</dt>
-        <dd>{match ? <>{match[1]}<span className="pop-instrument-unit">{match[2]}</span></> : m.value}</dd>
+        <dd>{match ? <>{match[1]}<span className="instrument-unit">{match[2]}</span></> : m.value}</dd>
       </div>
     </TipWrap>
   );
 }
 
-function CompactMetricGrid({ metrics, hit }: { metrics: Metric[]; hit: number }) {
+export function MetricGrid({ top = [], hit = 0, extra = [], tint }: { top?: Metric[]; hit?: number; extra?: Metric[]; tint: RGB }) {
+  const compact = useContext(CompactCards);
+  const metrics = [...top, ...extra];
   const speed = metrics.find(({ icon }) => icon === "gauge.medium");
   const ttft = metrics.find(({ icon }) => icon === "timer");
   const cache = hit > 0 ? metric("bolt.fill", L("缓存命中"), `${Math.round(hit)}%`) : undefined;
   const primary = [
-    { id: "speed", label: "TPS", metric: speed },
+    { id: "speed", label: L("输出速度"), metric: speed },
     { id: "cache", label: L("缓存命中"), metric: cache },
-    { id: "ttft", label: "TTFT", metric: ttft },
+    { id: "ttft", label: L("首字等待"), metric: ttft },
   ];
   const detail = metrics.filter((m) => m !== speed && m !== ttft);
+  if (!metrics.length && !cache) return null;
 
   return (
-    <div data-metric-grid className="pop-instruments">
+    <div data-metric-grid className="instruments">
       {primary.some((slot) => slot.metric) && (
-        <dl className="pop-instrument-primary">
+        <dl className="instrument-primary">
           {primary.map(({ id, label, metric: reading }) => reading ? (
-            <CompactMetric key={id} m={reading} prominent />
+            <InstrumentReading key={id} m={reading} prominent />
           ) : (
-            <div key={id} className="pop-instrument-reading" data-unavailable>
+            <div key={id} className="instrument-reading" data-unavailable>
               <dt>{label}</dt><dd title={L("暂无数据")}>—</dd>
             </div>
           ))}
         </dl>
       )}
-      {detail.length > 0 && (
+      {detail.length > 0 && (compact ? (
         <dl className="pop-instrument-detail">
-          {detail.map((m) => <CompactMetric key={JSON.stringify([m.icon, m.label])} m={m} prominent={false} />)}
+          {detail.map((m) => <InstrumentReading key={JSON.stringify([m.icon, m.label])} m={m} prominent={false} />)}
         </dl>
-      )}
-    </div>
-  );
-}
-
-export function MetricGrid({ top = [], hit = 0, extra = [], tint }: { top?: Metric[]; hit?: number; extra?: Metric[]; tint: RGB }) {
-  const compact = useContext(CompactCards);
-  if (compact) return <CompactMetricGrid metrics={[...top, ...extra]} hit={hit} />;
-  const cells = [
-    ...top.map((m) => ({ id: `metric:${JSON.stringify([m.icon, m.label])}`, metric: m })),
-    ...(hit > 0 ? [{ id: "cache-hit", metric: null }] : []),
-    ...extra.map((m) => ({ id: `metric:${JSON.stringify([m.icon, m.label])}`, metric: m })),
-  ];
-  return (
-    <div
-      data-metric-grid
-      style={{
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-        gap: 7,
-      }}
-    >
-      {cells.map((cell) =>
-        cell.metric ? (
-          <MetricCell key={cell.id} m={cell.metric} tint={tint} />
-        ) : (
-          <RingMetricCell key={cell.id} value={hit} label={L("缓存命中")} tint={tint} />
-        ),
-      )}
+      ) : (
+        <div className="metric-grid">
+          {detail.map((m) => <MetricCell key={JSON.stringify([m.icon, m.label])} m={m} tint={tint} />)}
+        </div>
+      ))}
     </div>
   );
 }
@@ -362,7 +270,7 @@ export function MiniBar({ value, tint }: { value: number; tint: string }) {
         style={{
           position: "absolute",
           inset: 0,
-          width: `max(3px, ${Math.min(100, Math.max(0, value))}%)`,
+          width: value > 0 ? `max(3px, ${Math.min(100, value)}%)` : 0,
           borderRadius: 2,
           background: tint,
           transition: "width 0.22s ease-out",
@@ -408,10 +316,10 @@ export function QuotaRow({
   stale?: boolean;
 }) {
   const compact = useContext(CompactQuotaReading);
-  const resetSince = compact ? quotaResetElapsed(reset, compact.nowMs) : hasResetSinceReading(stale, reset);
+  const resetSince = quotaResetElapsed(reset, compact?.nowMs ?? Date.now());
   const previous = stale || resetSince || Boolean(compact?.previousReading);
-  const health = compact ? classifyHealth(pct, previous, compact.threshold) : pct <= 15 && !stale ? "critical" : "neutral";
-  const signal = health === "critical" ? (compact ? "var(--status-critical)" : rgba(Theme.red)) : health === "warn" ? "var(--status-warn)" : null;
+  const health = classifyHealth(pct, previous, compact?.threshold ?? hudAlertThreshold());
+  const signal = health === "critical" ? "var(--status-critical)" : health === "warn" ? "var(--status-warn)" : null;
   const elapsedLabel = compact ? L("额度数据已过期") : L("已重置");
   const help = resetSince
     ? compact
@@ -570,14 +478,14 @@ export function perfMetrics(perf: PerfStat | null | undefined, includeTTFT = tru
       includesWait
         ? L("输出 token 总数 ÷ 记录耗时；%@ 个请求中，%@ 个包含首字等待，无法还原纯生成速度", perf.n, perf.en)
         : L("输出 token 总数 ÷ 生成总时长，来自 %@ 个请求；拿不到首字时间的请求按整个请求的耗时算", perf.n),
-      includesWait ? L("TPS（含等待）") : "TPS",
+      includesWait ? L("速度（含等待）") : L("输出速度"),
     ),
   ];
   if (includeTTFT && perf.ttft != null) {
     items.push(
       metric(
         "timer",
-        L("TTFT 中位数"),
+        L("首字等待"),
         Fmt.seconds(perf.ttft),
         L("首字延迟：从发出请求到收到第一个 token 的时间，%@ 个请求的中位数", perf.tn ?? perf.n),
       ),
@@ -598,7 +506,7 @@ export function Disclosure({
   tint: RGB;
 }) {
   return (
-    <button className="plain" onClick={onToggle} style={{ display: "flex", alignItems: "center", gap: 5, width: "100%" }}>
+    <button className="plain" aria-expanded={open} onClick={onToggle} style={{ display: "flex", alignItems: "center", gap: 5, width: "100%" }}>
       <Icon name="chart.pie.fill" size={fs(10)} color={rgba(tint)} />
       <span style={{ fontSize: fs(11), fontWeight: 500, color: T.secondary }}>{label}</span>
       <Icon name={open ? "chevron.down" : "chevron.right"} size={fs(9)} color={T.tertiary} strokeWidth={3} />

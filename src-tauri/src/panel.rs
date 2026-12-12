@@ -27,7 +27,9 @@ pub fn show(app: &AppHandle) {
 
 pub fn hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.hide();
+        if window.hide().is_ok() {
+            let _ = app.emit_to(LABEL, "tokpulse://panel-hidden", ());
+        }
     }
 }
 
@@ -46,13 +48,20 @@ pub fn toggle(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn open_main_window(app: AppHandle, range: Option<String>, page: Option<String>) -> Result<(), String> {
+pub fn open_main_window(
+    app: AppHandle,
+    range: Option<String>,
+    page: Option<String>,
+) -> Result<(), String> {
     if range.as_deref().is_some_and(|range| {
         !["today", "yesterday", "week", "last_week", "month", "year"].contains(&range)
     }) {
         return Err("Unknown time range".into());
     }
-    if page.as_deref().is_some_and(|page| page != "quotaHistory") {
+    if page
+        .as_deref()
+        .is_some_and(|page| !matches!(page, "quotaHistory" | "dashboard"))
+    {
         return Err("Unknown page".into());
     }
     show(&app);

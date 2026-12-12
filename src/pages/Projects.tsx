@@ -27,23 +27,24 @@ interface TrailProject {
   ports?: number[] | null;
 }
 
-type Group = "pinned" | "today" | "week" | "earlier" | "dormant";
-const GROUPS: Group[] = ["pinned", "today", "week", "earlier", "dormant"];
+type Group = "usage" | "pinned" | "today" | "week" | "earlier" | "dormant";
+const GROUPS: Group[] = ["pinned", "usage", "today", "week", "earlier", "dormant"];
 
 // Mac 版把列表存在 PanelView 的 @State 里，关掉再打开页面不用重新跑脚本；这里放在模块里，效果一样。
 let trailCache: TrailProject[] | null = null;
+let trailLoadedAt = 0;
 let trailLoading: Promise<TrailProject[]> | null = null;
 
 function fetchProjects(): Promise<TrailProject[]> {
   if (!trailLoading) {
     trailLoading = collectJSON<TrailProject[]>(["--projects"])
-      .then((list) => (Array.isArray(list) ? list : []))
-      .catch(() => [] as TrailProject[])
       .then((list) => {
+        if (!Array.isArray(list)) throw new Error("Invalid project list");
         trailCache = list;
-        trailLoading = null;
+        trailLoadedAt = Date.now();
         return list;
-      });
+      })
+      .finally(() => { trailLoading = null; });
   }
   return trailLoading;
 }
@@ -140,11 +141,11 @@ function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-function groupFor(p: TrailProject, pinned: Set<string>): Group {
+function groupFor(p: TrailProject, pinned: Set<string>, today: number): Group {
   if (pinned.has(p.path)) return "pinned";
   const d = parseDate(p.last_active);
   if (!d) return "dormant";
-  const days = Math.round((startOfDay(new Date()).getTime() - startOfDay(d).getTime()) / 86_400_000);
+  const days = Math.round((today - d.getTime()) / 86_400_000);
   if (days === 0) return "today";
   if (days <= 7) return "week";
   if (days > 14) return "dormant";
@@ -153,6 +154,8 @@ function groupFor(p: TrailProject, pinned: Set<string>): Group {
 
 function groupLabel(g: Group): string {
   switch (g) {
+    case "usage":
+      return L("累计 Token");
     case "pinned":
       return L("置顶");
     case "today":
@@ -190,8 +193,6 @@ const TOOL_COLORS: Record<string, RGB> = {
 
 const toolColor = (tool: string) => (TOOL_COLORS[tool] ? rgba(TOOL_COLORS[tool]) : T.tertiary);
 
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
 // ---- 视图 ----
 
 /** 中间省略（Swift truncationMode(.middle)）：尾巴固定显示，前半段放不下时打省略号。 */
@@ -224,13 +225,20 @@ function SearchBar({ query, setQuery }: { query: string; setQuery: (q: string) =
       <input
         value={query}
         onChange={(event) => setQuery(event.target.value)}
+        aria-label={L("搜索项目…")}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && query && !event.nativeEvent.isComposing) {
+            event.stopPropagation();
+            setQuery("");
+          }
+        }}
         placeholder={L("搜索项目…")}
         spellCheck={false}
         style={{
           flex: 1,
           minWidth: 0,
           border: "none",
-          outline: "none",
+          outlineOffset: 3,
           background: "transparent",
           padding: 0,
           fontSize: fs(11),
@@ -238,7 +246,7 @@ function SearchBar({ query, setQuery }: { query: string; setQuery: (q: string) =
         }}
       />
       {query && (
-        <button className="plain" onClick={() => setQuery("")} style={{ display: "grid", placeItems: "center", flex: "none" }}>
+        <button className="plain" aria-label={L("清空搜索")} onClick={() => setQuery("")} style={{ display: "grid", placeItems: "center", flex: "none" }}>
           <CircleX size={fs(10)} strokeWidth={2.4} color={T.tertiary} />
         </button>
       )}
@@ -310,16 +318,22 @@ function ProjectRow({
         display: "flex",
         alignItems: "center",
         gap: 9,
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 76px",
         padding: "8px 10px",
         borderRadius: 10,
-        background: fill(0.04),
+        background: "var(--bg-panel)",
+        border: "1px solid var(--border-subtle)",
         cursor: "pointer",
       }}
     >
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
           <Folder size={fs(10)} strokeWidth={2} color={rgba(Theme.claude, 0.8)} fill={rgba(Theme.claude, 0.8)} style={{ flex: "none" }} />
-          <span
+          <button
+            className="plain"
+            title={L("在资源管理器中显示")}
+            onClick={(event) => { event.stopPropagation(); void revealInExplorer(p.path); }}
             style={{
               fontSize: fs(12),
               fontWeight: 600,
@@ -331,7 +345,7 @@ function ProjectRow({
             }}
           >
             {displayName(p)}
-          </span>
+          </button>
           {p.tools.map((tool) => (
             <span key={tool} style={{ width: 5, height: 5, borderRadius: 3, background: toolColor(tool), flex: "none" }} />
           ))}
@@ -340,7 +354,7 @@ function ProjectRow({
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span style={meta}>{Fmt.relativeDate(p.last_active)}</span>
           <span style={meta}>·</span>
-          <span style={meta}>{p.sessions} sessions</span>
+          <span style={meta}>{L("%@ 会话", p.sessions)}</span>
           <span style={meta}>·</span>
           <span style={{ ...meta, fontWeight: 500, color: T.secondary }}>{Fmt.nativeMoney(p.cost, p.cost_cny)}</span>
           {p.top_model && (
@@ -361,15 +375,20 @@ function ProjectRow({
         </div>
         {p.ports && p.ports.length > 0 && <PortChips ports={p.ports} />}
       </div>
+      <span style={{ display: "grid", textAlign: "right", gap: 2 }} title={Fmt.grouped(p.tokens)}>
+        <strong style={{ fontSize: fs(12), fontFamily: MONO }}>{Fmt.human(p.tokens)}</strong>
+        <span style={meta}>Token</span>
+      </span>
       <TipWrap text={pinned ? L("取消置顶") : L("置顶")}>
         <button
           className="plain"
+          aria-pressed={pinned}
           aria-label={pinned ? L("取消置顶") : L("置顶")}
           onClick={(event) => {
             event.stopPropagation();
             onTogglePin();
           }}
-          style={{ display: "grid", placeItems: "center", flex: "none", marginLeft: 4 }}
+          style={{ display: "grid", placeItems: "center", flex: "none", width: 26, height: 26 }}
         >
           <Star
             size={fs(10)}
@@ -394,19 +413,19 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
   useEffect(() => {
     const close = () => onClose();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") { event.stopPropagation(); onClose(); }
     };
     window.addEventListener("mousedown", close);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     window.addEventListener("wheel", close, { passive: true });
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", close);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
       window.removeEventListener("wheel", close);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [onClose]);
   const items: { label: string; action: () => void }[] = [
@@ -457,7 +476,9 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<TrailProject[] | null>(trailCache);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(trailCache === null);
+  const [failed, setFailed] = useState(false);
+  const [byTokens, setByTokens] = useState(false);
   const [query, setQuery] = useState("");
   const [home, setHome] = useState<string | null>(homeCache);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -467,14 +488,12 @@ export default function ProjectsPage() {
 
   const loadData = useCallback(() => {
     setLoading(true);
-    void fetchProjects().then((list) => {
-      setProjects(list);
-      setLoading(false);
-    });
+    setFailed(false);
+    void fetchProjects().then(setProjects).catch(() => setFailed(true)).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    if (trailCache === null) loadData();
+    if (trailCache === null || Date.now() - trailLoadedAt >= 60_000) loadData();
     void resolveHome().then(setHome);
   }, [loadData]);
 
@@ -487,50 +506,64 @@ export default function ProjectsPage() {
 
   const list = projects ?? [];
   const filtered = useMemo(() => {
-    const q = query.toLowerCase();
+    const q = query.trim().toLowerCase();
     const matches = q ? list.filter((p) => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q)) : list;
     return [...matches].sort((a, b) => {
-      const ap = pinned.has(a.path);
-      const bp = pinned.has(b.path);
-      if (ap !== bp) return ap ? -1 : 1;
+      if (byTokens && a.tokens !== b.tokens) return b.tokens - a.tokens;
       return a.last_active > b.last_active ? -1 : a.last_active < b.last_active ? 1 : 0;
     });
-  }, [list, query, pinned]);
+  }, [list, query, byTokens]);
 
   const grouped = useMemo(() => {
     const map = new Map<Group, TrailProject[]>();
+    const today = startOfDay(new Date()).getTime();
     for (const p of filtered) {
-      const g = groupFor(p, pinned);
-      map.set(g, [...(map.get(g) ?? []), p]);
+      const g = byTokens && !pinned.has(p.path) ? "usage" : groupFor(p, pinned, today);
+      const group = map.get(g);
+      if (group) group.push(p);
+      else map.set(g, [p]);
     }
     return map;
-  }, [filtered, pinned]);
+  }, [filtered, pinned, byTokens]);
 
   const earliest = useMemo(() => {
-    const dates = list.map((p) => parseDate(p.last_active)).filter((d): d is Date => d !== null);
-    if (!dates.length) return "?";
-    const min = new Date(Math.min(...dates.map((d) => d.getTime())));
-    return `${min.getFullYear()}-${pad2(min.getMonth() + 1)}-${pad2(min.getDate())}`;
+    let first = "";
+    for (const { last_active } of list) {
+      if ((!first || last_active < first) && parseDate(last_active)) first = last_active;
+    }
+    return first || "?";
   }, [list]);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <header className="project-header">
+        <h1>{L("项目足迹")}</h1>
+        <div className="view-switch" role="group" aria-label={L("项目排序")}>
+          <button className={`view-switch-btn${!byTokens ? " on" : ""}`} aria-pressed={!byTokens} onClick={() => setByTokens(false)}>{L("最近活跃")}</button>
+          <button className={`view-switch-btn${byTokens ? " on" : ""}`} aria-pressed={byTokens} onClick={() => setByTokens(true)}>{L("累计 Token")}</button>
+        </div>
+      </header>
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <SearchBar query={query} setQuery={setQuery} />
         <TipWrap text={L("刷新")}>
-          <button className="circle-button" aria-label={L("刷新")} onClick={loadData} style={{ color: T.tertiary }}>
+          <button className="circle-button" aria-label={L("刷新")} disabled={loading} aria-busy={loading} onClick={loadData} style={{ color: T.tertiary }}>
             <Icon name="arrow.clockwise" size={fs(10)} strokeWidth={2.2} />
           </button>
         </TipWrap>
       </div>
-      {loading || projects === null ? (
+      {failed && <div className="page-loading" role="status">
+        {projects ? L("刷新失败，仍在显示上次数据。") : L("加载失败")}
+        <button className="pulse-hud-btn" onClick={loadData}>{L("立即刷新")}</button>
+      </div>}
+      {projects === null && loading && (
         <div style={{ height: 120, display: "grid", placeItems: "center" }}>
           <span className="spinner" />
         </div>
-      ) : filtered.length === 0 ? (
-        <div style={{ height: 80, display: "grid", placeItems: "center", fontSize: fs(11), color: T.tertiary }}>{L("无匹配项目")}</div>
+      )}
+      {projects && (filtered.length === 0 ? (
+        <div style={{ height: 80, display: "grid", placeItems: "center", fontSize: fs(11), color: T.tertiary }} role="status">{list.length ? L("无匹配项目") : L("暂无项目记录。在项目目录使用编程助手后，点击刷新。")}</div>
       ) : (
         <>
           {GROUPS.map((g) => {
@@ -559,7 +592,7 @@ export default function ProjectsPage() {
             {L("共 %@ 个项目 · 最远 %@", list.length, earliest)}
           </div>
         </>
-      )}
+      ))}
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
     </div>
   );

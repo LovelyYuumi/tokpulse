@@ -1,0 +1,68 @@
+button.picker {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 31px;
+  max-width: 100%;
+  min-width: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  font: 550 12px/1.4 var(--sans);
+  text-align: start;
+  cursor: pointer;
+  color: var(--text-primary);
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.picker-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.picker:hover, button.picker[aria-expanded=true] { background: var(--accent-soft); border-color: var(--accent-border); }
+button.picker:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
+.picker > svg { color: var(--text-secondary); }
+.picker[aria-expanded=true] > svg:last-child { transform: rotate(180deg); color: var(--accent); }
+.picker-menu {
+  position: fixed;
+  z-index: 10000;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  border-radius: 13px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 10px 32px rgb(0 0 0 / .2), 0 2px 6px rgb(0 0 0 / .08);
+  font: 520 12px/1.42 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.picker-menu [role=option] {
+  min-height: 33px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.picker-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picker-copy small { display: block; font-size: 11px; font-weight: 400; color: var(--text-secondary); margin-top: 2px; }
+.picker-menu [role=option] > svg { color: var(--text-secondary); }
+.picker-menu [role=option][aria-selected=true], .picker-menu [aria-selected=true] > svg { color: var(--accent); }
+.picker-menu [role=option][data-active=true] { background: var(--accent-soft); }
+.picker-menu [role=option][aria-selected=true] { font-weight: 650; }
+.picker-tick { flex: none; width: 15px; color: var(--accent); }
+.picker-group {
+  margin: 5px 8px 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-strong);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+@media (forced-colors: active) {
+  button.picker:focus-visible, .picker-menu [role=option][data-active=true] { outline: 1px solid Highlight; }
+}
+.quota-window-picker { align-self: flex-start; }

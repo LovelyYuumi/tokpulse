@@ -1,6 +1,8 @@
 // 额度历史：对应 Mac 版 QuotaHistoryStore.swift 与 main.swift 的 recordQuotaHistory。
 // 每次刷新成功后记一笔「这一分钟的剩余额度 + 各模型今日 token 的增量」，存在 ~/.tokei/quota_history.json。
 // 文件格式与 Mac 版逐字段一致（version 1，键名同 Swift 属性名，可选值缺省就不写），两边拷来拷去都能直接读。
+import { extractHudTools } from "../hud/hudMetrics";
+import { quotaKey } from "./quotaForecast";
 import { useEffect, useSyncExternalStore } from "react";
 import { readTokeiFile, writeTokeiFile } from "./native";
 import type { Usage } from "./types";
@@ -11,7 +13,12 @@ export interface QuotaModelActivity {
   tokenDelta: number;
 }
 
-export interface QuotaHistoryPoint {
+interface QuotaWindowHistory {
+  otherRemaining?: Record<string, number>;
+  quotaResets?: Record<string, number>;
+}
+
+export interface QuotaHistoryPoint extends QuotaWindowHistory {
   /** 整分钟的 Unix 秒。 */
   timestamp: number;
   claudeFiveHourRemaining?: number;
@@ -23,7 +30,7 @@ export interface QuotaHistoryPoint {
   antigravityRemaining?: Record<string, number>;
 }
 
-export interface QuotaCapture {
+export interface QuotaCapture extends QuotaWindowHistory {
   claudeFiveHourRemaining?: number;
   claudeWeekRemaining?: number;
   claudeFableWeekRemaining?: number;
@@ -95,10 +102,10 @@ function decodeTotals(value: unknown): Map<string, number> {
   return totals;
 }
 
-function decodeWindows(value: unknown): Record<string, number> | undefined {
+function decodeWindows(value: unknown, max = 100): Record<string, number> | undefined {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).filter(([id, remaining]) =>
-    id.length > 0 && typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0 && remaining <= 100,
+    id.length > 0 && typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0 && remaining <= max,
   ).sort(([a], [b]) => a.localeCompare(b));
   return entries.length ? Object.fromEntries(entries) as Record<string, number> : undefined;
 }
@@ -109,6 +116,8 @@ function decodePoint(value: unknown): QuotaHistoryPoint | null {
   if (timestamp === undefined) return null;
   return {
     timestamp,
+    otherRemaining: decodeWindows(value.otherRemaining),
+    quotaResets: decodeWindows(value.quotaResets, Infinity),
     claudeFiveHourRemaining: finite(value.claudeFiveHourRemaining),
     claudeWeekRemaining: finite(value.claudeWeekRemaining),
     claudeFableWeekRemaining: finite(value.claudeFableWeekRemaining),
@@ -164,6 +173,8 @@ function encodeState(state: QuotaHistoryState): string {
     version: 1,
     points: state.points.map((point) => ({
       timestamp: Math.trunc(point.timestamp),
+      otherRemaining: point.otherRemaining,
+      quotaResets: point.quotaResets,
       claudeFiveHourRemaining: point.claudeFiveHourRemaining,
       claudeWeekRemaining: point.claudeWeekRemaining,
       claudeFableWeekRemaining: point.claudeFableWeekRemaining,
@@ -284,6 +295,8 @@ function mergeActivity(existing: QuotaModelActivity[], incoming: QuotaModelActiv
 function merge(existing: QuotaHistoryPoint, incoming: QuotaHistoryPoint): QuotaHistoryPoint {
   return {
     timestamp: existing.timestamp,
+    otherRemaining: decodeWindows({ ...existing.otherRemaining, ...incoming.otherRemaining }),
+    quotaResets: decodeWindows({ ...existing.quotaResets, ...incoming.quotaResets }, Infinity),
     claudeFiveHourRemaining: incoming.claudeFiveHourRemaining ?? existing.claudeFiveHourRemaining,
     claudeWeekRemaining: incoming.claudeWeekRemaining ?? existing.claudeWeekRemaining,
     claudeFableWeekRemaining: incoming.claudeFableWeekRemaining ?? existing.claudeFableWeekRemaining,
@@ -301,6 +314,8 @@ function sameActivity(a: QuotaModelActivity[], b: QuotaModelActivity[]): boolean
 function samePoint(a: QuotaHistoryPoint, b: QuotaHistoryPoint): boolean {
   return (
     a.timestamp === b.timestamp &&
+    JSON.stringify(a.otherRemaining) === JSON.stringify(b.otherRemaining) &&
+    JSON.stringify(a.quotaResets) === JSON.stringify(b.quotaResets) &&
     a.claudeFiveHourRemaining === b.claudeFiveHourRemaining &&
     a.claudeWeekRemaining === b.claudeWeekRemaining &&
     a.claudeFableWeekRemaining === b.claudeFableWeekRemaining &&
@@ -341,6 +356,8 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
 
   const incoming: QuotaHistoryPoint = {
     timestamp: minute,
+    otherRemaining: capture.otherRemaining,
+    quotaResets: capture.quotaResets,
     claudeFiveHourRemaining: normalized(capture.claudeFiveHourRemaining),
     claudeWeekRemaining: normalized(capture.claudeWeekRemaining),
     claudeFableWeekRemaining: normalized(capture.claudeFableWeekRemaining),
@@ -355,6 +372,7 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
     incoming.claudeFableWeekRemaining !== undefined ||
     incoming.codexWeekRemaining !== undefined ||
     incoming.antigravityRemaining !== undefined ||
+    incoming.otherRemaining !== undefined ||
     incoming.claudeActivity.length > 0 ||
     incoming.codexActivity.length > 0;
 
@@ -380,8 +398,8 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
 const tokens = (value: unknown) => integer(value) ?? 0;
 
 /** 过期的读数不记（属于上一个窗口或来源太久没更新）；剩余 = 100 − 已用。 */
-function remaining(used: unknown, stale: unknown): number | undefined {
-  if (stale === true) return undefined;
+function remaining(used: unknown, stale: unknown, reset: number | null | undefined, now: number): number | undefined {
+  if (stale === true || (reset != null && reset <= now)) return undefined;
   const value = finite(used);
   return value === undefined ? undefined : 100 - value;
 }
@@ -412,11 +430,25 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
     const total = tokens(model.in) + tokens(model.out) + tokens(model.cr) + tokens(model.cw);
     codexModelTotals.set(model.name, (codexModelTotals.get(model.name) ?? 0) + total);
   }
+  const otherRemaining: Record<string, number> = {};
+  const quotaResets: Record<string, number> = {};
+  for (const tool of extractHudTools(usage, 20, "today", now * 1000)) {
+    for (const window of tool.windows) {
+      if (window.stale) continue;
+      const key = quotaKey(tool.id, window.id);
+      if (window.reset != null) quotaResets[key] = window.reset;
+      if (tool.id === "claude" || key === "codex:codex-week" ||
+          (tool.id === "gemini" && window.id in antigravityRemaining)) continue;
+      otherRemaining[key] = window.remainingPct;
+    }
+  }
   return {
-    claudeFiveHourRemaining: remaining(claude?.q5, claude?.q5_stale),
-    claudeWeekRemaining: remaining(claude?.q7, claude?.q7_stale),
-    claudeFableWeekRemaining: remaining(claude?.qf, claude?.qf_stale),
-    codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale),
+    otherRemaining: decodeWindows(otherRemaining),
+    quotaResets: decodeWindows(quotaResets, Infinity),
+    claudeFiveHourRemaining: remaining(claude?.q5, claude?.q5_stale, claude?.q5_reset, now),
+    claudeWeekRemaining: remaining(claude?.q7, claude?.q7_stale, claude?.q7_reset, now),
+    claudeFableWeekRemaining: remaining(claude?.qf, claude?.qf_stale, claude?.qf_reset, now),
+    codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale, codex?.rw, now),
     claudeModelTotals,
     codexModelTotals,
     antigravityRemaining: decodeWindows(antigravityRemaining),

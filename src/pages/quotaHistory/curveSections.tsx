@@ -7,6 +7,7 @@ import type { QuotaModelActivity } from "../../lib/quotaHistory";
 import { Card, HStack, Spacer, VStack } from "../../ui/kit";
 import { fs, rgba, T, Theme, type RGB } from "../../ui/theme";
 import { hhmm, isToday, mmdd, MONO, oneLine, ROUNDED, WidestOf } from "./chartKit";
+import { dailyLabel, dailyBreakdown } from "./dailyLabel";
 import { QuotaDailyChart } from "./DailyChart";
 import type { QuotaDailyPoint } from "./detail";
 import {
@@ -62,8 +63,8 @@ export function QuotaSummary({ projection, tool }: { projection: QuotaHistoryPro
     null,
   );
   return (
-    <HStack gap={13}>
-      {projection.windowNames.map((window) => (
+    <HStack gap={13} style={{ flexWrap: "wrap" }}>
+      {projection.windowNames.filter((window) => projection.latestValues.has(window)).map((window) => (
         <QuotaSummaryValue
           key={window}
           title={summaryTitle(window)}
@@ -71,10 +72,6 @@ export function QuotaSummary({ projection, tool }: { projection: QuotaHistoryPro
           tint={seriesColor(tool, window)}
         />
       ))}
-      <VStack gap={3} style={{ flex: "none" }}>
-        <span style={{ fontSize: fs(9.5), color: T.tertiary, whiteSpace: "nowrap" }}>{L("采样点")}</span>
-        <span style={{ fontSize: fs(15), fontWeight: 700, fontFamily: ROUNDED, color: T.primary }}>{projection.points.length}</span>
-      </VStack>
       <Spacer />
       {largest && (
         <VStack gap={3} style={{ alignItems: "flex-end", flex: "none" }}>
@@ -116,9 +113,9 @@ export function DailyConsumptionSection({ daily, tool, selectedWindow }: {
         <span style={{ fontSize: fs(9.5), fontWeight: 600, color: rgba(toolTint(tool)) }}>{L(window)}</span>
       </HStack>
       {rows.map((row) => {
-        const value = percent1(row.consumed);
+        const note = dailyBreakdown(row);
         return (
-          <HStack key={row.id} gap={8}>
+          <HStack key={row.id} gap={8} style={{ flexWrap: "wrap" }}>
             <span style={{ fontSize: fs(9.5), fontFamily: MONO, color: T.tertiary, width: 40, flex: "none", whiteSpace: "nowrap" }}>
               {isToday(row.dayStart) ? L("今天") : mmdd(row.dayStart)}
             </span>
@@ -129,7 +126,7 @@ export function DailyConsumptionSection({ daily, tool, selectedWindow }: {
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  width: Math.max(2, 96 * (row.consumed / largest)),
+                  width: row.consumed > 0 ? Math.max(2, 96 * (row.consumed / largest)) : 0,
                   borderRadius: 3.5,
                   background: seriesColor(tool, row.window),
                   opacity: row.isComplete ? 0.85 : 0.4,
@@ -142,15 +139,16 @@ export function DailyConsumptionSection({ daily, tool, selectedWindow }: {
                 fontWeight: 600,
                 fontFamily: MONO,
                 color: T.primary,
-                width: 64,
+                minWidth: 64,
                 flex: "none",
                 textAlign: "right",
                 whiteSpace: "nowrap",
               }}
             >
-              {row.isComplete ? value : L("约 %@", value)}
+              {dailyLabel(row)}
             </span>
-            {row.refills > 0 && <span style={{ fontSize: fs(9), color: T.tertiary, whiteSpace: "nowrap" }}>{L("回满 ×%@", row.refills)}</span>}
+            {row.refills > 0 && <span style={{ fontSize: fs(9), color: T.tertiary, whiteSpace: "nowrap" }}>{L("回升 ×%@", row.refills)}</span>}
+            {note && <span style={{ fontSize: fs(10), color: T.secondary }}>{note}</span>}
             <Spacer />
           </HStack>
         );

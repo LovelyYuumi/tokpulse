@@ -30,7 +30,7 @@ import { useUsageStore } from "../lib/store";
 import { openMainWindow } from "../lib/surface";
 import { Icon } from "../ui/Icon";
 import { TipWrap } from "../ui/Tooltip";
-import { appendPulseSample, buildHudCycleItems, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
+import { appendPulseSample, buildHudCycleItems, initialHudIndex, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
 import "./hud.css";
 
 const MINIMAL_W = 408;
@@ -46,16 +46,7 @@ const PEEK_TOP_W = 112;
 const PEEK_TOP_H = 28;
 
 function healthColor(health: HealthLevel): string {
-  switch (health) {
-    case "critical":
-      return "#ef4444";
-    case "warn":
-      return "#f59e0b";
-    case "healthy":
-      return "#10b981";
-    default:
-      return "#38bdf8";
-  }
+  return health === "neutral" ? "var(--hud-text-3)" : `var(--status-${health})`;
 }
 
 function blurPointer(e: ReactMouseEvent<HTMLElement>): void {
@@ -79,6 +70,7 @@ function PulseSparkline({
   width?: number;
   height?: number;
 }) {
+  if (samples.length < 2) return null;
   const max = Math.max(10, ...samples);
   const step = samples.length > 1 ? width / (samples.length - 1) : width;
   const pts = samples
@@ -101,13 +93,14 @@ function PulseSparkline({
 
 export function HudCapsule() {
   usePrefsVersion();
-  const { usage, refreshing, refresh } = useUsageStore();
+  const { usage, refreshing, refresh, updatedAt, previewing, error } = useUsageStore();
   const [hudCfg, setHudCfg] = useState<HudConfig>(DEFAULT_HUD_CONFIG);
   const [isMac, setIsMac] = useState(guessIsMac);
   const [expanded, setExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const [index, setIndex] = useState(0);
-  const [pulseSamples, setPulseSamples] = useState<number[]>([0, 0, 0, 0, 0, 0]);
+  const [index, setIndex] = useState<number | null>(null);
+  const [pulseSamples, setPulseSamples] = useState<number[]>([]);
+  const sampledAt = useRef<number | null>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const menuOpenRef = useRef(false);
 
@@ -124,15 +117,18 @@ export function HudCapsule() {
   const cycleItems = useMemo(() => buildHudCycleItems(tools, skipFull), [tools, skipFull]);
   const allItems = useMemo(() => buildHudCycleItems(tools, false), [tools]);
 
-  const safeIndex = cycleItems.length ? ((index % cycleItems.length) + cycleItems.length) % cycleItems.length : 0;
+  const initialIndex = useMemo(() => initialHudIndex(cycleItems), [cycleItems]);
+  const safeIndex = cycleItems.length ? (index ?? initialIndex) % cycleItems.length : 0;
   const activeItem = cycleItems.length ? cycleItems[safeIndex] : null;
   const overallHealth: HealthLevel = summary.alertTools.length
     ? "critical"
     : activeItem?.health ?? "neutral";
 
   useEffect(() => {
+    if (previewing || error || updatedAt == null || sampledAt.current === updatedAt || summary.activeTps == null) return;
+    sampledAt.current = updatedAt;
     setPulseSamples((prev) => appendPulseSample(prev, summary.activeTps));
-  }, [summary.activeTps, usage]);
+  }, [summary.activeTps, updatedAt, previewing, error]);
 
   const styleModeRef = useRef(styleMode);
   styleModeRef.current = styleMode;
@@ -168,12 +164,12 @@ export function HudCapsule() {
   }, []);
 
   useEffect(() => {
-    if (!autoCycle || cycleItems.length <= 1 || expanded) return;
+    if (!autoCycle || !hudCfg.visible || cycleItems.length <= 1 || expanded) return;
     const id = window.setInterval(() => {
-      setIndex((i) => (i + 1) % cycleItems.length);
+      setIndex((i) => ((i ?? initialIndex) + 1) % cycleItems.length);
     }, cycleSec * 1000);
     return () => window.clearInterval(id);
-  }, [autoCycle, cycleItems.length, cycleSec, expanded]);
+  }, [autoCycle, hudCfg.visible, cycleItems.length, cycleSec, expanded, initialIndex]);
 
   const isDocked = !hudCfg.locked && hudCfg.dock_edge !== "none";
   const isPeek = isDocked && hudCfg.auto_hide_docked && !hovered && !expanded;
@@ -296,7 +292,7 @@ export function HudCapsule() {
 
   const cycleWindow = (delta: number) => {
     if (cycleItems.length <= 1) return;
-    setIndex((i) => (((i + delta) % cycleItems.length) + cycleItems.length) % cycleItems.length);
+    setIndex((i) => ((i ?? initialIndex) + delta + cycleItems.length) % cycleItems.length);
   };
 
   const compactStatText = useMemo(() => {
@@ -305,7 +301,7 @@ export function HudCapsule() {
     return `${Fmt.human(summary.totalTodayTokens)}·${Fmt.dollars(summary.totalTodayCost)}`;
   }, [compactMetric, summary]);
 
-  const stageStyle = { "--hud-alpha": opacity } as CSSProperties;
+  const stageStyle = { "--hud-alpha": opacity, "--hud-play": hudCfg.visible ? "running" : "paused" } as CSSProperties;
   const accent = healthColor(activeItem?.health ?? overallHealth);
   const dockClass = isDocked ? ` is-docked-${hudCfg.dock_edge}` : "";
 
@@ -348,7 +344,7 @@ export function HudCapsule() {
               <span className={`hud-dot ${overallHealth}`} />
               <span className="hud-exp-title">TokPulse</span>
               <span className={`hud-tps-pill${summary.activeTps == null ? " is-idle" : ""}`}>
-                {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "0 tok/s"}
+                {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}
               </span>
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
@@ -392,7 +388,7 @@ export function HudCapsule() {
               <span className="hud-exp-kpi-val">{Fmt.dollars(summary.totalTodayCost)}</span>
             </div>
             <div className="hud-exp-kpi">
-              <span className="hud-exp-kpi-lbl">{L("输出速率")}</span>
+              <span className="hud-exp-kpi-lbl">{L("最高工具均速")}</span>
               <span className="hud-exp-kpi-val">{summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}</span>
             </div>
           </div>
@@ -401,7 +397,7 @@ export function HudCapsule() {
             {allItems.length ? (
               allItems.map((row) => {
                 const barColor = healthColor(row.health);
-                const barWidth = row.remainingPct != null ? row.remainingPct : row.todayTokens > 0 ? 100 : 8;
+                const barWidth = row.remainingPct ?? 0;
                 const rowLabel = formatToolQuotaHeading(row.toolName, row.windowLabel);
                 return (
                   <div key={row.key} className="hud-exp-row">
@@ -414,7 +410,7 @@ export function HudCapsule() {
                         </span>
                       )}
                       <span className="hud-exp-meta">
-                        <span style={{ color: row.health === "critical" ? "#ef4444" : "var(--hud-text-1)", fontWeight: 700 }}>
+                        <span style={{ color: row.health === "critical" ? "var(--status-critical)" : "var(--hud-text-1)", fontWeight: 700 }}>
                           {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
                         </span>
                         {row.reset != null && (
@@ -423,7 +419,7 @@ export function HudCapsule() {
                       </span>
                     </div>
                     <div className="hud-bar-track">
-                      <div className="hud-bar-fill" style={{ width: `${Math.max(4, barWidth)}%`, background: barColor }} />
+                      <div className="hud-bar-fill" style={{ width: `${barWidth}%`, background: barColor }} />
                       <div className="hud-bar-ticks" />
                     </div>
                   </div>
@@ -540,7 +536,7 @@ export function HudCapsule() {
         }}
       >
         <div
-          className={`hud-pill minimal${overallHealth === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
+          className={`hud-pill minimal${activeItem?.health === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
           onMouseDown={startDrag}
         >
           <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
@@ -625,7 +621,7 @@ export function HudCapsule() {
     );
   }
 
-  const barPct = activeItem?.remainingPct ?? (activeItem && activeItem.todayTokens > 0 ? 100 : 10);
+  const barPct = activeItem?.remainingPct ?? 0;
 
   return (
     <div
@@ -640,7 +636,7 @@ export function HudCapsule() {
       }}
     >
       <div
-        className={`hud-pill${overallHealth === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
+        className={`hud-pill${activeItem?.health === "critical" ? " critical" : ""}${hudCfg.locked ? " is-locked" : ""}`}
         onMouseDown={startDrag}
       >
         <div className="hud-row-top">
@@ -684,7 +680,7 @@ export function HudCapsule() {
           </TipWrap>
 
           <div className="hud-bar-track">
-            <div className="hud-bar-fill" style={{ width: `${Math.max(4, barPct)}%`, background: accent }} />
+            <div className="hud-bar-fill" style={{ width: `${barPct}%`, background: accent }} />
             <div className="hud-bar-ticks" />
           </div>
 

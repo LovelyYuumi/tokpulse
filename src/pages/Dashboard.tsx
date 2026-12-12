@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import * as Fmt from "../lib/fmt";
 import { L } from "../lib/i18n";
 import { usePrefsVersion } from "../lib/prefs";
@@ -8,12 +7,11 @@ import { Card } from "../ui/kit";
 import { TipWrap } from "../ui/Tooltip";
 import { fs, T, Theme } from "../ui/theme";
 import { HeatmapSection } from "./dashboard/Heatmap";
-import { cachedDashboard, loadDashboard, useDashboardVersion } from "./dashboard/repository";
+import { useDashboard } from "./dashboard/repository";
 import { FaintDivider, ModelSection, ProjectsSection, ProviderModelSection } from "./dashboard/Sections";
 import { DashboardStyles } from "./dashboard/styles";
 import {
   rangeKeyFor,
-  WRAPPED_PERIODS,
   wrappedPeriodLabel,
   type DashboardPayload,
   type ModelCost,
@@ -93,62 +91,31 @@ function PeriodSummaryCard({ payload, period }: { payload: DashboardPayload; per
   );
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({ period }: { period: WrappedPeriod }) {
   const { usage } = useUsageStore();
   usePrefsVersion();
-  const dashboardVersion = useDashboardVersion();
-  const [period, setPeriod] = useState<WrappedPeriod>("all");
-  const [base, setBase] = useState<DashboardPayload | null>(() => cachedDashboard("all"));
-  const periodRef = useRef(period);
-  periodRef.current = period;
+  const { base, failed, retry } = useDashboard(period);
 
-  useEffect(() => {
-    const payload = cachedDashboard(period);
-    if (payload) setBase(payload);
-  }, [dashboardVersion, period]);
-
-  useEffect(() => {
-    loadDashboard(periodRef.current, true);
-  }, [usage]);
-
-  const changePeriod = (next: WrappedPeriod) => {
-    setPeriod(next);
-    loadDashboard(next);
-  };
-
-  if (!base) {
-    return (
-      <>
-        <DashboardStyles />
-        <div style={{ height: 200, display: "grid", placeItems: "center" }}>
-          <span className="spinner" />
-        </div>
-      </>
-    );
-  }
-
-  const providerModels = (base.provider_models ?? []).filter((m) => m.tool !== "grok_bot");
-  const models = base.models.filter((m) => m.tool !== "grok_bot").concat(grokBotModels(usage, period, base.models));
-  const daily = base.daily;
-  const wrapped = base.wrapped;
+  const providerModels = (base?.provider_models ?? []).filter((m) => m.tool !== "grok_bot");
+  const models = (base?.models ?? []).filter((m) => m.tool !== "grok_bot").concat(grokBotModels(usage, period, base?.models ?? []));
+  const daily = base?.daily ?? [];
+  const wrapped = base?.wrapped;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
       <DashboardStyles />
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: fs(14), fontWeight: 700, color: T.primary }}>{L("数据面板")}</span>
-        <div className="segmented" style={{ gridTemplateColumns: `repeat(${WRAPPED_PERIODS.length}, minmax(0, 1fr))`, width: "min(280px, 100%)" }}>
-          {WRAPPED_PERIODS.map((p) => (
-            <button key={p} className={`segment${p === period ? " on" : ""}`} style={{ fontSize: fs(10.5) }} onClick={() => changePeriod(p)}>
-              {wrappedPeriodLabel(p)}
-            </button>
-          ))}
+      {failed && (
+        <div className="page-loading" role="status">
+          {base ? L("刷新失败，仍在显示上次数据。") : L("加载失败")}
+          <button className="pulse-hud-btn" onClick={retry}>{L("立即刷新")}</button>
         </div>
-      </div>
+      )}
+      {!base && !failed && <div className="page-loading" role="status"><span className="spinner" />{L("加载中…")}</div>}
+      {wrapped && !failed && !wrapped.total_tokens && !models.length && !providerModels.length && !wrapped.projects.length && !daily.length &&
+        <div className="page-loading" role="status">{L("此时间范围内暂无用量")}</div>}
+      {base && wrapped && wrapped.total_tokens > 0 && <PeriodSummaryCard payload={base} period={period} />}
 
-      {wrapped.total_tokens > 0 && <PeriodSummaryCard payload={base} period={period} />}
-
-      {models.length > 0 && (
+      {base && models.length > 0 && (
         <>
           <FaintDivider />
           <ModelSection models={models} />
@@ -160,14 +127,14 @@ export default function DashboardPage() {
           <ProviderModelSection models={providerModels} />
         </>
       )}
+      {wrapped && wrapped.projects.length > 0 && (
+        <>
+          <FaintDivider />
+          <ProjectsSection projects={wrapped.projects} />
+        </>
+      )}
       {daily.length > 0 && (
         <>
-          {wrapped.projects.length > 0 && (
-            <>
-              <FaintDivider />
-              <ProjectsSection projects={wrapped.projects} />
-            </>
-          )}
           <FaintDivider />
           <HeatmapSection daily={daily} />
         </>

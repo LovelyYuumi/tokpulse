@@ -1,44 +1,80 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CARDS } from "../cards/registry";
 import type { GrokStat } from "../cards/grok";
 import type { CardContext, CardSpec } from "../cards/spec";
 import type { HudQuotaWindow, HudToolEntry } from "../hud/hudMetrics";
-import { cardTokens, pinnedToolIds, sortedUsageCards } from "../lib/cardOrder";
-import { call, inTauri } from "../lib/collector";
+import { summarizeCards } from "../lib/cardSummary";
+import { pinnedToolIds, sortedUsageCards } from "../lib/cardOrder";
+import { inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
-import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold, setHudVisible } from "../lib/hudPrefs";
+import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
 import { fetchPlatformInfo } from "../lib/native";
 import { getPref, setPref, usePrefsVersion } from "../lib/prefs";
-import { privacyMaskEnabled, setPrivacyMask } from "../lib/privacyMask";
+import { QuickActions, RangePicker } from "../ui/QuickActions";
 import { loadQuotaDetail, useQuotaDetail } from "../lib/quotaDetail";
-import { extractPopoverTools, orderedQuotaWindows, quotaResetElapsed, quotaWindowIsStale, selectQuotaFocus } from "../lib/quotaFocus";
-import { formatQuotaWindowLabel, formatToolQuotaHeading } from "../lib/quotaLabel";
+import { extractPopoverTools, orderedQuotaWindows, quotaResetElapsed, quotaWindowIsStale } from "../lib/quotaFocus";
+import { formatQuotaWindowLabel } from "../lib/quotaLabel";
 import { formatShortcutLabel, guessIsMac } from "../lib/shortcutFormat";
 import { rangeLabel, useUsageStore } from "../lib/store";
 import { hidePopover, openMainWindow, openSettingsWindow } from "../lib/surface";
-import { DISPLAY_RANGES, type RangeKey } from "../lib/types";
+import { collapsedTools, setToolsOpen } from "../lib/toolDisplay";
+import type { RangeKey } from "../lib/types";
 import { fetchSharedUpdateState, requestUpdateAction, type SharedUpdateState } from "../lib/updater";
 import { Icon, TokPulseLogo } from "../ui/Icon";
 import { CompactCards, CompactQuotaReading, CompactReadingMotion } from "../ui/kit";
 import { TipWrap } from "../ui/Tooltip";
 import { rgba } from "../ui/theme";
-import { PrismBackdrop, QuotaPrism } from "./PrismEffects";
+import { SceneBanner } from "../themes/SceneCanvas";
+import { BlossomDrift } from "./QuotaArt";
+import { Atmosphere } from "../themes/Atmosphere";
+import { LITE_EFFECTS_KEY, useAppearance } from "../themes/appearance";
+import { trackActivity, type Activity } from "./attention";
+import { QuickBrief, LiveLimits } from "./QuickBrief";
+import { quotaOverview, startView, START_VIEW, usageChange, usageReading, VIEWS, type Reading, type View } from "./brief";
 import { QuotaDailySection } from "./QuotaDailySection";
 import { ToolGrid } from "./ToolGrid";
 import "./popover.css";
-import "./prism.css";
+
 
 const COLLAPSED_CARDS_KEY = "popoverCollapsedCards";
-const LITE_EFFECTS_KEY = "popoverLiteEffects";
 const CLOCK_TICK_MS = 30_000;
-const ACCOUNT_TOKEN_CARDS = new Set(["cursor", "zai", "grok-bot"]);
-const VIEWS = ["tools", "history"] as const;
-type View = (typeof VIEWS)[number];
+
+function PopoverUpdate({ state }: { state: SharedUpdateState }) {
+  const [requestFailed, setRequestFailed] = useState(false);
+  const { status, mode, progress, available_version: version } = state;
+  const busy = status === "downloading" || status === "ready" || status === "checking";
+  const manual = mode === "release";
+  const retry = requestFailed || status === "error";
+  const text = status === "checking" ? L("正在检查…") :
+    status === "ready" ? L("正在重启…") :
+    status === "restartRequired" ? L("重试重启") :
+    status === "downloading" ? (progress === 100 ? L("正在安装") :
+      progress == null ? L("正在下载…") : L("正在下载 %@%%", progress)) :
+    manual ? (retry ? L("重试下载") : L("下载 v%@", version)) :
+    retry ? L("重试更新") : L("更新至 v%@", version);
+  const hint = manual ? L("此版本需手动安装，点击前往下载") :
+    status === "restartRequired" ? L("已安装，点击重新启动 TokPulse") :
+    L("下载并验证 v%@，安装后自动重启 TokPulse", version);
+  return (
+    <TipWrap text={busy ? text : hint}>
+      <button type="button" className="popover-update-pill" disabled={busy} aria-live="polite"
+        aria-label={busy ? text : text + " · " + hint}
+        onClick={() => {
+          setRequestFailed(false);
+          void requestUpdateAction("install").catch(() => setRequestFailed(true));
+        }}>
+        <Icon name={manual ? "download" : "arrow.up.circle"} size={15} />
+        <span>{text}</span>
+        {status === "downloading" && progress != null && <i style={{ width: progress + "%" }} />}
+      </button>
+    </TipWrap>
+  );
+}
 
 function storedCollapsedCards(): string[] {
-  const value = getPref<unknown>(COLLAPSED_CARDS_KEY, []);
-  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+  const value = getPref<unknown>(COLLAPSED_CARDS_KEY, null);
+  return collapsedTools(value, CARDS.map((card) => card.id));
 }
 
 function safe<T>(fn: () => T, fallback: T): T {
@@ -54,24 +90,20 @@ function clearPopoverFocus(): void {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
-function ToolbarButton({ icon, label, tip, shortcut, pressed, disabled, danger, busy, onClick }: {
+function ToolbarButton({ icon, label, shortcut, disabled, busy, onClick }: {
   icon: string;
   label: string;
-  tip?: string;
   shortcut?: string;
-  pressed?: boolean;
   disabled?: boolean;
-  danger?: boolean;
   busy?: boolean;
   onClick: () => void;
 }) {
   return (
-    <TipWrap text={tip ?? label} shortcut={shortcut || undefined}>
+    <TipWrap text={label} shortcut={shortcut || undefined}>
       <button
         type="button"
-        className={`popover-btn icon-only${pressed ? " active" : ""}${danger ? " danger" : ""}`}
+        className="popover-btn icon-only"
         aria-label={label}
-        aria-pressed={pressed}
         aria-busy={busy || undefined}
         disabled={disabled}
         onClick={onClick}
@@ -82,14 +114,13 @@ function ToolbarButton({ icon, label, tip, shortcut, pressed, disabled, danger, 
   );
 }
 
-function Tabs<T extends string>({ id, label, values, value, onChange, getLabel, separatePanels = false }: {
+function Tabs<T extends string>({ id, label, values, value, onChange, getLabel }: {
   id: string;
   label: string;
   values: readonly T[];
   value: T;
   onChange: (value: T) => void;
   getLabel: (value: T) => string;
-  separatePanels?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (index: number, event: KeyboardEvent) => {
@@ -107,7 +138,7 @@ function Tabs<T extends string>({ id, label, values, value, onChange, getLabel, 
     refs.current[next]?.focus();
   };
   return (
-    <div className={`popover-tablist${separatePanels ? " view-tabs" : " range-tabs"}`} role="tablist" aria-label={label}>
+    <div className="popover-tablist view-tabs" role="tablist" aria-label={label}>
       {values.map((key, index) => (
         <button
           key={key}
@@ -116,50 +147,17 @@ function Tabs<T extends string>({ id, label, values, value, onChange, getLabel, 
           type="button"
           role="tab"
           className="popover-tab"
-          aria-controls={separatePanels ? `${id}-panel-${key}` : `${id}-panel`}
+          aria-keyshortcuts={String(index + 1)}
+          aria-controls={`${id}-panel-${key}`}
           aria-selected={key === value}
           tabIndex={key === value ? 0 : -1}
           onClick={() => onChange(key)}
           onKeyDown={(event) => onKeyDown(index, event)}
         >
-          {getLabel(key)}
+          <kbd aria-hidden="true">{index + 1}</kbd>{getLabel(key)}
         </button>
       ))}
     </div>
-  );
-}
-
-function QuotaFocus({ focus, loading, previousReading, openCycle, lite, onShowTool }: {
-  focus: ReturnType<typeof selectQuotaFocus>;
-  loading: boolean;
-  previousReading: boolean;
-  openCycle: number;
-  lite: boolean;
-  onShowTool?: () => void;
-}) {
-  const { lowest, staleCount } = focus;
-  const health = previousReading ? "neutral" : lowest?.window.health ?? "neutral";
-  return (
-    <section className="pop-focus" data-health={health} aria-labelledby="pop-focus-title">
-      <div className="pop-focus-line">
-        <div className="pop-focus-label">
-          <Icon name="bell" size={13} />
-          <h2 id="pop-focus-title">{lowest && previousReading ? L("上次读数中的最低额度") : L("当前最低额度")}</h2>
-        </div>
-        {lowest ? (
-          <>
-            <span className="pop-focus-tool">{formatToolQuotaHeading(lowest.tool.name, lowest.window.label)}</span>
-            <strong className="pop-focus-reading">{Math.round(lowest.window.remainingPct)}%</strong>
-            <span className="pop-focus-reset">{lowest.window.reset == null ? L("重置时间未知") : L("%@ 后重置", Fmt.countdown(lowest.window.reset))}</span>
-            {staleCount > 0 && <span className="pop-focus-reset">{L("%@ 个窗口已过期", staleCount)}</span>}
-            {onShowTool && <button className="pop-focus-link" type="button" onClick={onShowTool} aria-label={L("查看工具详情")} title={L("查看工具详情")}><Icon name="chevron.right" size={12} /></button>}
-          </>
-        ) : (
-          <span className="pop-focus-reset">{loading ? L("额度更新中…") : staleCount ? L("额度数据已过期") : L("额度不可用")}</span>
-        )}
-      </div>
-      {lowest && !previousReading && <QuotaPrism key={openCycle} remaining={lowest.window.remainingPct} lite={lite} />}
-    </section>
   );
 }
 
@@ -168,7 +166,7 @@ function QuotaRow({ quota, nowMs, previousReading }: { quota: HudQuotaWindow; no
   const label = formatQuotaWindowLabel(quota.label);
   return (
     <div className="pop-quota-row" data-health={stale || previousReading ? "neutral" : quota.health}>
-      <span className="pop-quota-lbl" title={label}>{label}</span>
+      <span className="pop-quota-lbl" title={label}>{L("%@ 剩余", label)}</span>
       {stale ? (
         <span className="pop-quota-stale">{L("额度数据已过期")}</span>
       ) : (
@@ -177,7 +175,7 @@ function QuotaRow({ quota, nowMs, previousReading }: { quota: HudQuotaWindow; no
             <span className="pop-quota-fill" style={{ width: `${quota.remainingPct}%` }} />
           </span>
           <span className="pop-quota-pct" title={previousReading ? L("上次读到的额度，尚未刷新") : undefined}>{Math.round(quota.remainingPct)}%</span>
-          {quota.reset != null && <span className="pop-quota-reset" title={L("%@ 后重置", Fmt.countdown(quota.reset))}>{Fmt.countdown(quota.reset)}</span>}
+          {quota.reset != null && <span className="pop-quota-reset" title={L("%@ 后重置", Fmt.countdown(quota.reset))}>{L("%@ 后重置", Fmt.countdown(quota.reset))}</span>}
         </>
       )}
     </div>
@@ -195,12 +193,13 @@ const ToolCardBody = memo(function ToolCardBody({ spec, ctx, hasHeaderTokens }: 
   );
 });
 
-function ToolCard({ spec, ctx, metric, tokens, account, open, onToggle, nowMs, previousReading }: {
+function ToolCard({ spec, ctx, metric, tokens, account, cny, open, onToggle, nowMs, previousReading }: {
   spec: CardSpec;
   ctx: CardContext;
   metric?: HudToolEntry;
   tokens: number;
   account: boolean;
+  cny: number;
   open: boolean;
   onToggle: () => void;
   nowMs: number;
@@ -211,17 +210,19 @@ function ToolCard({ spec, ctx, metric, tokens, account, open, onToggle, nowMs, p
   const drawerId = `pop-tool-${spec.id}`;
   const [animateDrawer, setAnimateDrawer] = useState(false);
   return (
-    <article className="pop-card">
+    <article className="pop-card" style={{ borderInlineStartColor: rgba(spec.tint) }}>
       <button id={`${drawerId}-trigger`} type="button" className="pop-expand-trigger" aria-expanded={open} aria-controls={drawerId} onClick={() => {
         setAnimateDrawer(true);
         onToggle();
       }}>
-        <span className="pop-card-marker" style={{ background: rgba(spec.tint) }} aria-hidden="true" />
-        <span className="pop-card-title">{typeof spec.name === "function" ? spec.name() : spec.name}</span>
-        <span className="pop-card-stats">
-          {tokens > 0 && <span title={account ? L("账号级 Token") : L("本地日志 Token")}>{Fmt.human(tokens)}</span>}
-          {cost > 0 && <span className="pop-card-cost" title={L("估算成本")}>{Fmt.dollars(cost)}</span>}
+        <span className="pop-card-caption">
+          <span className="pop-card-title">{typeof spec.name === "function" ? spec.name() : spec.name}</span>
+          <span className="pop-card-stats">
+            {tokens > 0 && <span title={account ? L("账号级 Token") : L("本地日志 Token")}>{Fmt.human(tokens)} Token</span>}
+            {(cost > 0 || cny > 0) && <span className="pop-card-cost" title={L("估算成本")}>≈ {Fmt.nativeMoney(cost, cny)}</span>}
+          </span>
         </span>
+        <span className="pop-detail-label">{open ? L("收起") : L("详情")}</span>
         <Icon name="chevron.right" size={12} />
       </button>
       {!open && (quotas.length > 0 || metric?.stale) && (
@@ -256,48 +257,70 @@ function EmptyState({ range, loading, error, refresh }: { range: RangeKey; loadi
 
 export function PopoverApp() {
   const prefVersion = usePrefsVersion();
-  const { usage, error, refreshing, previewing, lastUpdated, refresh } = useUsageStore();
+  const { usage, error, refreshing, previewing, lastUpdated, refresh, live, updatedAt, quotaDaily } = useUsageStore();
   const detail = useQuotaDetail();
-  const [view, setView] = useState<View>("tools");
-  const [historyVisited, setHistoryVisited] = useState(false);
-  const [range, setRange] = useState<RangeKey>("today");
-  const [hudVisible, setHudVis] = useState(true);
+  const { surfaceVisible, level, lite, theme, motion, reduced } = useAppearance();
+  const home = startView(getPref(START_VIEW, null));
+  const [view, setView] = useState<View>(home);
+  const [toolRange, setToolRange] = useState<RangeKey>("today");
+  const range = view === "tools" ? toolRange : "today";
+  const [pickedLimit, setPickedLimit] = useState("");
+  const lastSeen = useRef<Reading | null>(null);
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const [before, setBefore] = useState<Reading | null>(null);
   const [panelShortcut, setPanelShortcut] = useState(DEFAULT_HUD_CONFIG.global_shortcut);
-  const [hudShortcut, setHudShortcut] = useState(DEFAULT_HUD_CONFIG.hud_shortcut);
   const [isMac, setIsMac] = useState(guessIsMac);
-  const [awake, setAwake] = useState(false);
   const [updateState, setUpdateState] = useState<SharedUpdateState | null>(null);
   const [collapsedCards, setCollapsedCards] = useState(storedCollapsedCards);
   const [jumpTool, setJumpTool] = useState<string | null>(null);
-  const [copyFooter, setCopyFooter] = useState(false);
-  const [nowMs, setNowMs] = useState(Date.now);
+  const [clock, setNowMs] = useState(Date.now);
+  // The leader can publish a new minute's sample before the next countdown tick.
+  const nowMs = Math.max(clock, updatedAt ?? 0);
   const [openCycle, setOpenCycle] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
-  const copyTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const masked = privacyMaskEnabled();
-  const lite = getPref<boolean>(LITE_EFFECTS_KEY, false) === true;
-  const previousReading = previewing || Boolean(error);
-  const readingMotionEnabled = !lite && !previousReading && view === "tools";
+  const offerMotion = lite && theme.id !== "classic" && !reduced && motion !== "still";
+  const previousReading = !live || (updatedAt != null && nowMs - updatedAt > 300_000);
+  const readingMotionEnabled = level !== "still" && !lite && !previousReading && view === "tools";
   const readingMotion = useMemo(() => ({ enabled: readingMotionEnabled, range }), [readingMotionEnabled, range]);
 
+  const showView = useCallback((next: View) => {
+    setPickedLimit("");
+    setView(next);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, []);
   useEffect(() => {
-    loadQuotaDetail(false, true);
+    if (view === "tools" && surfaceVisible) loadQuotaDetail(false, true);
+  }, [view, surfaceVisible]);
+  useEffect(() => {
+    if (!surfaceVisible) return;
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
+    return () => window.clearInterval(tick);
+  }, [surfaceVisible]);
+
+  useEffect(() => {
     void fetchHudState().then((cfg) => {
-      setHudVis(cfg.visible);
       setPanelShortcut((cfg.global_shortcut ?? "").trim());
-      setHudShortcut((cfg.hud_shortcut ?? "").trim());
     });
     void fetchPlatformInfo().then(([os]) => setIsMac(os === "macos"));
-    void fetchSharedUpdateState().then((st) => st && setUpdateState(st));
-    if (inTauri) void call<boolean>("keep_awake_active").then((v) => setAwake(Boolean(v)));
   }, []);
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") void hidePopover();
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === "Escape") {
+        void hidePopover();
+        return;
+      }
+      if (e.target instanceof HTMLSelectElement) return;
+      if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[123]$/.test(e.key) &&
+          !(e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)))) {
+        e.preventDefault();
+        showView(VIEWS[Number(e.key) - 1]);
+      }
       if (!e.repeat && e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey && !e.altKey &&
           !(e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))) {
         refreshRef.current();
@@ -305,69 +328,75 @@ export function PopoverApp() {
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", clearPopoverFocus);
-    const tick = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
     let disposed = false;
     let offs: (() => void)[] = [];
     if (inTauri) {
       void import("@tauri-apps/api/event").then(async ({ listen }) => {
+        let revision = 0;
+        function syncUpdate() {
+          const request = ++revision;
+          void fetchSharedUpdateState().then((state) => {
+            if (!disposed && request === revision && state) setUpdateState(state);
+          }).catch(() => {});
+        }
         const listeners = await Promise.all([
-          listen<{ visible: boolean; global_shortcut?: string; hud_shortcut?: string }>("tokpulse://hud-state", ({ payload }) => {
+          listen<{ global_shortcut?: string }>("tokpulse://hud-state", ({ payload }) => {
             if (disposed) return;
-            setHudVis(payload.visible);
             if (typeof payload.global_shortcut === "string") setPanelShortcut(payload.global_shortcut.trim());
-            if (typeof payload.hud_shortcut === "string") setHudShortcut(payload.hud_shortcut.trim());
           }),
           listen<SharedUpdateState>("tokpulse://update-state", (e) => {
+            revision++;
             if (!disposed) setUpdateState(e.payload);
+          }),
+          // Freeze the last visible reading, not the newer snapshots received while hidden.
+          listen("tokpulse://popover-hidden", () => {
+            if (!disposed) setBefore(lastSeen.current);
           }),
           listen("tokpulse://popover-shown", () => {
             if (disposed) return;
+            syncUpdate();
             setNowMs(Date.now());
             setOpenCycle((cycle) => cycle + 1);
-            setView("tools");
+            showView(startView(getPref(START_VIEW, null)));
             clearPopoverFocus();
             window.requestAnimationFrame(clearPopoverFocus);
-            loadQuotaDetail(false, true);
-            void call<boolean>("keep_awake_active").then((v) => {
-              if (!disposed) setAwake(Boolean(v));
-            });
-            scrollRef.current?.scrollTo({ top: 0 });
           }),
         ]);
         if (disposed) listeners.forEach((off) => off());
-        else offs = listeners;
+        else {
+          offs = listeners;
+          syncUpdate();
+        }
       }).catch((err) => console.error("TokPulse popover listeners failed", err));
     }
     return () => {
       disposed = true;
       offs.forEach((off) => off());
-      window.clearInterval(tick);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", clearPopoverFocus);
     };
-  }, []);
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  }, [showView]);
   useEffect(() => {
-    if (lite || (inTauri && openCycle === 0)) return;
+    if (!surfaceVisible || lite || (inTauri && openCycle === 0) || document.documentElement.dataset.motion === "still") return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (motion.matches) return;
     const animation = shellRef.current?.animate([
       { opacity: 0.45, transform: "translateY(-9px) scale(.985)" },
       { opacity: 1, transform: "translateY(2px) scale(1)", offset: 0.68 },
       { opacity: 1, transform: "none" },
-    ], { duration: 345, easing: "cubic-bezier(.2,.75,.24,1)" });
+    ], { duration: 215, easing: "cubic-bezier(.2,.75,.24,1)" });
     const cancelMotion = () => animation?.cancel();
     motion.addEventListener("change", cancelMotion);
     return () => {
       cancelMotion();
       motion.removeEventListener("change", cancelMotion);
     };
-  }, [lite, openCycle]);
+  }, [lite, openCycle, surfaceVisible]);
   useEffect(() => {
     if (!jumpTool) return;
     const target = document.getElementById(`pop-tool-${jumpTool}-trigger`);
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
+    target?.closest("article")?.scrollIntoView({ block: "start" });
     setJumpTool(null);
   }, [jumpTool]);
 
@@ -375,6 +404,7 @@ export function PopoverApp() {
   const quotaReading = useMemo(() => ({ threshold, nowMs, previousReading }), [threshold, nowMs, previousReading]);
   const tools = useMemo(() => extractPopoverTools(usage, threshold, range), [usage, threshold, range]);
   useEffect(() => {
+    if (!surfaceVisible) return;
     let nextReset = Infinity;
     for (const tool of tools) {
       for (const { reset } of tool.windows) {
@@ -385,14 +415,22 @@ export function PopoverApp() {
     if (delay > CLOCK_TICK_MS) return;
     const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, delay + 1));
     return () => window.clearTimeout(timer);
-  }, [tools, nowMs]);
+  }, [tools, nowMs, surfaceVisible]);
   const visible = useMemo(() => {
     return CARDS.filter((spec) => getPref(spec.visibleKey, spec.visibleDefault));
     // getPref is backed by an external store subscription, not React state.
   }, [prefVersion]);
   const visibleIds = useMemo(() => new Set(visible.map(({ id }) => id)), [visible]);
-  const focus = selectQuotaFocus(tools.filter(({ id }) => visibleIds.has(id)), nowMs);
-  const metrics = useMemo(() => new Map(tools.map((tool) => [tool.id, tool])), [tools]);
+  const activeTools = useMemo(() => tools.filter(({ id }) => visibleIds.has(id)), [tools, visibleIds]);
+  useLayoutEffect(() => {
+    if (!live || !updatedAt || !usage) return;
+    const today = range === "today" ? activeTools :
+      extractPopoverTools(usage, threshold, "today").filter(({ id }) => visibleIds.has(id));
+    setActivity((last) => trackActivity(last, today, updatedAt));
+  }, [live, updatedAt, usage, range, activeTools, threshold, visibleIds]);
+  const limits = useMemo(() => !previousReading && view !== "tools" ? quotaOverview(activeTools, quotaDaily?.paces, nowMs) : [],
+    [activeTools, view, previousReading, quotaDaily, nowMs]);
+  const stale = activeTools.some((tool) => tool.stale || tool.windows.some((quota) => quotaWindowIsStale(quota, nowMs)));
   const grokPeriodElapsed = quotaResetElapsed((usage?.grok as GrokStat | undefined)?.reset, nowMs);
   // Preferences and language are external to the card context; invalidate on their version too.
   const ctx = useMemo<CardContext | null>(() => {
@@ -405,55 +443,48 @@ export function PopoverApp() {
   const ordered = useMemo(() => ctx
     ? sortedUsageCards(visible.filter((spec) => safe(() => spec.active(ctx), false)), ctx.usage, ctx.range, pinnedToolIds())
     : [], [ctx, visible]);
-  const cards = useMemo(() => ctx ? ordered.map((spec) => {
-    const tokens = cardTokens(spec.id, ctx.usage, ctx.range);
-    return {
-      spec,
-      tokens: Number.isFinite(tokens) ? Math.max(0, tokens) : 0,
-      account: ACCOUNT_TOKEN_CARDS.has(spec.id),
-      metric: metrics.get(spec.id),
-    };
-  }) : [], [ctx, ordered, metrics]);
+  const summary = useMemo(
+    () => summarizeCards(ordered, usage, range, tools), [ordered, usage, range, tools],
+  );
+  const { cards, localTokens, accountTokens, cost, costCny } = summary;
+  const yesterday = useMemo(() => {
+    if (view !== "brief" || previousReading || !usage || limits.length) return null;
+    const prior = summarizeCards(visible, usage, "yesterday", []);
+    return accountTokens > 0 && !localTokens ? prior.accountTokens : prior.localTokens;
+  }, [view, previousReading, usage, limits.length, visible, localTokens, accountTokens]);
   const orderedIds = cards.map(({ spec }) => spec.id).join(",");
-  // A provider account can cover more than this device. Never add it to the local log total.
-  let localTokens = 0;
-  let accountTokens = 0;
-  let cost = 0;
-  let fastest: HudToolEntry | undefined;
-  for (const card of cards) {
-    if (card.account) accountTokens += card.tokens;
-    else localTokens += card.tokens;
-    cost += card.metric?.todayCost ?? 0;
-    if ((card.metric?.tps ?? 0) > (fastest?.tps ?? 0)) fastest = card.metric;
-  }
-  const focusTool = focus.lowest && visible.find(({ id }) => id === focus.lowest?.tool.id);
-  const canShowFocusTool = focusTool && ctx && safe(() => focusTool.active({ ...ctx, range: "today", rangeLabel: rangeLabel("today") }), false);
+  const reading = useMemo(() => !previousReading && range === "today" && updatedAt && cards.length
+    ? usageReading(summary, updatedAt) : null, [previousReading, range, updatedAt, summary, cards]);
+  useLayoutEffect(() => {
+    if (surfaceVisible && view === "brief" && reading) lastSeen.current = reading;
+  }, [surfaceVisible, view, reading]);
+  const delta = reading ? usageChange(before, reading) : null;
   const popoverShortcut = formatShortcutLabel(panelShortcut, isMac);
-  const hudShortcutLabel = formatShortcutLabel(hudShortcut, isMac);
 
-  const setCardOpen = (id: string, open: boolean) => {
-    const next = open ? collapsedCards.filter((entry) => entry !== id) : [...new Set([...collapsedCards, id])];
+  const allOpen = cards.every(({ spec }) => !collapsedCards.includes(spec.id));
+  const changeOpen = (ids: string[], open: boolean) => {
+    const next = setToolsOpen(collapsedCards, ids, open);
     setCollapsedCards(next);
     setPref(COLLAPSED_CARDS_KEY, next);
   };
-
-  const copySummaryImage = async () => {
-    if (!usage) return;
-    const { copyUsageImage, currentShareVisibility } = await import("../lib/share");
-    if (await copyUsageImage(usage, range, currentShareVisibility(), lastUpdated)) {
-      setCopyFooter(true);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopyFooter(false), 1600);
-    }
+  const showTool = (id: string) => {
+    setToolRange("today");
+    changeOpen([id], true);
+    showView("tools");
+    setJumpTool(id);
   };
+  const toggleAll = () => changeOpen(cards.map(({ spec }) => spec.id), !allOpen);
 
   return (
     <div className="popover-stage">
-      <div className="popover-shell pop-prism" ref={shellRef} data-effects={lite ? "lite" : "full"} data-refreshing={refreshing || undefined}>
-        {!lite && <PrismBackdrop key={openCycle} />}
+      <div className="popover-shell" ref={shellRef} data-effects={lite ? "lite" : "full"}
+        data-scene={theme.id !== "classic" && level !== "still" ? theme.id : undefined} data-refreshing={refreshing || undefined}>
+        <Atmosphere />
         <header className="popover-head">
+          <SceneBanner />
+          {level !== "still" && theme.id === "sakura" && <BlossomDrift />}
           <div className="popover-brand">
-            <TokPulseLogo size={24} />
+            <TokPulseLogo size={29} />
             <div className="popover-brand-meta">
               <span className="popover-brand-title">TokPulse</span>
               <span className="popover-brand-stamp" data-error={Boolean(error)} title={lastUpdated}>
@@ -463,89 +494,85 @@ export function PopoverApp() {
             </div>
           </div>
           <div className="popover-head-actions">
-            {updateState?.available_version && (
-              <TipWrap text={L("点击更新到 v%@", updateState.available_version)}>
-                <button type="button" className="popover-update-pill" onClick={() => {
-                  if (updateState.mode === "native") void requestUpdateAction("install");
-                  else void openSettingsWindow("system");
-                }}>
-                  <Icon name="arrow.up.circle" size={13} />
-                  {updateState.status === "downloading" ? L("正在下载 %@%%", updateState.progress ?? 0) : `v${updateState.available_version}`}
-                </button>
-              </TipWrap>
-            )}
+            {updateState?.available_version && <PopoverUpdate state={updateState} key={updateState.available_version} />}
             <ToolbarButton icon="arrow.clockwise" label={refreshing ? L("额度更新中…") : L("立即刷新")} shortcut="R" busy={refreshing} disabled={refreshing} onClick={refresh} />
-            <ToolbarButton icon="maximize" label={L("打开主面板")} onClick={() => void openMainWindow(range)} />
             <ToolbarButton icon="gearshape" label={L("打开设置")} onClick={() => void openSettingsWindow()} />
           </div>
         </header>
 
-        <div className="popover-scroll" ref={scrollRef}>
-          <QuotaFocus focus={focus} loading={previewing || (!usage && !error)} previousReading={previousReading} openCycle={lite ? 0 : openCycle} lite={lite} onShowTool={canShowFocusTool ? () => {
-            setView("tools");
-            setRange("today");
-            setCardOpen(focusTool.id, true);
-            setJumpTool(focusTool.id);
-          } : undefined} />
-          {usage && error && <div className="pop-refresh-error" role="status">{L("刷新失败，仍在显示上次数据。")}</div>}
-          <Tabs id="pop-view" label={L("弹窗视图")} values={VIEWS} value={view} onChange={(next) => {
-            setView(next);
-            if (next === "history") setHistoryVisited(true);
-          }} separatePanels getLabel={(key) => key === "tools" ? L("运行概览") : L("额度趋势")} />
+        <div className="pop-nav">
+          <Tabs id="pop-view" label={L("弹窗视图")} values={VIEWS} value={view} onChange={showView}
+            getLabel={(key) => key === "brief" ? L("速览") : key === "tools" ? L("工具明细") : L("额度趋势")} />
+          <TipWrap text={home === view ? L("每次打开弹窗时先显示这一页") : L("下次打开弹窗时先显示这一页")}>
+            <button type="button" className="popover-btn pop-start" aria-pressed={home === view}
+              disabled={home === view} onClick={() => setPref(START_VIEW, view)}>
+              <Icon name="pin" size={12} /><span>{home === view ? L("默认页") : L("设为默认页")}</span>
+            </button>
+          </TipWrap>
+        </div>
+        <div className="popover-scroll" ref={scrollRef} data-view={view}>
+          {previousReading && usage && <div className="pop-message" role="status">
+            {error ? L("刷新失败，仍在显示上次数据。") : refreshing ? L("额度更新中…") : L("额度数据已过期")}
+          </div>}
+          {!previousReading && view !== "tools" && !limits.length && stale && <div className="pop-message" role="status">{L("额度数据已过期")}</div>}
+          <section className="popover-pane popover-view" id="pop-view-panel-brief" role="tabpanel" aria-labelledby="pop-view-tab-brief" hidden={view !== "brief"}>
+            {view === "brief" && (cards.length || limits.length ?
+              <QuickBrief key={openCycle} activity={activity} yesterday={yesterday} limits={limits} initialKey={pickedLimit} nowMs={nowMs} summary={summary} delta={delta}
+                onTool={showTool} onTools={() => showView("tools")} onQuotas={() => showView("history")} /> :
+              <EmptyState range={range} loading={!usage && !error} error={error} refresh={refresh} />)}
+          </section>
 
           <section className="popover-pane popover-view" id="pop-view-panel-tools" role="tabpanel" aria-labelledby="pop-view-tab-tools" hidden={view !== "tools"}>
-            <div className="pop-range-summary">
-              <Tabs id="pop-range" label={L("用量时间范围")} values={DISPLAY_RANGES} value={range} onChange={setRange} getLabel={rangeLabel} />
-              {cards.length > 0 && (
-                <dl className="pop-usage-stats" aria-label={L("%@可见卡片用量", rangeLabel(range))}>
-                  {(localTokens > 0 || accountTokens === 0) && <div><dt>{L("本地日志 Token")}</dt><dd>{Fmt.human(localTokens)}</dd></div>}
-                  {accountTokens > 0 && <div><dt>{L("账号级 Token")}</dt><dd>{Fmt.human(accountTokens)}</dd></div>}
-                  {cost > 0 && <div><dt title={L("成本按公开 API 单价估算，非订阅实付")}>{L("估算成本")}</dt><dd>{Fmt.dollars(cost)}</dd></div>}
-                  {fastest?.tps != null && (
-                    <div title={fastest.name}><dt>{L("最高工具均速")}</dt><dd>{Fmt.tps(fastest.tps)}</dd></div>
-                  )}
-                </dl>
-              )}
-            </div>
-            <div className="popover-pane" id="pop-range-panel" role="tabpanel" aria-labelledby={`pop-range-tab-${range}`}>
+            {view === "tools" && <>
+              <div className="pop-range-summary">
+                <RangePicker range={range} onChange={setToolRange} />
+                <div className="tool-summary">
+                  {localTokens > 0 && <span>{Fmt.human(localTokens)} Token</span>}
+                  {accountTokens > 0 && <span>{L("账号级")} {Fmt.human(accountTokens)}</span>}
+                  {(cost > 0 || costCny > 0) && <span>{L("估算成本")} {Fmt.nativeMoney(cost, costCny)}</span>}
+                </div>
+                {cards.length > 1 && <button type="button" className="popover-btn pop-toggle-all" onClick={toggleAll}>
+                  {allOpen ? L("全部收起") : L("展开全部")}
+                </button>}
+              </div>
               {ctx && cards.length > 0 ? (
                 <>
                   <CompactReadingMotion.Provider value={readingMotion}>
                     <CompactQuotaReading.Provider value={quotaReading}>
                       <ToolGrid cardIds={orderedIds}>
-                        {cards.map(({ spec, tokens, account, metric }) => {
+                        {cards.map(({ spec, tokens, account, metric, cny }) => {
                           const open = !collapsedCards.includes(spec.id);
-                          return <ToolCard key={spec.id} spec={spec} ctx={ctx} metric={metric} tokens={tokens} account={account} nowMs={nowMs} previousReading={previousReading} open={open} onToggle={() => setCardOpen(spec.id, !open)} />;
+                          return <ToolCard key={spec.id} spec={spec} ctx={ctx} metric={metric} tokens={tokens} cny={cny} account={account} nowMs={nowMs} previousReading={previousReading} open={open} onToggle={() => changeOpen([spec.id], !open)} />;
                         })}
                       </ToolGrid>
                     </CompactQuotaReading.Provider>
                   </CompactReadingMotion.Provider>
-                  {cost > 0 && <p className="pop-cost-note">{L("成本按公开 API 单价估算，非订阅实付")}</p>}
+                  {(cost > 0 || costCny > 0) && <p className="pop-cost-note">{L("成本按公开 API 单价估算，非订阅实付")}</p>}
                 </>
               ) : <EmptyState range={range} loading={!usage && !error} error={error} refresh={refresh} />}
-            </div>
+            </>}
           </section>
           <section className="popover-pane popover-view" id="pop-view-panel-history" role="tabpanel" aria-labelledby="pop-view-tab-history" hidden={view !== "history"}>
-            {historyVisited && <QuotaDailySection />}
+            {view === "history" && limits.length > 0 && <LiveLimits limits={limits} nowMs={nowMs}
+              onSelect={(key) => { showView("brief"); setPickedLimit(key); }} />}
+            {view === "history" && <QuotaDailySection />}
           </section>
         </div>
 
         <footer className="popover-foot">
-          <div className="popover-foot-meta">
-            {popoverShortcut && <span className="popover-shortcut-meta" title={L("按 %@ 随时开关状态栏弹层", popoverShortcut)}><kbd>{popoverShortcut}</kbd><span>{L("开关弹层")}</span></span>}
+          <div className="popover-foot-meta" data-lite={offerMotion || undefined}>
+            {offerMotion ? (
+              <button type="button" className="popover-btn restore-motion" onClick={() => setPref(LITE_EFFECTS_KEY, false)}
+                title={L("关闭弹窗轻量模式，恢复主题动效")}>
+                <Icon name="sparkles" size={14} /><span>{L("轻量模式")}</span><b>{L("开启动效")}</b>
+              </button>
+            ) : popoverShortcut && <span className="popover-shortcut-meta" title={L("按 %@ 随时开关状态栏弹层", popoverShortcut)}><kbd>{popoverShortcut}</kbd><span>{L("开关弹层")}</span></span>}
           </div>
           <div className="popover-foot-actions">
-            <TipWrap text={lite ? L("恢复棱镜动效") : L("减少动画和光效，保留全部数据")}>
-              <button type="button" className={`popover-btn popover-effects-btn${lite ? " active" : ""}`} aria-pressed={lite} aria-label={L("轻量模式")} onClick={() => setPref(LITE_EFFECTS_KEY, !lite)}>
-                <Icon name={lite ? "bolt.fill" : "sparkles"} size={13} />
-                <span>{L("轻量模式")}</span>
-              </button>
-            </TipWrap>
-            {inTauri && <ToolbarButton icon="panel.top" label={L("悬浮胶囊")} tip={hudVisible ? L("点击隐藏桌面悬浮胶囊") : L("点击显示桌面悬浮胶囊")} shortcut={hudShortcutLabel} pressed={hudVisible} onClick={() => void setHudVisible(!hudVisible).then((next) => setHudVis(next.visible))} />}
-            <ToolbarButton icon={masked ? "eye.off" : "eye"} label={L("隐私脱敏")} pressed={masked} onClick={() => setPrivacyMask(!masked)} />
-            {inTauri && <ToolbarButton icon={awake ? "cup.and.saucer.fill" : "cup.and.saucer"} label={L("防休眠")} pressed={awake} onClick={() => void call<boolean>("set_keep_awake", { on: !awake }).then((next) => setAwake(next ?? !awake))} />}
-            <ToolbarButton icon={copyFooter ? "checkmark" : "photo.on.rectangle"} label={copyFooter ? L("已复制分享图到剪贴板") : L("分享图")} disabled={!usage} onClick={() => void copySummaryImage()} />
-            {inTauri && <ToolbarButton icon="power" label={L("退出")} tip={L("退出 TokPulse 后台服务与窗口")} danger onClick={() => void call("quit_app")} />}
+            <QuickActions range={range} popover onThemes={() => void openSettingsWindow("themes")} />
+            <button className="popover-btn open-panel" onClick={() => void openMainWindow(range, view === "history" ? "quotaHistory" : undefined)}>
+              {view === "history" ? L("查看完整曲线") : L("打开主面板")} <Icon name="arrow.up.right" size={14} />
+            </button>
           </div>
         </footer>
       </div>

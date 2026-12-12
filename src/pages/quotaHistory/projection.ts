@@ -1,5 +1,6 @@
 // 额度曲线的数据加工：对应 Mac 版 QuotaHistoryProjection.swift（已提交的版本）。
 // 时间一律用 Unix 秒。
+import { differentReset, quotaPaces, type QuotaPaces } from "../../lib/quotaForecast.ts";
 import type { QuotaHistoryPoint, QuotaModelActivity } from "../../lib/quotaHistory";
 
 export type QuotaHistoryTool = "Claude Code" | "Codex" | "Antigravity";
@@ -45,6 +46,7 @@ export interface QuotaChartDatum {
   id: string;
   timestamp: number;
   remaining: number;
+  breakBefore?: boolean;
   window: string;
   activity: QuotaModelActivity[];
 }
@@ -80,9 +82,12 @@ export interface QuotaDailyConsumption {
   /** 当天零点（本地时区）的 Unix 秒。 */
   dayStart: number;
   window: string;
-  /** 当天所有下降量之和。回满、滚动窗口里旧用量过期造成的上升都不抵扣。 */
+  /** 同日存在多个周期时，保留各自的下降量供用户核对。 */
+  parts?: number[];
+  /** 长时间跨日缺采时，无法确定归属的下降量，不计入 consumed。 */
+  unassigned?: number;
   consumed: number;
-  /** 当天回满的次数（一次上升至少 refillThreshold 个百分点才算）。 */
+  /** 同周期回升或到期重置时，达到阈值的次数。 */
   refills: number;
   /** 这天的数说得准；采样空档跨过零点、期间又掉了额度时说不清掉在哪天，界面标「约」。 */
   isComplete: boolean;
@@ -128,6 +133,54 @@ function windowValue(window: string, point: QuotaHistoryPoint, tool: QuotaHistor
   return window === WINDOW_CODEX_WEEK ? point.codexWeekRemaining : undefined;
 }
 
+function historyKey(tool: QuotaHistoryTool, window: string) {
+  if (tool === "Codex") return "codex:codex-week";
+  if (tool === "Antigravity") return "gemini:" + ANTIGRAVITY_WINDOWS.find(item => item.title === window)?.id;
+  if (window === WINDOW_CLAUDE_5H) return "claude:claude-5h";
+  return window === WINDOW_CLAUDE_FABLE ? "claude:claude-fable" : "claude:claude-week";
+}
+
+interface Reading {
+  timestamp: number;
+  value: number;
+}
+
+interface Cycle {
+  reset?: number;
+  last?: Reading;
+}
+
+// Two sources can alternate between still-active reset times. Keep each baseline
+// separate, including when an older cycle briefly reappears after a new one.
+function trackCycles(tool: QuotaHistoryTool, window: string) {
+  const key = historyKey(tool, window);
+  const cycles: Cycle[] = [];
+  let active: Cycle | undefined;
+  return (point: QuotaHistoryPoint, value: number) => {
+    const timestamp = point.timestamp;
+    const reset = point.quotaResets?.[key];
+    let cycle = active;
+    if (reset != null && cycle?.reset != null && differentReset(reset, cycle.reset)) {
+      cycle = cycles.find(entry => entry.reset != null && !differentReset(entry.reset, reset));
+    } else if (reset == null && cycle?.reset != null && cycle.reset <= timestamp) {
+      cycle = undefined;
+    }
+    if (!cycle) {
+      cycle = { reset };
+      cycles.push(cycle);
+    }
+    // Older files have no reset times. The first known reset continues that series.
+    cycle.reset ??= reset;
+    const prior = cycle.last;
+    const changed = !!active && cycle !== active;
+    const expired = changed && active?.reset != null && active.reset <= timestamp;
+    const previous = active?.last;
+    cycle.last = { timestamp, value };
+    active = cycle;
+    return { cycle, prior, changed, expired, previous };
+  };
+}
+
 /**
  * 挑默认工具：记住的上次选择优先（重新打开还是那个工具），
  * 其次挑真的采到过额度读数的（免得一进来是空图），最后退回列表第一个。
@@ -154,6 +207,7 @@ export interface QuotaDailySparkPoint {
   t: number;
   /** 剩余额度 %。 */
   v: number;
+  breakBefore?: boolean;
 }
 
 export interface QuotaDailyWindowSummary {
@@ -171,6 +225,7 @@ export interface QuotaDailyToolSummary {
 
 export interface QuotaDailySummary {
   generatedAt: number;
+  paces?: QuotaPaces;
   tools: QuotaDailyToolSummary[];
 }
 
@@ -187,18 +242,26 @@ export function buildQuotaDailySummary(points: QuotaHistoryPoint[], now = Date.n
     for (const window of windowNames(tool)) {
       const days = daily.filter(row => row.window === window).slice(0, 7);
       // 同一小时只留最后一个读数：7 天 ≤168 点，够画 sparkline，快照体积可控
-      const byHour = new Map<number, number>();
+      const byHour = new Map<number, { value: number; cycle: Cycle }>();
+      const track = trackCycles(tool, window);
       for (const point of sorted) {
         const value = windowValue(window, point, tool);
-        if (value !== undefined) byHour.set(Math.floor(point.timestamp / 3600), value);
+        if (value === undefined) continue;
+        const { cycle } = track(point, value);
+        byHour.set(Math.floor(point.timestamp / 3600), { value, cycle });
       }
       if (days.length === 0 && byHour.size === 0) continue;
-      const spark = [...byHour.entries()].sort((a, b) => a[0] - b[0]).map(([hour, v]) => ({ t: hour * 3600, v }));
+      let last: Cycle | undefined;
+      const spark = Array.from(byHour, ([hour, { value, cycle }]) => {
+        const changed = last && last !== cycle;
+        last = cycle;
+        return { t: hour * 3600, v: value, ...(changed && { breakBefore: true }) };
+      });
       windows.push({ window, days, spark });
     }
     if (windows.length > 0) tools.push({ tool, windows });
   }
-  return { generatedAt: Math.floor(now), tools };
+  return { generatedAt: Math.floor(now), tools, paces: quotaPaces(sorted, now) };
 }
 
 /** 平台期压缩：保留每次数值变化的前后两点和首尾两点，阶梯线画出来完全一样，点数少很多。 */
@@ -207,7 +270,7 @@ function compactFlatSegments(series: QuotaChartDatum[]): QuotaChartDatum[] {
   const compacted: QuotaChartDatum[] = [series[0]];
   for (let i = 1; i < series.length - 1; i++) {
     const current = series[i];
-    if (current.remaining !== series[i - 1].remaining || current.remaining !== series[i + 1].remaining) {
+    if (current.breakBefore || series[i + 1].breakBefore || current.remaining !== series[i - 1].remaining || current.remaining !== series[i + 1].remaining) {
       compacted.push(current);
     }
   }
@@ -232,7 +295,7 @@ export function projectQuotaHistory(points: QuotaHistoryPoint[], tool: QuotaHist
   const latestValues = new Map<string, number>();
   const latestByWindow = new Map<string, QuotaChartDatum>();
   const drops: QuotaDropEvent[] = [];
-  const previousByWindow = new Map<string, { point: QuotaHistoryPoint; remaining: number }>();
+  const trackers = new Map(windows.map(window => [window, trackCycles(tool, window)]));
   const activityEvents: QuotaActivityEvent[] = [];
   const hoverSamples: QuotaHoverSample[] = [];
 
@@ -245,27 +308,27 @@ export function projectQuotaHistory(points: QuotaHistoryPoint[], tool: QuotaHist
       const remaining = windowValue(window, point, tool);
       if (remaining === undefined) continue;
       const activity = windowActivity(point, window, tool);
+      const { prior, changed } = trackers.get(window)!(point, remaining);
       const datum: QuotaChartDatum = { id: datumID(point.timestamp, window), timestamp: point.timestamp, remaining, window, activity };
+      if (changed) datum.breakBefore = true;
       seriesByWindow.get(window)?.push(datum);
       latestValues.set(window, remaining);
       latestByWindow.set(window, datum);
       hoverRows.push({ window, remaining });
 
-      const previous = previousByWindow.get(window);
-      if (previous) {
-        const drop = previous.remaining - remaining;
+      if (prior) {
+        const drop = prior.value - remaining;
         if (drop >= 0.05) {
           drops.push({
             id: datum.id,
             timestamp: point.timestamp,
-            durationMinutes: Math.max(1, Math.trunc((point.timestamp - previous.point.timestamp) / 60)),
+            durationMinutes: Math.max(1, Math.trunc((point.timestamp - prior.timestamp) / 60)),
             window,
             drop,
             activity,
           });
         }
       }
-      previousByWindow.set(window, { point, remaining });
     }
     if (hoverRows.length) hoverSamples.push({ timestamp: point.timestamp, rows: hoverRows, activity: pointActivity });
   }
@@ -336,10 +399,8 @@ function nextDayStart(dayStart: number): number {
 /**
  * 按本地自然日汇总每个窗口剩余额度的下降量，新 → 旧（issue #85）。
  *
- * 同一窗口相邻两个快照之间：下降记为消耗，记在后一个快照所在的那天；上升不抵扣（Claude 周额度是滚动窗口，
- * 旧用量过期时剩余会慢慢回升，那不是「没用」），一次升够 refillThreshold 才算回满。
- * 只有采样空档跨过零点、期间又确实掉了额度，并且落在离当天开头 / 结尾超过 edgeTolerance 的位置，
- * 才把受影响的那天标「约」；最早那天开头缺采样时也标「约」。
+ * 只累计同一周期内的下降。滚动窗口回升不抵扣用量。跨日两端都远离午夜
+ * 或跨过整天时，不把无法归属的消耗塞进恢复采样的那天。
  */
 export function dailyConsumption(
   points: QuotaHistoryPoint[],
@@ -348,15 +409,15 @@ export function dailyConsumption(
   edgeTolerance = 2 * 3600,
 ): QuotaDailyConsumption[] {
   interface Day {
-    consumed: number;
+    parts: Map<Cycle, number>;
+    unassigned: number;
     refills: number;
     first: number;
-    last: number;
     uncertain: boolean;
   }
   const windows = windowNames(tool);
   const days = new Map<string, Map<number, Day>>();
-  const previous = new Map<string, { value: number; timestamp: number }>();
+  const trackers = new Map(windows.map(window => [window, trackCycles(tool, window)]));
   const sorted = [...points].sort((a, b) => a.timestamp - b.timestamp);
   for (const point of sorted) {
     const today = localDayStart(point.timestamp);
@@ -370,29 +431,34 @@ export function dailyConsumption(
       }
       let day = byDay.get(today);
       if (!day) {
-        day = { consumed: 0, refills: 0, first: Number.MAX_SAFE_INTEGER, last: Number.MIN_SAFE_INTEGER, uncertain: false };
+        day = { parts: new Map(), unassigned: 0, refills: 0, first: point.timestamp, uncertain: false };
         byDay.set(today, day);
       }
-      day.first = Math.min(day.first, point.timestamp);
-      day.last = Math.max(day.last, point.timestamp);
-      const prior = previous.get(window);
-      if (prior) {
-        if (remaining < prior.value) {
-          day.consumed += prior.value - remaining;
-          const priorDay = localDayStart(prior.timestamp);
-          if (priorDay !== today) {
-            // 这次下降跨过了零点：离当天开头太远，可能有一部分属于前一天
-            if (point.timestamp - today > edgeTolerance) day.uncertain = true;
-            if (nextDayStart(priorDay) - prior.timestamp > edgeTolerance) {
-              const earlier = byDay.get(priorDay);
-              if (earlier) earlier.uncertain = true;
-            }
-          }
-        } else if (remaining - prior.value >= refillThreshold) {
-          day.refills += 1;
+      const { cycle, prior, changed, expired, previous } = trackers.get(window)!(point, remaining);
+      const consumed = day.parts.get(cycle) ?? 0;
+      day.parts.set(cycle, consumed);
+      if (changed && !expired) day.uncertain = true;
+      if (expired && previous && remaining - previous.value >= refillThreshold) day.refills++;
+      if (!prior) continue;
+      const drop = prior.value - remaining;
+      if (drop <= 0) {
+        if (!expired && -drop >= refillThreshold) day.refills++;
+        continue;
+      }
+      const priorDay = localDayStart(prior.timestamp);
+      if (priorDay !== today) {
+        const boundary = nextDayStart(priorDay);
+        const lateStart = point.timestamp - today > edgeTolerance;
+        const earlyEnd = boundary - prior.timestamp > edgeTolerance;
+        if (lateStart || earlyEnd) day.uncertain = true;
+        const earlier = byDay.get(priorDay);
+        if (earlier && earlyEnd) earlier.uncertain = true;
+        if ((lateStart && earlyEnd) || boundary < today) {
+          day.unassigned += drop;
+          continue;
         }
       }
-      previous.set(window, { value: remaining, timestamp: point.timestamp });
+      day.parts.set(cycle, consumed + drop);
     }
   }
 
@@ -400,12 +466,15 @@ export function dailyConsumption(
   for (const [window, byDay] of days) {
     const oldest = Math.min(...byDay.keys());
     for (const [start, day] of byDay) {
+      const parts = Array.from(day.parts.values());
       const missingHistory = start === oldest && day.first - start > edgeTolerance;
       result.push({
         id: `${start}:${window}`,
         dayStart: start,
         window,
-        consumed: day.consumed,
+        consumed: parts.reduce((sum, n) => sum + n, 0),
+        ...(parts.length > 1 && { parts }),
+        ...(day.unassigned > 0 && { unassigned: day.unassigned }),
         refills: day.refills,
         isComplete: !day.uncertain && !missingHistory,
       });

@@ -1,4 +1,5 @@
-import { getPref, onPrefChanged, setPref } from "./prefs";
+import { applyAppearance, effectKeys } from "../themes/appearance.ts";
+import { getPref, onPrefChanged, setPref } from "./prefs.ts";
 
 export type ThemeMode = "dark" | "light" | "system";
 export const THEME_MODE_KEY = "tokpulseThemeMode";
@@ -19,26 +20,35 @@ export function resolvedTheme(mode: ThemeMode = selectedThemeMode()): "dark" | "
 export function applyTheme(mode: ThemeMode = selectedThemeMode()) {
   if (typeof document === "undefined") return;
   const resolved = resolvedTheme(mode);
-  document.documentElement.dataset.theme = resolved;
-  document.documentElement.style.colorScheme = resolved;
+  const root = document.documentElement;
+  if (root.dataset.theme !== resolved) {
+    root.dataset.theme = resolved;
+    root.style.colorScheme = resolved;
+  }
+  applyAppearance(resolved);
 }
 
 export function setThemeMode(mode: ThemeMode) {
   setPref(THEME_MODE_KEY, mode);
-  applyTheme(mode);
 }
 
 export function initThemeListener() {
   applyTheme();
   if (typeof window === "undefined") return () => {};
   const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const onChange = () => applyTheme();
+  const popover = document.documentElement.dataset.surface === "popover";
+  if (popover) document.addEventListener("visibilitychange", onChange);
+  reduced?.addEventListener?.("change", onChange);
   mq?.addEventListener?.("change", onChange);
   const offPref = onPrefChanged((key) => {
-    if (key === null || key === THEME_MODE_KEY) applyTheme();
+    if (key === null || key === THEME_MODE_KEY || effectKeys.includes(key)) applyTheme();
   });
   return () => {
+    if (popover) document.removeEventListener("visibilitychange", onChange);
     mq?.removeEventListener?.("change", onChange);
+    reduced?.removeEventListener?.("change", onChange);
     offPref();
   };
 }

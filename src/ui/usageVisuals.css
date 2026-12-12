@@ -1,0 +1,54 @@
+.usage-ring { display: block; width: 100%; flex: none; }
+.usage-ring circle { transition: stroke-width 160ms ease; }
+
+.quota-reading {
+  --signal: var(--status-healthy);
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  text-align: start;
+}
+.quota-reading[data-health="critical"] { --signal: var(--status-critical); }
+.quota-reading[data-health="warn"] { --signal: var(--status-warn); }
+.quota-line, .quota-line strong, .quota-eta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.quota-line { gap: 4px 14px; flex-wrap: wrap; }
+.quota-line b { color: var(--text-primary); overflow-wrap: anywhere; font-weight: 600; }
+.quota-line strong, .quota-left { color: var(--signal); font-weight: 660; }
+.quota-reset { margin-inline-start: auto; color: var(--text-secondary); }
+.quota-eta, .quota-method { color: var(--text-secondary); font-size: 11px; }
+.quota-eta[data-risk] { color: var(--status-warn); }
+.quota-gauge {
+  flex: 1;
+  min-width: 56px;
+  height: 6px;
+  position: relative;
+  border-radius: 5px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+.quota-gauge i { display: block; height: 100%; border-radius: inherit; background: var(--signal); transition: width 220ms ease-out; }
+.quota-gauge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), var(--bg-panel-inset) calc(10% - 1px) 10%);
+}
+@media (max-width: 600px) {
+  .quota-line { gap: 3px 10px; }
+  .quota-reset { margin: 0; }
+}
+
+.forecast-section header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.forecast-section h2 { font-size: 19px; margin: 0; }
+.forecast-section p { margin: 9px 0 4px; color: var(--text-secondary); font-size: 11px; }
+.forecast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(338px, 100%), 1fr)); gap: 10px; }
+.forecast-grid .quota-reading { background: var(--instrument-surface); padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; }
+.forecast-grid .quota-line { gap: 6px 10px; }
+.forecast-grid .quota-reset { margin: 0; color: var(--text-tertiary); font-size: 11px; }

@@ -118,12 +118,14 @@ export function HudSettingsSection() {
       <ToggleRow title={L("固定在当前桌面位置（锁定且不贴边）")} on={cfg.locked} disabled={!inTauri} onChange={(v) => void toggleLocked(v)} />
       <ToggleRow
         title={L("靠近屏幕边缘自动吸附")}
+        help={L("把胶囊拖到屏幕左侧、右侧或顶部附近，松手后它会贴边。已锁定位置时，先解除锁定。")}
         on={cfg.auto_dock}
         disabled={!inTauri || cfg.locked}
         onChange={(v) => void toggleAutoDock(v)}
       />
       <ToggleRow
         title={L("贴边后鼠标离开自动半隐")}
+        help={L("胶囊贴边后，移开鼠标只留下一个小把手。把鼠标移回把手就能展开。")}
         on={cfg.auto_hide_docked}
         disabled={!inTauri || cfg.locked}
         onChange={(v) => void toggleAutoHide(v)}
@@ -134,7 +136,8 @@ export function HudSettingsSection() {
         </div>
       )}
 
-      <StackedValue title={L("胶囊右侧芯片指标")}>
+      <StackedValue title={L("胶囊右侧芯片指标")}
+        help={L("选择胶囊右侧显示的今日用量或估算费用。这里的日期范围独立于主窗口。")}>
         <Segmented<HudCompactMetric>
           label={L("胶囊右侧芯片指标")}
           value={compactMetric}
@@ -173,7 +176,9 @@ export function HudSettingsSection() {
       </div>
 
       <ToggleRow title={L("自动轮播活跃工具 (%@s)", cycleSec)} on={autoCycle} onChange={(v) => setPref(HUD_AUTO_CYCLE_KEY, v)} />
-      <ToggleRow title={L("轮播跳过 100% 满额窗口")} on={hudSkipFullWindows()} onChange={(v) => setPref(HUD_SKIP_FULL_KEY, v)} />
+      <ToggleRow title={L("轮播跳过 100% 满额窗口")}
+        help={L("轮播时略过剩余额度达到 99.5% 的窗口。如果所有窗口都满额，仍会显示全部。")}
+        on={hudSkipFullWindows()} onChange={(v) => setPref(HUD_SKIP_FULL_KEY, v)} />
       {autoCycle && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 10px" }}>
           <span style={{ fontSize: fs(9.5), color: T.tertiary, minWidth: 78, flex: "0 0 auto" }}>{L("轮播间隔 %@s", cycleSec)}</span>
@@ -188,7 +193,8 @@ export function HudSettingsSection() {
         </div>
       )}
 
-      <StackedValue title={L("全局快捷键（如 CommandOrControl+P）")}>
+      <StackedValue title={L("全局快捷键（如 CommandOrControl+P）")}
+        help={L("即使正在使用其他应用，也能开关弹窗或胶囊。CommandOrControl 在 Mac 上是 ⌘，在 Windows 上是 Ctrl。修改后点「应用快捷键」。")}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 64, fontSize: fs(9.5), color: T.tertiary }}>{L("状态栏弹层")}</span>

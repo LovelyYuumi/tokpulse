@@ -1,7 +1,7 @@
 {
   "name": "tokpulse",
   "private": true,
-  "version": "0.2.7",
+  "version": "0.3.0",
   "description": "TokPulse (脉刻) — Floating HUD & Dashboard for AI Coding Agent Token Usage, Quotas & Speed",
   "type": "module",
   "scripts": {

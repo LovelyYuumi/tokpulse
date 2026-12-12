@@ -1,0 +1,45 @@
+.quick-actions {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 72px rgb(0 0 0 / .26);
+  width: min(350px, 92vw);
+  max-height: calc(100vh - 24px);
+  margin: auto;
+  padding: 0;
+  border-radius: 16px;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+.quick-actions::backdrop { background: rgb(6 10 16 / .43); }
+.quick-actions > div { padding: 12px; }
+.quick-actions header, .quick-row { display: flex; align-items: center; gap: 12px; padding: 10px; }
+.quick-actions header { justify-content: space-between; padding-block: 4px 10px; }
+.quick-actions h2 { margin: 0; font-size: 16px; }
+.quick-actions hr { border: 0; height: 1px; background: var(--border-subtle); margin: 6px 10px; }
+.quick-actions p { margin: 4px 10px; color: var(--text-secondary); font-size: 12px; }
+.quick-row {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  cursor: pointer;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  background: transparent;
+  font: 500 13px var(--sans);
+  text-align: start;
+}
+.quick-row:hover { background: var(--accent-soft); }
+.quick-row span { flex: 1; color: var(--text-primary); }
+.quick-row small { display: block; color: var(--text-secondary); font-size: 11px; margin-top: 3px; }
+.quick-row[data-danger=true]:hover, .quick-row[data-danger=true]:hover span { color: var(--status-critical); }
+.quick-row i { width: 30px; height: 18px; border-radius: 12px; background: var(--border-strong); padding: 3px; }
+.quick-row i::after { content: ""; display: block; border-radius: 50%; width: 12px; height: 12px; background: var(--text-primary); }
+.quick-row[aria-checked=true] i { background: var(--accent); }
+.quick-row[aria-checked=true] i::after { transform: translateX(12px); background: var(--bg-root); }
+.quick-row:disabled { opacity: .5; cursor: default; }
+@media (max-height: 490px) {
+  .quick-actions > div { padding: 7px; }
+  .quick-row { padding: 6px 10px; min-height: 34px; }
+  .quick-row small { display: none; }
+}

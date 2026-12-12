@@ -136,10 +136,11 @@ export function MiniSegmented<V>({
   width: number;
 }) {
   return (
-    <div className="segmented" style={{ width, flex: "none", padding: 2, borderRadius: 7, background: fill(0.06) }}>
+    <div className="segmented" style={{ gridTemplateColumns: `repeat(${options.length}, auto)`, width, maxWidth: "100%", flex: "none", padding: 2, borderRadius: 7, background: fill(0.06) }}>
       {options.map((option, index) => (
         <button
           key={index}
+          aria-pressed={Object.is(option.value, value)}
           className={`segment${Object.is(option.value, value) ? " on" : ""}`}
           style={{
             fontSize: fs(10),

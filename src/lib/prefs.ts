@@ -19,10 +19,16 @@ interface PrefSyncPayload {
   source?: string;
 }
 
+// Font and language are read for every label. Cache only immutable values between preference events.
+const scalarPrefs = new Map<string, unknown>();
+
 function read(key: string): unknown {
   try {
+    if (scalarPrefs.has(key)) return scalarPrefs.get(key);
     const raw = localStorage.getItem(key);
-    return raw === null ? undefined : JSON.parse(raw);
+    const value: unknown = raw === null ? undefined : JSON.parse(raw);
+    if (typeof value !== "object" || value === null) scalarPrefs.set(key, value);
+    return value;
   } catch {
     return undefined;
   }
@@ -65,6 +71,7 @@ export function setPref<T>(key: string, value: T) {
 
 /** Refresh derived preferences after a local dependency (such as a language table) finishes loading. */
 export function invalidatePrefs() {
+  scalarPrefs.clear();
   version++;
   listeners.forEach((listener) => listener());
 }

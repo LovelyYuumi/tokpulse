@@ -1,7 +1,8 @@
 // 数据面板的数据仓库（Mac 版 DashboardRepository）：按时间段缓存 `--dashboard` 的结果，
-// 30 秒内不重复跑；同一时间段同时只跑一个，强制刷新排到这一次之后。
+// 30 秒内不重复跑；同一时间段同时只跑一个，多个请求复用同一次采集。
 // 放在模块里而不是组件里，关掉再打开数据面板时直接用缓存。
-import { useSyncExternalStore } from "react";
+import { useUsageStore } from "../../lib/store";
+import { useEffect, useSyncExternalStore } from "react";
 import { collectJSON } from "../../lib/collector";
 import { normalizePayload, type DashboardPayload, type WrappedPeriod } from "./types";
 
@@ -10,7 +11,7 @@ const FRESHNESS = 30_000;
 const payloads = new Map<WrappedPeriod, DashboardPayload>();
 const loadedAt = new Map<WrappedPeriod, number>();
 const inFlight = new Set<WrappedPeriod>();
-const forcedReloadPending = new Set<WrappedPeriod>();
+const failed = new Set<WrappedPeriod>();
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -30,37 +31,40 @@ export function cachedDashboard(period: WrappedPeriod): DashboardPayload | null 
   return payloads.get(period) ?? null;
 }
 
+export function dashboardFailed(period: WrappedPeriod): boolean {
+  return failed.has(period);
+}
+
 export function loadDashboard(period: WrappedPeriod, force = false) {
   if (!force) {
     const loaded = loadedAt.get(period);
     if (loaded != null && Date.now() - loaded < FRESHNESS) return;
   }
-  if (inFlight.has(period)) {
-    if (force) forcedReloadPending.add(period);
-    return;
-  }
+  if (inFlight.has(period)) return;
+  if (failed.delete(period)) emit();
   inFlight.add(period);
   collectJSON<Partial<DashboardPayload>>(["--dashboard", "--period", period])
     .then((raw) => {
       loadedAt.set(period, Date.now());
       payloads.set(period, normalizePayload(raw));
-      emit();
     })
-    .catch((err) => {
-      console.error("Tokei dashboard failed:", err);
+    .catch(() => {
+      failed.add(period);
     })
     .finally(() => {
       inFlight.delete(period);
-      if (forcedReloadPending.delete(period)) loadDashboard(period, true);
+      emit();
     });
-}
-
-/** 主刷新完成后预热「全部」（Mac 版 Store 首次刷新后的 DashboardRepository.shared.load(.all, force: true)）。 */
-export function prewarmDashboard() {
-  loadDashboard("all", true);
 }
 
 /** 任一时间段的缓存更新都会让订阅的组件重渲染。 */
 export function useDashboardVersion(): number {
   return useSyncExternalStore(subscribe, () => version);
+}
+
+export function useDashboard(period: WrappedPeriod) {
+  const { usage } = useUsageStore();
+  useDashboardVersion();
+  useEffect(() => { loadDashboard(period); }, [period, usage]);
+  return { base: cachedDashboard(period), failed: dashboardFailed(period), retry: () => loadDashboard(period, true) };
 }

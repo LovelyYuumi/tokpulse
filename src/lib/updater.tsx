@@ -1,5 +1,8 @@
+import type { Update } from "@tauri-apps/plugin-updater";
+import { version as packageVersion } from "../../package.json";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { call, inTauri } from "./collector";
+import { installSignedUpdate } from "./installUpdate";
 import { fetchPlatformInfo, openExternal } from "./native";
 import { getPref, setPref } from "./prefs";
 import { compareSemver, selectReleaseAssetUrl, shouldRunAutoUpdateCheck, type ReleaseAsset } from "./semver";
@@ -33,7 +36,7 @@ interface ReleaseFallbackInfo {
 }
 
 export interface SharedUpdateState {
-  status: string;
+  status: UpdateStatus;
   current_version: string;
   available_version: string | null;
   notes: string;
@@ -79,16 +82,17 @@ async function fetchReleaseAssetsQuietly(): Promise<ReleaseAsset[] | null> {
   }
 }
 
-export type UpdateStatus = "idle" | "checking" | "available" | "upToDate" | "downloading" | "ready" | "error";
+export type UpdateStatus = "idle" | "checking" | "available" | "upToDate" | "downloading" | "ready" | "restartRequired" | "error";
 
-export interface AvailableUpdate {
+export type AvailableUpdate = {
   version: string;
   notes: string;
   date: string | null;
-  mode: "native" | "release";
-  downloadUrl: string | null;
   releaseUrl: string;
-}
+} & (
+  | { mode: "native"; update: Update; downloadUrl: null }
+  | { mode: "release"; downloadUrl: string | null }
+);
 
 export interface UpdaterContextValue {
   status: UpdateStatus;
@@ -113,16 +117,9 @@ export function useUpdater(): UpdaterContextValue {
   return ctx;
 }
 
-type NativeUpdateHandle = {
-  version: string;
-  body?: string;
-  date?: string;
-  downloadAndInstall: (onEvent?: (ev: { event: string; data?: { contentLength?: number; chunkLength?: number } }) => void) => Promise<void>;
-};
-
 export function UpdateProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdateStatus>("idle");
-  const [currentVersion, setCurrentVersion] = useState("0.2.5");
+  const [currentVersion, setCurrentVersion] = useState(packageVersion);
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,7 +130,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   });
   const [autoCheck, setAutoCheckState] = useState<boolean>(() => getPref<boolean>(AUTO_UPDATE_CHECK_KEY, true));
 
-  const nativeUpdateRef = useRef<NativeUpdateHandle | null>(null);
+  const nativeUpdate = available?.mode === "native" ? available.update : null;
+  useEffect(() => () => { void nativeUpdate?.close().catch(() => {}); }, [nativeUpdate]);
+  const installingRef = useRef(false);
+  const installedRef = useRef(false);
+  const lastAttempt = useRef(0);
   const checkingRef = useRef(false);
   const currentVersionRef = useRef(currentVersion);
   currentVersionRef.current = currentVersion;
@@ -155,12 +156,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const checkForUpdate = useCallback(async (manual = false) => {
-    if (checkingRef.current) return;
+    if (checkingRef.current || installingRef.current || installedRef.current) return;
+    lastAttempt.current = Date.now();
     startupCheckedRef.current = true;
     checkingRef.current = true;
     setStatus("checking");
     setError(null);
-    nativeUpdateRef.current = null;
+    setProgress(null);
 
     let resolvedVersion = currentVersionRef.current;
     if (inTauri) {
@@ -184,15 +186,15 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       if (inTauri) {
         try {
           const { check } = await import("@tauri-apps/plugin-updater");
-          const update = (await check({ timeout: 10_000 })) as NativeUpdateHandle | null;
+          const update = await check({ timeout: 10_000 });
           if (update && update.version) {
-            nativeUpdateRef.current = update;
             markChecked();
             setAvailable({
               version: update.version,
               notes: update.body ?? "",
               date: update.date ?? null,
               mode: "native",
+              update,
               downloadUrl: null,
               releaseUrl: `${RELEASES_PAGE}/tag/v${update.version.replace(/^v/i, "")}`,
             });
@@ -319,39 +321,30 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const installUpdate = useCallback(async () => {
-    if (!available) return;
-    if (available.mode === "native" && nativeUpdateRef.current && inTauri) {
-      setStatus("downloading");
-      setProgress(0);
-      setError(null);
-      let total = 0;
-      let downloaded = 0;
-      try {
-        await nativeUpdateRef.current.downloadAndInstall((event) => {
-          if (event.event === "Started") {
-            total = event.data?.contentLength ?? 0;
-            downloaded = 0;
-            setProgress(0);
-          } else if (event.event === "Progress") {
-            downloaded += event.data?.chunkLength ?? 0;
-            if (total > 0) {
-              setProgress(Math.min(99, Math.round((downloaded / total) * 100)));
-            }
-          } else if (event.event === "Finished") {
-            setProgress(100);
-          }
-        });
-        setStatus("ready");
-        const { relaunch } = await import("@tauri-apps/plugin-process");
-        await relaunch();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-        setStatus("error");
+    if (!available || checkingRef.current || installingRef.current) return;
+    installingRef.current = true;
+    setError(null);
+    try {
+      if (available.mode === "release") {
+        await openExternal(available.downloadUrl || available.releaseUrl);
+        setStatus("available");
+        return;
       }
-      return;
+      if (!installedRef.current) {
+        setStatus("downloading");
+        setProgress(null);
+        await installSignedUpdate(available.update, setProgress);
+        installedRef.current = true;
+      }
+      setStatus("ready");
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setStatus(installedRef.current ? "restartRequired" : "error");
+    } finally {
+      installingRef.current = false;
     }
-
-    await openExternal(available.downloadUrl || available.releaseUrl);
   }, [available]);
 
   const dismissUpdate = useCallback(() => {
@@ -400,6 +393,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [status, currentVersion, available, progress]);
 
   // Handle update requests triggered from tray menu or popover
+  const autoCheckRef = useRef(autoCheck);
+  autoCheckRef.current = autoCheck;
   const checkRef = useRef(checkForUpdate);
   checkRef.current = checkForUpdate;
   const installRef = useRef(installUpdate);
@@ -408,18 +403,30 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!inTauri) return;
     let disposed = false;
-    let unlisten: (() => void) | undefined;
+    const listeners: (() => void)[] = [];
     void import("@tauri-apps/api/event").then(async ({ listen }) => {
-      const off = await listen<string>("tokpulse://update-action", (event) => {
+      const actions = await listen<string>("tokpulse://update-action", (event) => {
+        if (disposed) return;
         if (event.payload === "check") void checkRef.current(true);
         else if (event.payload === "install") void installRef.current();
       });
-      if (disposed) off();
-      else unlisten = off;
+      if (disposed) return actions();
+      listeners.push(actions);
+      // Catch up after sleep without checking on every tray click or retrying a failed check in a loop.
+      const shown = await listen<string>("tokpulse://refresh", ({ payload }) => {
+        if (disposed || payload !== "popover-open" || !autoCheckRef.current || !startupCheckedRef.current) return;
+        const now = Date.now();
+        if (now - lastAttempt.current < PERIODIC_TICK_MS) return;
+        if (shouldRunAutoUpdateCheck("periodic", getPref<number>(LAST_UPDATE_CHECK_KEY, 0), now, CHECK_INTERVAL_MS)) {
+          void checkRef.current(false);
+        }
+      });
+      if (disposed) shown();
+      else listeners.push(shown);
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      listeners.forEach((off) => off());
     };
   }, []);
 

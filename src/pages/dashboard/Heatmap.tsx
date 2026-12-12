@@ -143,10 +143,11 @@ function MiniSegmented({ value, onChange }: { value: HeatRange; onChange: (value
     [2, L("年")],
   ];
   return (
-    <div className="segmented" style={{ width: 120, padding: 2, borderRadius: 7, background: fill(0.06), flex: "none" }}>
+    <div className="segmented" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", width: 120, padding: 2, borderRadius: 7, background: fill(0.06), flex: "none" }}>
       {options.map(([key, label]) => (
         <button
           key={key}
+          aria-pressed={key === value}
           className={`segment${key === value ? " on" : ""}`}
           style={{ fontSize: 10, padding: "2px 0", borderRadius: 5 }}
           onClick={() => onChange(key)}
@@ -159,6 +160,7 @@ function MiniSegmented({ value, onChange }: { value: HeatRange; onChange: (value
 }
 
 function HeatCell({
+  date,
   size,
   radius,
   color,
@@ -166,6 +168,7 @@ function HeatCell({
   border,
   onClick,
 }: {
+  date: string | null;
   size: number;
   radius: number;
   color: string;
@@ -176,6 +179,7 @@ function HeatCell({
   return (
     <div
       className="dash-cell"
+      title={date ?? undefined}
       onClick={onClick}
       style={{
         width: size,
@@ -190,59 +194,34 @@ function HeatCell({
   );
 }
 
-/** 周：今天往前 7 天，一天一行（格子 + 日期 + 当天金额）。 */
+/** A rolling week may start on any weekday. Keep each label with its local calendar date. */
 function WeekStrip({ daily, selected, onSelect }: { daily: DailyCost[]; selected: string | null; onSelect: (date: string) => void }) {
   const today = new Date();
   const dayLabels = Fmt.weekdayLabels();
   const byDate = new Map(daily.map((d) => [d.date, d]));
-  const maxActivity = daily.length ? Math.max(...daily.map((d) => n(d.tokens))) : 1;
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today, i - 6);
+    const key = ymd(date);
+    return { key, label: dayLabels[(date.getDay() + 6) % 7], day: byDate.get(key) };
+  });
+  const peak = Math.max(1, ...week.map(({ day }) => n(day?.tokens)));
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 4 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {dayLabels.map((label, r) => (
-          <span
-            key={r}
-            style={{
-              width: 14,
-              height: 20,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: fs(8),
-              fontWeight: 500,
-              color: T.tertiary,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {label}
-          </span>
-        ))}
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {Array.from({ length: 7 }, (_, i) => {
-          const ds = ymd(addDays(today, -(6 - i)));
-          const day = byDate.get(ds);
-          const cost = day?.total ?? 0;
-          return (
-            <div key={ds} style={{ display: "flex", alignItems: "center", gap: 6, height: 20 }}>
-              <HeatCell
-                size={20}
-                radius={3}
-                color={heatColor(n(day?.tokens), maxActivity)}
-                selected={selected === ds}
-                border={1.5}
-                onClick={() => onSelect(ds)}
-              />
-              <span style={{ width: 38, fontSize: fs(9), fontFamily: MONO, color: T.tertiary, whiteSpace: "nowrap" }}>{ds.slice(-5)}</span>
-              {(cost > 0 || n(day?.cost_cny) > 0) && (
-                <span style={{ fontSize: fs(10), fontWeight: 600, fontFamily: MONO, color: T.secondary, whiteSpace: "nowrap" }}>
-                  {Fmt.nativeMoney(cost, day?.cost_cny)}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
+    <div className="dash-week">
+      {week.map(({ key, label, day }) => {
+        const tokens = n(day?.tokens);
+        return (
+          <button type="button" key={key} className="dash-day" disabled={!day}
+            aria-pressed={selected === key} onClick={() => onSelect(key)}>
+            <span>{label}</span>
+            <span>{key.slice(-5)}</span>
+            <span className="dash-track">
+              <span style={{ width: `${tokens / peak * 100}%`, background: heatColor(tokens, peak) }} />
+            </span>
+            <b>{day ? Fmt.human(tokens) : "—"}</b>
+            <span>{day ? Fmt.nativeMoney(day.total, day.cost_cny) : "—"}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -294,7 +273,7 @@ function HeatGrid({
           <span
             key={r}
             style={{
-              width: 16,
+              width: 25,
               height: cellSize,
               display: "flex",
               alignItems: "center",
@@ -316,6 +295,7 @@ function HeatGrid({
               {column.map((ds, r) => (
                 <HeatCell
                   key={r}
+                  date={ds}
                   size={cellSize}
                   radius={radius}
                   color={heatColor(ds ? (activity.get(ds) ?? 0) : 0, maxActivity)}

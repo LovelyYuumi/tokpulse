@@ -61,6 +61,7 @@ export interface DailyCost {
   workbuddy_ai?: number | null;
   codebuddy?: number | null;
   deepseek_harness?: number | null;
+  opencode?: number | null;
   qwencode?: number | null;
   kimicode?: number | null;
   musecode?: number | null;
@@ -186,6 +187,8 @@ export interface WrappedData {
   hours: number[];
   weekday: number[];
   projects: WrappedProject[];
+  cost_projects?: WrappedProject[];
+  daily_tokens?: Record<string, number>;
   max_projs_day: number;
   night_share: number;
   first_day: string;
@@ -217,6 +220,8 @@ export function normalizeWrapped(raw: Partial<WrappedData> | null | undefined): 
     hours: w.hours ?? [],
     weekday: w.weekday ?? [],
     projects: w.projects ?? [],
+    cost_projects: w.cost_projects,
+    daily_tokens: w.daily_tokens,
     max_projs_day: w.max_projs_day ?? 0,
     night_share: w.night_share ?? 0,
     first_day: w.first_day ?? "",

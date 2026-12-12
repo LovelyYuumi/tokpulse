@@ -21,6 +21,7 @@ export interface UsageStore {
   error: string | null;
   refreshing: boolean;
   previewing: boolean;
+  live: boolean;
   lastUpdated: string;
   updatedAt: number | null;
   /** 每日额度消耗摘要：Leader 本地计算，Follower 从快照接收。 */
@@ -144,7 +145,7 @@ export function UsageProvider({
 
   // Leader：额度历史一变（每次采集落盘 / 首次读文件）就重算每日摘要，随上面的 effect 一起发布。
   useEffect(() => {
-    if (!inTauri || follower) return;
+    if (follower) return;
     const update = () => setQuotaDaily(buildQuotaDailySummary(quotaHistoryPoints()));
     const off = subscribeQuotaHistory(update);
     void loadQuotaHistory().then(update).catch((err) => console.error("TokPulse quota daily load failed", err));
@@ -245,6 +246,7 @@ export function UsageProvider({
         error,
         refreshing,
         previewing: source !== "live" && refreshing,
+        live: source === "live" && !error,
         lastUpdated,
         updatedAt,
         quotaDaily,

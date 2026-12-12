@@ -1,8 +1,11 @@
+import { Picker } from "../../ui/Picker";
 // 「一个额度周期用了多少」：当前周期 + 过去几个周期（Mac 版 QuotaHistoryView 的 cycleSection）。
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import * as Fmt from "../../lib/fmt";
 import { data, L } from "../../lib/i18n";
+import { useUsageStore } from "../../lib/store";
+import { differentReset } from "../../lib/quotaForecast";
 import { usePrefsVersion } from "../../lib/prefs";
 import { Card, HStack, Spacer, VStack } from "../../ui/kit";
 import { fill, fs, rgba, T, Theme, type RGB } from "../../ui/theme";
@@ -227,6 +230,7 @@ function CompletedCycles({
 export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
   // 「工具与额度」里的开关一变，这里也要跟着重新筛
   usePrefsVersion();
+  const { usage, live } = useUsageStore();
   const [cycleTool, setCycleTool] = useState<string | null>(null);
   const [antigravityWindow, setAntigravityWindow] = useState(ANTIGRAVITY_WINDOWS[0].id);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -236,6 +240,7 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
   const presentTools = CYCLE_TOOL_ORDER.filter((tool) => present.has(tool));
   // 关掉的工具不再出周期卡片，也不再跟它的「还没有周额度卡片」提示
   const cycleTools = presentTools.filter(ledgerToolEnabled);
+  if (payload && !cycleTools.length && !payload.missing.some(ledgerToolEnabled)) return null;
   const visibleTools = cycleTool && cycleTools.includes(cycleTool) ? [cycleTool] : cycleTools;
   const antigravityWindows = ANTIGRAVITY_WINDOWS.filter(window => allCycles.some(cycle => cycle.tool === "antigravity" && cycle.window_id === window.id));
   const selectedAntigravityWindow = antigravityWindows.find(window => window.id === antigravityWindow)?.id ?? antigravityWindows[0]?.id;
@@ -255,17 +260,22 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
 
   const group = (tool: string) => {
     const cycles = allCycles.filter(cycle => cycle.tool === tool && (tool !== "antigravity" || cycle.window_id === selectedAntigravityWindow));
-    const current = cycles.find(cycle => cycle.current);
+    let current = cycles.find(cycle => cycle.current);
+    if (tool === "codex" && current) {
+      // Cached details may contain an older cycle's peak until the next ledger refresh.
+      const codex = usage?.codex;
+      const matches = live && !codex?.pw_stale && codex?.rw != null && codex.rw > Date.now() / 1000 &&
+        !differentReset(codex.rw, current.end);
+      current = { ...current, used_pct: matches ? codex.pw : null };
+    }
     const past = cycles.filter(cycle => !cycle.current).sort((a, b) => b.start - a.start);
     const tint = cycleTint(tool);
     const history = (compactTitle: boolean) => (
       <CompletedCycles tool={tool} cycles={past} compactTitle={compactTitle} expanded={expanded.has(tool)} onToggle={() => toggle(tool)} />
     );
     const picker = tool === "antigravity" && (
-      <select aria-label="Antigravity" value={selectedAntigravityWindow} onChange={event => setAntigravityWindow(event.target.value)}
-        style={{ color: T.primary, background: "transparent", border: "1px solid rgba(127,127,127,0.3)", borderRadius: 6, padding: "4px 7px", fontSize: fs(11), alignSelf: "flex-start" }}>
-        {antigravityWindows.map(window => <option key={window.id} value={window.id}>{L(window.title)}</option>)}
-      </select>
+      <Picker label="Antigravity" className="quota-window-picker" value={selectedAntigravityWindow} onChange={setAntigravityWindow}
+        options={antigravityWindows.map(window => ({ value: window.id, label: L(window.title) }))} />
     );
     if (current) {
       return (
@@ -305,11 +315,8 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
         </VStack>
         <Spacer />
         {cycleTools.length > 1 && (
-          <select aria-label={L("一个额度周期用了多少")} value={cycleTool ?? ""} onChange={event => setCycleTool(event.target.value || null)}
-            style={{ width: 150, color: T.primary, background: "transparent", border: "1px solid rgba(127,127,127,0.3)", borderRadius: 6, padding: "4px 7px", fontSize: fs(11) }}>
-            <option value="">{L("全部")}</option>
-            {cycleTools.map(tool => <option key={tool} value={tool}>{cycleName(tool)}</option>)}
-          </select>
+          <Picker label={L("一个额度周期用了多少")} value={cycleTool ?? ""} onChange={value => setCycleTool(value || null)}
+            options={[{ value: "", label: L("全部") }, ...cycleTools.map(value => ({ value, label: cycleName(value) }))]} />
         )}
       </HStack>
       {!payload ? (
@@ -318,7 +325,7 @@ export function CycleSection({ detail }: { detail: QuotaDetailSnapshot }) {
         </Card>
       ) : visibleTools.length === 0 ? (
         <Card tint={Theme.codex}>
-          <CyclePlaceholder text={L("所有订阅的额度重置时间都拿不到，定位不了周期")} />
+          <CyclePlaceholder text={L("暂时无法确定额度周期。获取订阅的重置时间后，这里会显示周期用量。")} />
         </Card>
       ) : (
         visibleTools.map(group)

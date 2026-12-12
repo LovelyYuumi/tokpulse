@@ -3522,6 +3522,21 @@ def _codex_live_snapshot_is_current(live_updated, local_updated):
         return False
 
 
+def _codex_prefer_live_limits(live, fetched_at, local, local_updated, now=None):
+    """A late log from the previous week must not undo a fresh early reset."""
+    if _codex_live_snapshot_is_current(fetched_at, local_updated):
+        return True
+    now = datetime.now().timestamp() if now is None else now
+    if not 0 <= now - float(fetched_at) <= _CODEX_QUOTA_TTL:
+        return False
+    current = _codex_quota_values(live, now)
+    logged = _codex_quota_values(local, now)
+    return (current["pw"] is not None and not current["pw_stale"]
+            and isinstance(current["rw"], (int, float))
+            and isinstance(logged["rw"], (int, float))
+            and current["rw"] > logged["rw"] + _QUOTA_ANCHOR_JITTER)
+
+
 def _decode_jwt_claims(token):
     if not isinstance(token, str) or token.count(".") < 2:
         return {}
@@ -5779,7 +5794,7 @@ def scan_codex(bounds, cache, local_only=False):
     live = None if local_only else fetch_codex_live_limits()
     if live:
         live_limits, live_plan, live_updated = live
-        if _codex_live_snapshot_is_current(live_updated, selected_limits_ts):
+        if _codex_prefer_live_limits(live_limits, live_updated, latest_limits, selected_limits_ts):
             latest_limits = live_limits
             plan_type = live_plan or (live_limits or {}).get("plan_type") or plan_type
             limits_updated = int(live_updated)
@@ -19814,7 +19829,7 @@ def _streak_info(dates):
     return max_run, cur
 
 
-def build_wrapped(period="all", refresh=True, _cache=None):
+def build_wrapped(period="all", refresh=True, _cache=None, *, dashboard=False):
     """Tokei 回顾数据。汇总全部工具,不联网。"""
     cutoff = _period_cutoff(period)
     if refresh:
@@ -20181,11 +20196,9 @@ def build_wrapped(period="all", refresh=True, _cache=None):
     # 让 total/active/streak/busiest/peak 与 peak_days 同口径,避免同页口径分裂。
     # 每日项目与项目足迹同源：谁出现在项目足迹，谁就出现在回顾页，不会一边有
     # 一边没有。账本归档的项目名在下面并入，负责日志被清理后的历史天。
-    for day_key, names in _project_day_names(cache).items():
-        if cutoff and day_key < cutoff:
-            continue
-        if names:
-            day_projs.setdefault(day_key, set()).update(names)
+    project_costs = {} if dashboard else None
+    for day_key, names in _project_day_names(cache, cutoff, project_costs).items():
+        day_projs.setdefault(day_key, set()).update(names)
 
     ledger_day_tokens = {}
     ledger_day_cost = {}
@@ -20341,6 +20354,10 @@ def build_wrapped(period="all", refresh=True, _cache=None):
         "streak_max": streak_max,
         "streak_cur": streak_cur,
         "busiest": busiest_merged,
+        # Reuse the ledger high-water totals. Only the local dashboard requests
+        # these fields, never the wrapped payload used by sync snapshots.
+        **({"daily_tokens": day_tokens} if dashboard and period == "all" else {}),
+        **({"cost_projects": _cost_leaders(project_costs)} if dashboard else {}),
         "peak_days": peak_days,
         "day_projects": {dk: sorted(projs)[:3] for dk, projs in day_projs.items() if projs},
         "top_model": {"name": top_model_name, "tokens": top_model_tok},
@@ -21093,7 +21110,11 @@ def _reconcile_quota_anchor_peaks(anchors, boundaries, now):
                     or type(remaining) not in (int, float) or not math.isfinite(remaining)
                     or not 0 <= remaining <= 100):
                 continue
-            samples.append((timestamp, 100 - remaining))
+            resets = point.get("quotaResets")
+            anchor = resets.get(f"{tool}:{tool}-week") if isinstance(resets, dict) else None
+            if type(anchor) not in (int, float) or not math.isfinite(anchor) or anchor <= 0:
+                anchor = None
+            samples.append((timestamp, 100 - remaining, anchor))
         for start, end, _used, _current, window in _quota_anchor_cycles(
                 boundaries, tool, _QUOTA_CYCLE_HISTORY, now):
             if window != "week":
@@ -21104,8 +21125,11 @@ def _reconcile_quota_anchor_peaks(anchors, boundaries, now):
                         if abs(int(row["reset"]) - reset) <= _QUOTA_ANCHOR_JITTER), None)
             if own is None:
                 continue
-            observed = [(timestamp, used) for timestamp, used in samples
-                        if start <= timestamp < min(end, now + 1)]
+            # After an early reset an older cycle can still appear in a newer log.
+            # Older TokPulse files only have timestamps, so keep their time-based fallback.
+            observed = [(timestamp, used) for timestamp, used, anchor in samples
+                        if start <= timestamp < min(end, now + 1)
+                        and (anchor is None or abs(anchor - reset) <= _QUOTA_ANCHOR_JITTER)]
             if not observed:
                 continue
             peak = max(used for _timestamp, used in observed)
@@ -21193,6 +21217,11 @@ def build_quota_detail():
     for tool in charted:
         for start, end, used, current, window in _quota_anchor_cycles(
                 anchors, tool, _QUOTA_CYCLE_HISTORY, now):
+            if current and tool == "codex":
+                # A historical maximum (including old misattributions) isn't a live quota.
+                reading = _quota_tool_reading(payload, tool)
+                used = (reading[0] if reading and abs(reading[1] - end) <= _QUOTA_ANCHOR_JITTER
+                        else None)
             planned.append((tool, start, end, used, current, window))
 
     codex_spans = [(s, e) for tool, s, e, _u, _c, _w in planned if tool == "codex"]
@@ -21245,7 +21274,7 @@ def quota_detail():
 def build_dashboard(period="all"):
     cache = _load_dashboard_cache()
     result = build_daily_costs(period, refresh=False, _cache=cache)
-    result["wrapped"] = build_wrapped(period, refresh=False, _cache=cache)
+    result["wrapped"] = build_wrapped(period, refresh=False, _cache=cache, dashboard=True)
     return result
 
 
@@ -21408,15 +21437,31 @@ def _project_contributions(cache):
                     sessions[0] if len(sessions) == 1 else tuple(sessions))
 
 
-def _project_day_names(cache):
-    """{日期: {项目名}}。Wrapped 的每日项目由此而来，与项目足迹同源。"""
+def _project_day_names(cache, cutoff=None, costs=None):
+    """Compute project costs in the same pass as the calendar, before token ranking."""
     names = {}
     for hit in _project_contributions(cache):
-        if not hit["day"]:
+        day = hit["day"]
+        if not day or (cutoff and day < cutoff):
             continue
-        name = os.path.basename(hit["path"].rstrip("/")) or hit["path"]
-        names.setdefault(hit["day"], set()).add(name)
+        path = hit["path"]
+        name = path.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1] or "?"
+        names.setdefault(day, set()).add(name)
+        if costs is not None:
+            row = costs.setdefault(path, {"name": name, "tokens": 0, "cost": 0.0, "cost_cny": 0.0})
+            for field in ("tokens", "cost", "cost_cny"):
+                row[field] += hit[field]
     return names
+
+
+def _cost_leaders(costs):
+    # Keep the leaders for each currency without exchanging or adding currencies.
+    leaders = {}
+    for currency in ("cost", "cost_cny"):
+        for path in sorted(costs, key=lambda key: -costs[key][currency])[:8]:
+            if costs[path][currency] > 0:
+                leaders[path] = costs[path]
+    return list(leaders.values())
 
 
 def projects():

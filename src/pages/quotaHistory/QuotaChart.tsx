@@ -81,7 +81,9 @@ export function QuotaHistoryChart({
     let path = `M${xOf(data[0].timestamp).toFixed(2)},${yOf(data[0].remaining).toFixed(2)}`;
     for (let i = 1; i < data.length; i++) {
       // .interpolationMethod(.stepEnd)：先保持上一个值走到下一个点的时刻，再竖着跳过去
-      path += `H${xOf(data[i].timestamp).toFixed(2)}V${yOf(data[i].remaining).toFixed(2)}`;
+      const x = xOf(data[i].timestamp).toFixed(2);
+      const y = yOf(data[i].remaining).toFixed(2);
+      path += data[i].breakBefore ? `M${x},${y}` : `H${x}V${y}`;
     }
     return { window, path };
   });
@@ -105,7 +107,7 @@ export function QuotaHistoryChart({
   return (
     <div ref={ref} style={{ position: "relative", height: CHART_HEIGHT, minWidth: 0 }}>
       <div style={{ position: "absolute", left: 0, right: 0, top: 0 }}>
-        <ChartLegend items={projection.windowNames.map((window) => ({ label: L(window), color: colorOf(window) }))} />
+        <ChartLegend items={series.filter(({ path }) => path).map(({ window }) => ({ label: L(window), color: colorOf(window) }))} />
       </div>
       {width > 0 && (
         <svg width={width} height={CHART_HEIGHT} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>

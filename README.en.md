@@ -1,7 +1,7 @@
 <h1 align="center">TokPulse 脉刻</h1>
 
 <p align="center">
-  <strong>Cross-Platform Floating HUD &amp; Telemetry Dashboard for AI Coding Agents</strong><br>
+  <strong>Quota, token and cost tracking for AI coding tools</strong><br>
   <sub>macOS &amp; Windows · Edge-Docking Mini Capsule · Warm Persistent Collector · Zero Telemetry</sub>
 </p>
 
@@ -19,13 +19,24 @@
 
 ---
 
-## Why TokPulse?
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.0 release notes](releases/v0.3.0.md)
 
-Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch when your macOS top bar is packed with apps. **TokPulse (脉刻)** solves this by reimagining [**Tokei** (`cclank/tokei`)](https://github.com/cclank/tokei) on top of a unified **Tauri 2 (Rust + React 19 + TypeScript)** desktop architecture for both **macOS** and **Windows**:
+TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
-- **Never hidden by menu bar overflow**: Your live telemetry lives in an always-on-top **Floating Mini Capsule (HUD)** visible across all macOS Spaces.
-- **Faster & lighter refreshes**: A **Rust-managed warm Python JSON-RPC daemon + native filesystem watcher (`notify`)** replaces repeated cold-start Python invocations.
-- **Refined desktop UX**: Obsidian dark glassmorphism by default (with adaptive light & system themes), customizable global hotkeys, and zero remote telemetry.
+<p align="center">
+  <img src="assets/readme/popover-en.png" width="700" alt="Obsidian Prism popover with Codex and Gemini weekly quotas above today's usage and top contributors" /><br>
+  <sub>Obsidian Prism · Sample data</sub>
+</p>
+
+## Get started
+
+1. **Find TokPulse.** Open it from the menu bar or system tray. The main window starts hidden. If you see no readings, enable your tools in Settings → Tools & Quotas and use them to generate activity.
+2. **Watch Codex and Gemini together.** In At a glance, select the quota name, check both weekly windows and click outside the menu. Only windows with valid readings appear. Select a reading to inspect its trend, then go back to your pinned selection.
+3. **Understand a metric.** Hover over a question mark or focus it with `Tab`. Press `Esc` to dismiss the hint. Select Today’s analysis to explore usage in the main window.
+
+### Why can daily usage and remaining quota add up to less or more than 100%?
+
+Remaining quota applies to the current cycle. Daily usage adds up observed drops within each cycle on the local calendar day. A drop from 80% to 75% counts as five percentage points. If the quota resets and falls from 100% to 97%, the daily total is eight points. Cross-cycle jumps and changes that cannot be assigned to one day are excluded. Gaps in readings can lead to underestimates.
 
 ---
 
@@ -33,10 +44,10 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 
 ### 1. Floating Edge-Docking Capsule (HUD)
 - **Independent Desktop Overlay**: Transparent, frameless frosted-glass capsule (`hud` window) with zero outer drop shadow and a 1px border — always visible across all macOS Spaces & fullscreen apps (`NSPanel` NonactivatingPanel) and Windows virtual desktops (`WS_EX_TOOLWINDOW`).
-- **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 14 logical pixels of the left, right, or top work-area edge to dock cleanly.
-- **Auto-Peek When Idle**: Docked capsules shrink into a slim edge tab (`28×52` / `28×88` side, `112×28` top) 550 ms after the pointer leaves, then expand smoothly on hover.
+- **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 36 logical pixels of the left, right, or top work-area edge to dock cleanly.
+- **Auto-Peek When Idle**: Docked capsules shrink into a slim edge tab (`24×52` / `24×88` side, `112×28` top) 550 ms after the pointer leaves, then expand smoothly on hover.
 - **Dual-Mode + Native Context Menu**:
-  - Defaults to the **Minimal Single-Row Pill** (`380×52`) showing health dot, active quota window, remaining %, reset countdown, and today's tokens/cost (live-synced with your HUD compact metric setting), swapping cleanly to action icons on hover;
+  - Defaults to the **Minimal Single-Row Pill** (`408×52`) showing health dot, active quota window, remaining %, reset countdown, and today's tokens/cost (live-synced with your HUD compact metric setting), swapping cleanly to action icons on hover;
   - Switchable to the **Detailed Gauge** (`408×88`) with `tok/s`, calibrated tick bar, sparkline, and `‹ idx/total ›` pager via right-click native context menu or Settings, plus an expandable detail drawer (`408×304`).
 
 ### 2. Global Shortcuts, Status Bar Popover & Proactive Alerts
@@ -44,22 +55,29 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
   - `CommandOrControl+P`: Toggle **Status Bar / Tray Popover**
   - `CommandOrControl+Shift+H`: Toggle floating HUD capsule
 - **macOS Menu Bar Readout & Antigravity Quotas**: Runs as a pure menu bar app (`LSUIElement`, no Dock icon); display Claude, Codex, Antigravity (`5h`, `Week`, `3P 5h`, `3P Week`), Kimi, or Grok quota % or token usage right beside the template icon. On Windows, hover the tray icon for full breakdown.
-- **740×760 Tray Popover**: Click the tray/menu-bar icon or press `CommandOrControl+P` (`Esc` to hide, `R` to refresh). Runtime Overview opens tool cards by default, showing output speed, cache hits, and key model readings without a click. The status strip shows the lowest quota and its reset time. Switch between six usage ranges or open Quota Trends for estimated daily consumption and seven-day history. Use Lite mode in the footer to turn off animations and glow without hiding any readings.
+- **Menu bar and tray popover**  Click the tray icon or press `CommandOrControl+P`. Press `R` to refresh or `Esc` to close. Pin your preferred opening page. Quick Actions and the theme settings both offer Popover Lite mode. Select Enable effects in the footer to restore animations when using an animated theme. Hiding the popover stops its effects. Sakura and Aurora animate layers over static artwork. Other animated headers pause canvas rendering after six idle seconds and resume on click or key press.
+  - `1` **At a glance**  Check the limit most likely to run out first, recent readings and reset time. Select the quota name to choose Smart focus, Recently used or multiple pinned limits. Select a limit again to unpin it. Click a reading to preview its trend. Recently used follows token increases and quota drops within the same cycle observed today in this app session. Until then, it uses Smart focus. Previewing another alert keeps your pinned choice. The usage change compares compatible readings from the same day and app session. Without quota readings, compare today so far with yesterday’s total.
+  - `2` **Tools**  Compare six date ranges and expand individual tools for model, speed, cache and quota details.
+  - `3` **Quota trends**  Review live limits and seven days of usage. Select a limit to see its recent trend or open the main panel for full charts.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
 ### 3. Warm Persistent Collector Engine
 - **Resident JSON-RPC Worker** ([`collector/daemon.py`](collector/daemon.py)): Preloads [`collector/usage.30s.py`](collector/usage.30s.py) once in memory, eliminating repeated cold-start latency, with automatic crash recovery and cold fallback.
 - **Native FS Watcher**: Rust `notify` recursively watches AI tool session/log directories with 1.8 s debounced refresh triggers (`tokpulse://fs-activity`).
-- **Single-Source Snapshot Sharing**: The main `panel` collects once and publishes snapshots through Rust `SnapshotStore` (`tokpulse://usage-state`), so the HUD stays lightweight without duplicate parsing.
+- **Single-Source Snapshot Sharing**: The main `panel` collects once and publishes snapshots through Rust `SnapshotStore` (`tokpulse://usage-state`), so the HUD and popover can reuse the same readings.
 
-### 4. Precision Telemetry Studio Interface
-- **Left Navigation Rail + Live Pulse Oscilloscope Stage**: Matte anodized charcoal-slate dark mode (and crisp ceramic light mode) featuring a recessed real-time `tok/s` oscilloscope waveform, 6 time ranges, headline KPIs, capsule toggle, 2×2 labeled quick actions (Privacy / Keep Awake / Share / Refresh), and instant portal tooltips.
-- **Cards / Signal Table Dual View + Built-in Guide**: Rebuilt tool faceplates with 3px color signal strips and calibrated tick bars; switch instantly between **Cards** and a high-density **Signals** table (expandable inline), plus a built-in bilingual **Guide** tab.
-- **Deep Views**: Model & provider breakdown, project usage, annual activity heatmap, 7-day quota history curves, project trail explorer, and one-click PNG share cards.
+### 4. Main window, analysis and themes
+- **Themes**  Open Settings → Themes or Quick Actions to browse 12 looks. Hover to preview scenes. Set the color scheme and motion separately. System Reduce Motion keeps scenes still.
+- **Overview**  Pick a date range to view tokens and estimated costs. Quotas always show current readings. Select a tool for model, cache and speed details or use Cards for side-by-side comparisons. Press `/` to search and `Esc` to clear.
+- **Quota forecast** Open Quota to check each window. Estimates use up to three hours of continuous readings, with at least 15 minutes, two drops and a decrease of at least 0.5 percentage points. A refill, new reset cycle or gap over 15 minutes restarts sampling. Usage changes affect the estimate.
+- **Cost insights** Review daily costs and model and project rankings separately in USD and CNY. Orange bars mark days at or above twice the median of up to seven earlier days with costs in the selected period. At least three earlier priced days are required. Select a bar to see the tools behind that day. Public price estimates may differ from actual bills.
+- **Year in review** Choose a calendar year with recorded usage to see monthly totals, active days, longest streak and peak day. Copy a 1080 × 1350 PNG that includes only dates and usage statistics. The app does not upload the image.
+- **Quick Actions and Help**  Toggle the desktop capsule, hide accounts and email addresses, keep the computer awake or copy a usage image. Help links to relevant settings and reports and explains each metric.
+- **Analysis**  Switch between Usage, Cost trends and the annual report. Usage and costs share a time range. Open Projects from the main navigation for directories and recent activity.
 - **Bilingual & Dual-Theme**: Built-in Simplified Chinese & English (`zh` / `en`), Dark / Light / System themes, and `tabular-nums` numeric alignment.
 
 ### 5. Dual-Track In-App Auto-Updater
-- **Signed In-App Updates**: Integrates `tauri-plugin-updater` + `tauri-plugin-process` with Ed25519 signature verification (`latest.json`) for one-click download and relaunch.
+- **Signed In-App Updates**: Integrates `tauri-plugin-updater` + `tauri-plugin-process` with Ed25519 signature verification (`latest.json`) for one-click installation and relaunch. The menu bar popover shows the new version and progress in the upper right.
 - **GitHub Releases Fallback**: Automatically falls back to querying the GitHub Releases API for platform-matching installers when signed updater artifacts are unavailable.
 
 ### 6. Privacy First · Zero Telemetry
@@ -68,7 +86,7 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 
 ---
 
-## Supported 33 AI Coding Tools & Providers
+## 33 supported tools and providers
 
 | Category | Supported Tools / Providers |
 | :--- | :--- |
@@ -83,8 +101,9 @@ Menu-bar-only monitors easily get clipped, hidden, or pushed behind the notch wh
 
 ### macOS (13.0+, Apple silicon / Intel)
 
-1. Download the matching `.dmg` from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases): `aarch64` for Apple silicon or `x64` for Intel.
-2. Open the disk image and drag `TokPulse.app` to Applications. After launching, use the menu-bar icon or `⌘P` to open the popover.
+1. Make sure Python 3 is available. The macOS collector uses the system Python 3 runtime.
+2. Download the matching `.dmg` from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases): `aarch64` for Apple silicon or `x64` for Intel.
+3. Open the disk image and drag `TokPulse.app` to Applications. After launching, use the menu-bar icon or `⌘P` to open the popover.
 
 Updater signatures are separate from Apple notarization. macOS may warn about unnotarized builds; verify the download source first and keep system protections enabled.
 
@@ -107,6 +126,7 @@ Updater signatures are separate from Apple notarization. macOS may warn about un
 | Hover HUD → click Undock | Detach capsule back to free-floating mode |
 | `CommandOrControl+P` | Toggle status bar / tray popover globally |
 | `CommandOrControl+Shift+H` | Toggle floating HUD capsule globally |
+| Quick Actions → Copy usage image | Copy a PNG for the selected period to the clipboard |
 
 ### Local Data Directories
 
@@ -118,22 +138,22 @@ Updater signatures are separate from Apple notarization. macOS may warn about un
 ## Development & Building
 
 ### Prerequisites
-- **Node.js 22+** & **pnpm**
-- **Python 3.9+** (Windows installer bundles Python 3.12 embeddable + `zstandard` + `cryptography`)
+- **Node.js 22.18+** & **pnpm 12**
+- **Python 3.12** (matches CI, Windows installer bundles Python 3.12 embeddable + `zstandard` + `cryptography`)
 - **Rust stable** toolchain
   - Windows: Visual Studio C++ Build Tools (MSVC + Windows SDK) + WebView2 Runtime
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
 
 ```bash
-pnpm install              # Install frontend dependencies
+pnpm install --frozen-lockfile  # Install frontend dependencies
 pnpm dev                  # Vite web preview with local collector dev middleware
 pnpm tauri dev            # Full native app (panel + floating HUD + tray + warm daemon)
 
 pnpm build                # TypeScript check + i18n guard + Vite bundle
 pnpm check:i18n           # Check for unwrapped CJK strings and en.lproj parity
 pnpm test                 # Frontend unit tests (tests/*.test.mjs)
-python -m unittest discover -s tests -p 'test_*.py' -v  # Collector, daemon, and release tests
-cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
+python3 -m unittest discover -s tests -p 'test_*.py' -v  # Collector, daemon, and release tests
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit tests
 ```
 
 ### Packaging & Releases
@@ -154,10 +174,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib   # Rust unit tests
 - **v0.2.5 (Released)**: Decouple cold-start update checks from the 4-hour periodic cooldown so launching the app always performs one silent check after 3s while keeping the 4-hour background interval.
 - **v0.2.6 (Released)**: Rebuild the tray popover as a 760×840 two-column mini dashboard (every tool card open by default with aligned tops, star/per-card copy removed) plus a persistent daily quota-burn section (today's percentage, 7-day mini bars, expandable remaining trend); the quota curve page now respects the Tools & Quota toggles and remembers the selected tool.
 - **v0.2.7**: A Prism tray popover with height-aware columns, visible model speed and cache readings, and highlights only when readings change. Lite mode keeps all data available without animations. Also reduces redundant collection and improves Codex history retention, timeout recovery, and release signature checks.
-- **Planned (v0.3+)**:
+- **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
+- **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);
-  - Multi-device sync, Wrapped yearly recap, and optional posture/break reminders.
+  - Multi-device sync and optional break reminders.
 
 ---
 

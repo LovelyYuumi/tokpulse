@@ -3,8 +3,7 @@
 // 只按键合并写入（updateTokeiConfig），不整份覆盖，同步等其他字段原样保留。
 import { CARDS } from "../../cards/registry";
 import { hasSecret, updateTokeiConfig } from "../../lib/native";
-import { getPref } from "../../lib/prefs";
-import { setPref } from "../../lib/prefs";
+import { getPref, setPref } from "../../lib/prefs";
 import { call, inTauri } from "../../lib/collector";
 
 /** 「显示卡片」里会顺带开关采集的几张卡：偏好键 → config.json 的键。 */
@@ -45,32 +44,27 @@ export async function minimaxKeyStored(): Promise<boolean> {
   }
 }
 
-function cardShown(visibleKey: string): boolean {
-  const spec = CARDS.find((card) => card.visibleKey === visibleKey);
-  return getPref(visibleKey, spec?.visibleDefault ?? false);
-}
-
-/**
- * 启动时把开关的当前值落盘（Mac 版 syncQoderIdeConfigOnLaunch / syncGrokLiveQuotaConfigOnLaunch /
- * syncQwenWorkQuotaConfigOnLaunch / syncProviderQuotaConfigOnLaunch）：Qoder Desktop 卡片默认开，
- * 但采集脚本默认不采，开关从没动过就永远不会写进 config.json。MiniMax 要卡片开着且填过 Key 才联网查。
- */
-export async function syncCollectorConfigOnLaunch(): Promise<void> {
-  if (inTauri) {
-    const saved = await call<Record<string, unknown>>("read_tokei_config");
-    for (const [prefKey, configKey] of Object.entries(PRIVACY_CONFIG_KEYS)) {
-      if (typeof saved?.[configKey] === "boolean") setPref(prefKey, saved[configKey]);
-    }
-  }
+/** Panel startup only. Keep privacy flags opt-in and never enable activity reporting. */
+export async function syncCollectorConfig(): Promise<void> {
+  if (!inTauri) return;
   const patch: Record<string, boolean> = {};
-  for (const [visibleKey, configKey] of Object.entries(CARD_CONFIG_KEYS)) {
-    if (visibleKey === "showMiniMax") continue;
-    patch[configKey] = cardShown(visibleKey);
+  for (const spec of CARDS) {
+    const configKey = CARD_CONFIG_KEYS[spec.visibleKey];
+    if (configKey) patch[configKey] = getPref(spec.visibleKey, spec.visibleDefault);
   }
   for (const [prefKey, configKey] of Object.entries(PRIVACY_CONFIG_KEYS)) {
-    patch[configKey] = getPref(prefKey, prefKey === "shareBasicActivity");
+    if (prefKey === "shareBasicActivity") continue;
+    patch[configKey] = getPref(prefKey, false);
   }
-  patch.minimax_quota_enabled = cardShown("showMiniMax") && (await minimaxKeyStored());
-  await updateTokeiConfig(patch);
-  if (inTauri) await call("set_doubaowork_quota_enabled", { enabled: patch.doubaowork_quota_enabled }).catch(console.error);
+  if (patch.minimax_quota_enabled) {
+    patch.minimax_quota_enabled = await minimaxKeyStored();
+  }
+  const saved = await call<Record<string, unknown>>("update_tokei_config", { patch }).catch(() => null);
+  if (saved) {
+    for (const [prefKey, configKey] of Object.entries(PRIVACY_CONFIG_KEYS)) {
+      if (prefKey === "shareBasicActivity") continue;
+      if (typeof saved[configKey] === "boolean") setPref(prefKey, saved[configKey]);
+    }
+  }
+  await writeCollectorFlag("qwenwork_quota_enabled", getPref("qwenWorkQuotaEnabled", false)).catch(() => {});
 }

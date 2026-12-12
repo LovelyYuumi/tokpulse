@@ -1,3 +1,4 @@
+import { Picker } from "../ui/Picker";
 import { useEffect, useRef, useState } from "react";
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
@@ -15,7 +16,8 @@ import {
 } from "../lib/quotaAlerts";
 import { useQuotaDetail } from "../lib/quotaDetail";
 import { rangeLabel, useUsageStore } from "../lib/store";
-import { resolvedTheme, selectedThemeMode, setThemeMode, type ThemeMode } from "../lib/themeMode";
+import { resolvedTheme } from "../lib/themeMode";
+import { SchemePicker, ThemeGallery } from "./settings/ThemeGallery";
 import {
   renderTrayIconDataUrl,
   setTrayDensity,
@@ -114,7 +116,7 @@ function SettingsHeader({ onClose }: { onClose?: () => void }) {
           <span style={{ fontSize: fs(15), fontWeight: 700, color: T.primary }}>{L("设置")}</span>
           {version && <span style={{ fontSize: fs(9), fontFamily: "var(--mono)", color: T.tertiary }}>v{version}</span>}
         </div>
-        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("外观、胶囊、自动更新与引擎诊断")}</span>
+        <span style={{ fontSize: fs(9.5), color: T.tertiary }}>{L("调整外观、管理工具和设置提醒")}</span>
       </div>
       <div style={{ flex: 1 }} />
       <TipWrap text="GitHub">
@@ -162,89 +164,35 @@ function AgentsSection() {
     }
   };
 
-  if (!usage) {
-    return (
-      <SettingsSection icon="square.grid.2x2" title={L("显示卡片")}>
-        <ToggleGrid>
-          {allCards.map((spec) => (
-            <TintToggleRow
-              key={spec.id}
-              name={cardLabel(spec)}
-              tint={spec.tint}
-              on={getPref(spec.visibleKey, spec.visibleDefault)}
-              onChange={(enabled) => toggle(spec, enabled)}
-            />
-          ))}
-        </ToggleGrid>
-      </SettingsSection>
-    );
-  }
-
-  const ctx: CardContext = {
-    usage,
-    range: "all",
-    rangeLabel: rangeLabel("all"),
-    refreshing,
-    previewing,
-    pref: getPref,
-    quotaDetail: detail.payload,
+  const ctx: CardContext | null = usage && {
+    usage, range: "all", rangeLabel: rangeLabel("all"), refreshing, previewing, pref: getPref, quotaDetail: detail.payload,
   };
-  const detected = allCards.filter((spec) => safeActive(spec, ctx));
-  const other = allCards.filter((spec) => !safeActive(spec, ctx));
+  const detected = ctx ? allCards.filter((spec) => safeActive(spec, ctx)) : [];
   const q = query.trim().toLowerCase();
-  const filteredOther = q
-    ? other.filter((spec) => cardLabel(spec).toLowerCase().includes(q) || spec.id.toLowerCase().includes(q))
-    : other;
+  const matches = allCards.filter((spec) => cardLabel(spec).toLowerCase().includes(q) || spec.id.toLowerCase().includes(q));
+  const other = allCards.filter((spec) => !detected.includes(spec));
+  const renderTools = (cards: CardSpec[]) => (
+    <ToggleGrid>
+      {cards.map((spec) => <TintToggleRow key={spec.id} name={cardLabel(spec)} tint={spec.tint}
+        on={getPref(spec.visibleKey, spec.visibleDefault)} onChange={(enabled) => toggle(spec, enabled)} />)}
+    </ToggleGrid>
+  );
 
   return (
-    <SettingsSection icon="square.grid.2x2" title={L("显示卡片")}>
-      <div className="st-sub-label">{L("本机已检测到 (%@)", detected.length)}</div>
-      {detected.length > 0 ? (
-        <ToggleGrid>
-          {detected.map((spec) => (
-            <TintToggleRow
-              key={spec.id}
-              name={cardLabel(spec)}
-              tint={spec.tint}
-              on={getPref(spec.visibleKey, spec.visibleDefault)}
-              onChange={(enabled) => toggle(spec, enabled)}
-            />
-          ))}
-        </ToggleGrid>
-      ) : (
-        <Note>{L("暂未检测到本地工具日志，可在下方展开启用或等待采集完成。")}</Note>
-      )}
-      {other.length > 0 && (
-        <details className="st-more-tools">
-          <summary>{L("其余支持的工具 (%@)", other.length)}</summary>
-          <div className="st-more-body">
-            <input
-              type="search"
-              className="st-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={L("搜索其余支持的工具…")}
-              aria-label={L("搜索其余支持的工具…")}
-              style={{ fontSize: fs(10) }}
-            />
-            {filteredOther.length > 0 ? (
-              <ToggleGrid>
-                {filteredOther.map((spec) => (
-                  <TintToggleRow
-                    key={spec.id}
-                    name={cardLabel(spec)}
-                    tint={spec.tint}
-                    on={getPref(spec.visibleKey, spec.visibleDefault)}
-                    onChange={(enabled) => toggle(spec, enabled)}
-                  />
-                ))}
-              </ToggleGrid>
-            ) : (
-              <Note>{L("无匹配的工具卡片")}</Note>
-            )}
-          </div>
-        </details>
-      )}
+    <SettingsSection icon="square.grid.2x2" title={L("管理工具")}>
+      <Note>{L("勾选想查看的工具。读到用量或额度后，它们会出现在概览中。")}</Note>
+      <input type="search" className="st-input" value={query} onChange={(event) => setQuery(event.target.value)}
+        placeholder={L("搜索全部工具")} aria-label={L("搜索全部工具")} />
+      {q ? (matches.length ? renderTools(matches) : <Note>{L("没有匹配的工具")}</Note>) : <>
+        {detected.length > 0 && <>
+          <div className="st-sub-label">{L("本机已检测到 (%@)", detected.length)}</div>
+          {renderTools(detected)}
+        </>}
+        {other.length > 0 && <details className="st-more-tools" open={detected.length === 0}>
+          <summary>{detected.length ? L("其余支持的工具 (%@)", other.length) : L("支持的工具 (%@)", other.length)}</summary>
+          <div className="st-more-body">{renderTools(other)}</div>
+        </details>}
+      </>}
     </SettingsSection>
   );
 }
@@ -254,50 +202,31 @@ function NotificationSection() {
     <SettingsSection icon="bell" title={L("系统通知提醒")}>
       <ToggleRow
         title={L("低额度预警系统通知")}
+        help={L("剩余额度降至预警值时提醒你。可在「胶囊与托盘」中调整预警百分比。")}
         on={notifyLowQuotaEnabled()}
         onChange={setNotifyLowQuotaEnabled}
       />
       <ToggleRow
         title={L("额度满血恢复系统通知")}
+        help={L("额度曾触发低额条件，随后从低位回升到 95% 或以上时提醒你。无需等到 100%。")}
         on={notifyQuotaResetEnabled()}
         onChange={setNotifyQuotaResetEnabled}
       />
-      <Note>{L("跨过设定低额度阈值或重置满额后，发送系统原生桌面通知；同一重置周期内不重复打扰。")}</Note>
+      <Note>{L("首次读到额度时只记录数值。之后符合条件时，才会通过系统发送提醒。")}</Note>
     </SettingsSection>
   );
 }
 
 function AppearanceSection() {
   const fontSize = getPref<string>(FONT_SIZE_KEY, "small") === "large" ? "large" : "small";
-  const themeMode = selectedThemeMode();
   return (
     <SettingsSection icon="textformat.size" title={L("外观与语言")}>
       <StackedValue title={L("主题配色")}>
-        <Segmented<ThemeMode>
-          label={L("主题配色")}
-          value={themeMode}
-          onChange={setThemeMode}
-          options={[
-            { value: "dark", label: L("深色") },
-            { value: "light", label: L("浅色") },
-            { value: "system", label: L("跟随系统") },
-          ]}
-        />
+        <SchemePicker />
       </StackedValue>
       <StackedValue title={L("语言")}>
-        <select
-          className="st-select"
-          aria-label={L("语言")}
-          value={selectedLanguage()}
-          onChange={(event) => setLanguage(event.target.value as LangSetting)}
-          style={{ fontSize: fs(10) }}
-        >
-          {LANGUAGE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label()}
-            </option>
-          ))}
-        </select>
+        <Picker<LangSetting> className="st-select" label={L("语言")} value={selectedLanguage()} onChange={setLanguage}
+          options={LANGUAGE_OPTIONS.map((option) => ({ value: option.value, label: option.label() }))} />
       </StackedValue>
       <StackedValue title={L("字体大小")}>
         <Segmented
@@ -435,7 +364,8 @@ export function TrayQuotaSection() {
       </StackedValue>
 
       {mac && (
-        <StackedValue title={L("菜单栏信息量")}>
+        <StackedValue title={L("菜单栏信息量")}
+          help={L("单项最多显示一个读数，双项最多显示两个。显示额度时，剩余比例较低的排在前面。仅图标会隐藏数字。")}>
           <Segmented<TrayDensity>
             label={L("菜单栏信息量")}
             value={density}
@@ -462,7 +392,8 @@ export function TrayQuotaSection() {
       </StackedValue>
       {content === "tokens" ? (
         <>
-          <StackedValue title={L("用量范围")}>
+          <StackedValue title={L("用量范围")}
+            help={L("今日从本地午夜开始统计。本周期按各工具当前的额度周期统计，无法确定周期时显示「—」。")}>
             <Segmented
               label={L("用量范围")}
               value={tokenPeriod()}
@@ -548,10 +479,11 @@ function SystemSection() {
   );
 }
 
-export type SettingsTab = "general" | "hud" | "tools" | "system";
+export type SettingsTab = "general" | "themes" | "hud" | "tools" | "system";
 
 const TAB_ITEMS: { id: SettingsTab; icon: string; label: () => string }[] = [
   { id: "general", icon: "textformat.size", label: () => L("常规与外观") },
+  { id: "themes", icon: "palette", label: () => L("特效主题") },
   { id: "hud", icon: "panel.top", label: () => L("胶囊与托盘") },
   { id: "tools", icon: "square.grid.2x2", label: () => L("工具与额度") },
   { id: "system", icon: "gearshape.2", label: () => L("更新与诊断") },
@@ -559,18 +491,15 @@ const TAB_ITEMS: { id: SettingsTab; icon: string; label: () => string }[] = [
 
 export default function SettingsPage({
   onClose,
-  initialTab = "general",
+  tab,
+  onTabChange,
 }: {
   onClose?: () => void;
-  initialTab?: SettingsTab;
-} = {}) {
+  tab: SettingsTab;
+  onTabChange: (tab: SettingsTab) => void;
+}) {
   usePrefsVersion();
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   const onTabKeyDown = (event: React.KeyboardEvent, index: number) => {
     let nextIndex = -1;
@@ -580,7 +509,7 @@ export default function SettingsPage({
     else if (event.key === "End") nextIndex = TAB_ITEMS.length - 1;
     if (nextIndex < 0) return;
     event.preventDefault();
-    setTab(TAB_ITEMS[nextIndex].id);
+    onTabChange(TAB_ITEMS[nextIndex].id);
     tabRefs.current[nextIndex]?.focus();
   };
 
@@ -603,7 +532,7 @@ export default function SettingsPage({
               aria-selected={active}
               tabIndex={active ? 0 : -1}
               className="st-tab"
-              onClick={() => setTab(item.id)}
+              onClick={() => onTabChange(item.id)}
               onKeyDown={(e) => onTabKeyDown(e, idx)}
             >
               <Icon name={item.icon} size={fs(11)} strokeWidth={2.1} />
@@ -620,6 +549,7 @@ export default function SettingsPage({
             <PrivacySection />
           </>
         )}
+        {tab === "themes" && <ThemeGallery />}
         {tab === "hud" && (
           <>
             <HudSettingsSection />
@@ -629,8 +559,14 @@ export default function SettingsPage({
         {tab === "tools" && (
           <>
             <AgentsSection />
-            <ProviderQuotaSection />
-            <PricingSection />
+            <details className="st-more-tools">
+              <summary>{L("连接服务商额度（可选）")}</summary>
+              <ProviderQuotaSection />
+            </details>
+            <details className="st-more-tools">
+              <summary>{L("模型定价")}</summary>
+              <PricingSection />
+            </details>
           </>
         )}
         {tab === "system" && (

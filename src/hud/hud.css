@@ -182,7 +182,7 @@ html, body, #root {
 .hud-dot.critical {
   background: #ef4444;
   box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
-  animation: hud-pulse 1.6s ease-in-out infinite;
+  animation: hud-pulse 1.6s ease-in-out 3;
 }
 .hud-dot.neutral { background: #64748b; }
 
@@ -217,9 +217,9 @@ html, body, #root {
   flex: none;
   color: var(--hud-text-1);
 }
-.hud-pct.healthy { color: #10b981; }
-.hud-pct.warn { color: #f59e0b; }
-.hud-pct.critical { color: #ef4444; }
+.hud-pct.healthy { color: var(--status-healthy); }
+.hud-pct.warn { color: var(--status-warn); }
+.hud-pct.critical { color: var(--status-critical); }
 .hud-pct.stale { opacity: 0.72; }
 
 .hud-reset {

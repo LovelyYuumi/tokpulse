@@ -14,6 +14,7 @@ import {
   Stethoscope,
   type LucideIcon,
 } from "lucide-react";
+import { HelpLabel } from "../../ui/Tooltip";
 import { Icon } from "../../ui/Icon";
 import { fill, fs, gradient, rgba, T, type RGB } from "../../ui/theme";
 import "./settings.css";
@@ -121,11 +122,13 @@ export function Switch({
 /** 标题 + 开关的一整行（settingsToggleRow）。 */
 export function ToggleRow({
   title,
+  help,
   on,
   onChange,
   disabled = false,
 }: {
   title: string;
+  help?: string;
   on: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
@@ -141,7 +144,7 @@ export function ToggleRow({
         background: fill(0.04),
       }}
     >
-      <span style={{ flex: 1, minWidth: 0, fontSize: fs(11), color: T.primary }}>{title}</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: fs(11), color: T.primary }}><HelpLabel label={title} help={help} /></span>
       <Switch on={on} onChange={onChange} label={title} disabled={disabled} />
     </div>
   );
@@ -237,10 +240,10 @@ export function ToggleGrid({ children }: { children: ReactNode }) {
 }
 
 /** 小标题在上、控件在下（settingsStackedValue）。 */
-export function StackedValue({ title, children }: { title: string; children: ReactNode }) {
+export function StackedValue({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 5, padding: "5px 10px", minWidth: 0 }}>
-      <span style={{ fontSize: fs(10), color: T.tertiary }}>{title}</span>
+      <span style={{ fontSize: fs(10), color: T.tertiary }}><HelpLabel label={title} help={help} /></span>
       {children}
     </div>
   );
