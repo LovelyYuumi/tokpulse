@@ -23,6 +23,12 @@ export function pinnedValues(choice: AttentionChoice) {
   return Array.isArray(choice) ? choice : isPin(choice) ? [choice] : [];
 }
 
+// Hiding a tool suppresses its slot without deleting the saved pin.
+export function visibleAttention(choice: AttentionChoice, visibleIds: ReadonlySet<string>): AttentionChoice {
+  const pins = pinnedValues(choice);
+  return pins.length ? attentionChoice(pins.filter((pin) => visibleIds.has(pin.split(":")[1]))) : choice;
+}
+
 export function toggleAttention(choice: AttentionChoice, next: string): AttentionChoice {
   if (!isPin(next)) return attentionChoice(next);
   const pins = pinnedValues(choice);
@@ -87,12 +93,13 @@ export function resolveAttention(limits: Limit[], preference: AttentionChoice, a
   const pins = pinnedValues(preference);
   const fixed = pins.length > 0;
   const byPin = new Map(limits.map((item) => ["fixed:" + item.key, item]));
-  const pinned = pins.map((key) => byPin.get(key)).filter((item) => item !== undefined);
+  const slots = pins.map((value) => ({ value, limit: byPin.get(value) }));
+  const pinned = slots.flatMap(({ limit }) => limit ? [limit] : []);
   const missing = pins.filter((key) => !byPin.has(key));
   const preferred = fixed ? pinned[0] : preference === RECENT ? recentLimit(limits, activity) : limits[0];
   const current = temporary ?? preferred ?? limits[0];
-  const multiple = !temporary && pinned.length > 1;
+  const multiple = !temporary && slots.length > 1;
   const others = limits.filter((item) => item !== current && !(multiple && pinned.includes(item)) &&
     (item.window.health === "critical" || item.deadline <= 3600));
-  return { current, preferred, temporary, others, fixed, pinned, missing, multiple };
+  return { current, preferred, temporary, others, fixed, slots, missing, multiple };
 }

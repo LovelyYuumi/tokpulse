@@ -1,3 +1,4 @@
+import { quotaPercent } from "../../lib/quotaPercent";
 // 额度轨迹下面的几块：摘要、空态、每天用了多少额度、最近额度变化、模型活动标记、长跨度每日消耗
 // （Mac 版 QuotaHistoryView 的 quotaCurveSection / dailyTokensSection 及其子视图）。
 import { BarChart3, LineChart } from "lucide-react";
@@ -50,7 +51,7 @@ function QuotaSummaryValue({ title, value, tint }: { title: string; value: numbe
     <VStack gap={3} style={{ flex: "none" }}>
       <span style={{ fontSize: fs(9.5), color: T.tertiary, whiteSpace: "nowrap" }}>{title}</span>
       <span style={{ fontSize: fs(15), fontWeight: 700, fontFamily: ROUNDED, color, whiteSpace: "nowrap" }}>
-        {value === undefined ? "—" : percent1(value)}
+        {quotaPercent(value)}
       </span>
     </VStack>
   );

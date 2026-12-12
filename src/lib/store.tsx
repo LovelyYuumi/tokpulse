@@ -3,7 +3,7 @@ import { call, collectJSON, inTauri } from "./collector";
 import { L } from "./i18n";
 import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
-import { usePrefsVersion } from "./prefs";
+import { getPref, usePrefsVersion } from "./prefs";
 import { newerSnapshot, shouldRefreshOnPopoverOpen, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
 import { loadQuotaHistory, quotaHistoryPoints, subscribeQuotaHistory } from "./quotaHistory";
 import { buildQuotaDailySummary, type QuotaDailySummary } from "../pages/quotaHistory/projection";
@@ -58,6 +58,7 @@ export function UsageProvider({
   const [source, setSource] = useState<SharedUsageState["source"]>("live");
   const [quotaDaily, setQuotaDaily] = useState<QuotaDailySummary | null>(null);
   usePrefsVersion();
+  const geminiEnabled = getPref("showGemini", true);
 
   const date = updatedAt != null ? new Date(updatedAt) : null;
   const stamp = date ? `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : "";
@@ -134,6 +135,28 @@ export function UsageProvider({
         }
       });
   }, [follower, collectorReady]);
+
+  // Only the leader retries. A newer full result or a settings change wins the race.
+  useEffect(() => {
+    const delay = usage?.antigravity?.retry_after;
+    if (follower || !inTauri || !geminiEnabled || !usage || source !== "live" ||
+        typeof delay !== "number" || !Number.isFinite(delay) || delay < 1 || delay > 4) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (inFlight.current || !getPref("showGemini", true)) return;
+      try {
+        const quota = await collectJSON<Usage["antigravity"]>(["--antigravity-only"]);
+        if (cancelled || inFlight.current || !getPref("showGemini", true)) return;
+        setUsage((current) => current === usage ? { ...usage, antigravity: quota } : current);
+      } catch {
+        if (cancelled) return;
+        setUsage((current) => current === usage ? {
+          ...usage, antigravity: { ...usage.antigravity, retry_after: undefined },
+        } : current);
+      }
+    }, delay * 1000);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [follower, geminiEnabled, source, usage]);
 
   useEffect(() => {
     if (!inTauri || follower) return;

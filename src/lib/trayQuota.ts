@@ -1,6 +1,7 @@
+import { quotaPercent } from "./quotaPercent";
 // 托盘的额度来源（Mac 版 MenuBarQuotaSource）：偏好键、默认值、名称与读数和 Mac 版一致。
 // Windows 通过托盘悬停提示展示数值；额度模式下由这些开关选择窗口。
-import { formatRemainingPctInt, orderTrayQuotaItems, readAntigravityQuotaWindow } from "./antigravityQuota";
+import { clampRemainingPct, orderTrayQuotaItems, readAntigravityQuotaWindow } from "./antigravityQuota";
 import { L } from "./i18n";
 import * as Fmt from "./fmt";
 import { summarizeTelemetry } from "../hud/hudMetrics";
@@ -57,8 +58,8 @@ export const trayQuotaEnabled = (source: TrayQuotaSource) => getPref(source.key,
 
 export interface TrayQuotaMetric {
   source: TrayQuotaSource;
-  /** 剩余百分比的整数；窗口已重置、还没读到新数时是「—」。 */
-  value: string;
+  /** 保留原始余量用于排序和水位。重置后等待读数时为空。 */
+  value: number | null;
   stale: boolean;
 }
 
@@ -68,11 +69,11 @@ export function trayQuotaMetrics(usage: Usage): TrayQuotaMetric[] {
   for (const source of TRAY_QUOTA_SOURCES) {
     if (!trayQuotaEnabled(source)) continue;
     const reading = source.reading(usage);
-    if (reading.value == null) continue;
+    if (reading.value == null || !Number.isFinite(reading.value)) continue;
     if (hasResetSinceReading(reading.stale, reading.reset)) {
-      metrics.push({ source, value: "—", stale: true });
+      metrics.push({ source, value: null, stale: true });
     } else {
-      metrics.push({ source, value: String(formatRemainingPctInt(reading.value)), stale: reading.stale });
+      metrics.push({ source, value: clampRemainingPct(reading.value), stale: reading.stale });
     }
   }
   return metrics;
@@ -81,7 +82,7 @@ export function trayQuotaMetrics(usage: Usage): TrayQuotaMetric[] {
 /** 托盘悬停提示：「TokPulse · Antigravity 周 38% · Codex 周 39%」，全关或都没有时只写 TokPulse。 */
 export function trayQuotaTooltip(usage: Usage, detail?: QuotaDetailPayload | null): string {
   if (trayContent() === "tokens") return trayTokenTooltip(usage, detail);
-  const parts = orderTrayQuotaItems(trayQuotaMetrics(usage)).map(({ source, value }) => `${source.label()} ${value === "—" ? value : `${value}%`}`);
+  const parts = orderTrayQuotaItems(trayQuotaMetrics(usage)).map(({ source, value }) => `${source.label()} ${quotaPercent(value)}`);
   return parts.length ? `TokPulse · ${parts.join(" · ")}` : "TokPulse";
 }
 
@@ -90,8 +91,7 @@ export function primaryTrayRemainingPct(usage: Usage | null | undefined): number
   if (!usage) return null;
   const values: number[] = [];
   for (const m of trayQuotaMetrics(usage)) {
-    const n = Number(m.value);
-    if (Number.isFinite(n)) values.push(n);
+    if (m.value != null) values.push(m.value);
   }
   if (values.length) return Math.min(...values);
   return summarizeTelemetry(usage, 20, "today").lowestQuota?.remainingPct ?? null;
@@ -112,7 +112,7 @@ export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | nul
   const metrics = orderTrayQuotaItems(trayQuotaMetrics(usage));
   if (metrics.length) {
     return metrics
-      .map(({ value }) => (value === "—" ? value : `${value}%`))
+      .map(({ value }) => quotaPercent(value))
       .slice(0, limit)
       .join(" · ");
   }

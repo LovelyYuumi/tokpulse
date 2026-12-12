@@ -40,6 +40,8 @@
 #                 inputTokens 含 cached,与 Codex 同口径)
 
 import calendar
+import copy
+import marshal
 import os
 import sys
 import glob
@@ -1290,7 +1292,7 @@ def _scan_shard_payloads(key, value):
     return [(_scan_shard_name(key, payload), payload)]
 
 
-def _read_scan_cache_file():
+def _read_scan_cache_file(only=None):
     """返回 (缓存, 是否需要重写)。清单与旧版单文件都在时取修改时间更新的那个。"""
     directory = _scan_shard_dir()
     manifest_path = os.path.join(directory, _SCAN_SHARD_MANIFEST)
@@ -1308,6 +1310,8 @@ def _read_scan_cache_file():
         cache = dict(manifest.get("meta") or {})
         damaged = False
         for key, names in (manifest.get("shards") or {}).items():
+            if only is not None and key not in only:
+                continue
             try:
                 if isinstance(names, list):
                     items = []
@@ -1441,7 +1445,7 @@ def _load_scan_cache():
 
 
 def _save_scan_cache(cache):
-    prev_keys = cache.pop("_keys", set())
+    prev_keys = cache.get("_keys", set())
     current_keys = {k for k in cache if not k.startswith("_")}
     dirty = cache.pop("_dirty", False) or current_keys != prev_keys
     if not dirty:
@@ -1449,8 +1453,9 @@ def _save_scan_cache(cache):
     cache["v"] = _SCAN_CACHE_VERSION
     try:
         _write_sharded_scan_cache(cache)
+        cache["_keys"] = current_keys
     except Exception:
-        pass
+        cache["_dirty"] = True
 
 
 # ---------- 持久账本(来源快照 + 旧版每日高水位兼容) ----------
@@ -1470,6 +1475,7 @@ _LEDGER_TODAY_FLUSH_INTERVAL = 600
 
 
 def _ledger_mark_dirty(days=None):
+    _LEDGER_CACHE.pop("codex_ranges", None)
     _LEDGER_CACHE["dirty"] = True
     today = date.today().isoformat()
     if days is None or any(day != today for day in days):
@@ -1479,6 +1485,7 @@ def _ledger_mark_dirty(days=None):
 def _load_ledger():
     if _LEDGER_CACHE["data"] is not None:
         return _LEDGER_CACHE["data"]
+    _LEDGER_CACHE.pop("codex_ranges", None)
     _LEDGER_CACHE["data"] = _load_ledger_from_disk()
     return _LEDGER_CACHE["data"]
 
@@ -1565,6 +1572,7 @@ def ledger_flush():
                     # 不然对账每轮都认为这天变了
                     stored[dk] = day
         _save_ledger(fresh)
+        _LEDGER_CACHE.pop("codex_ranges", None)
         _LEDGER_CACHE["data"] = fresh
         _LEDGER_CACHE["dirty"] = False
         _LEDGER_CACHE["urgent"] = False
@@ -3901,19 +3909,11 @@ _REALPATH_MEMO = {}
 
 def _realpath_memo(path):
     """同一轮采集里同一个路径只解析一次：realpath 要沿路径逐级 lstat，几千个会话文件每轮
-    解析两遍就是几万次系统调用。采集器每轮是新进程，不会用到过期的结果。"""
+    解析两遍就是几万次系统调用。每次枚举时清空，防止常驻进程沿用旧的链接目标。"""
     real = _REALPATH_MEMO.get(path)
     if real is None:
         real = _REALPATH_MEMO[path] = os.path.realpath(path)
     return real
-
-
-def _realpath_in_dir(path):
-    """目录的 realpath 复用，文件本身是软链接时才单独解析；结果与 os.path.realpath 相同。"""
-    if os.path.islink(path):
-        return _realpath_memo(path)
-    directory, name = os.path.split(path)
-    return os.path.join(_realpath_memo(directory), name)
 
 
 def _codex_event_cache_path(file_path):
@@ -5176,18 +5176,41 @@ def _codex_rollout_files():
         _path_candidates("TOKEI_CODEX_DIR", CODEX_DIR) +
         _path_candidates("TOKEI_CODEX_ARCHIVED_DIR", CODEX_ARCHIVED_DIR)
     )
-    files = []
+    # One traversal for both formats. Reuse each file's stat for backfill and scanning.
+    import stat
+    files = {}
     seen = set()
+    _REALPATH_MEMO.clear()
     for root in roots:
-        paths = glob.glob(os.path.join(root, "**", "rollout-*.jsonl"), recursive=True)
-        # Codex Desktop compacts old rollouts to zstd ('legacy_to_paginated_v1').
-        paths += glob.glob(os.path.join(root, "**", "rollout-*.jsonl.zst"), recursive=True)
+        paths = []
+        visited = set()
+        for directory, dirs, names in os.walk(root, followlinks=True):
+            real_dir = _realpath_memo(directory)
+            if real_dir in visited:
+                dirs.clear()
+                continue
+            visited.add(real_dir)
+            dirs[:] = [name for name in dirs if not name.startswith(".")]
+            for name in names:
+                normalized = os.path.normcase(name)
+                if normalized.startswith("rollout-") and normalized.endswith((".jsonl", ".jsonl.zst")):
+                    paths.append(os.path.join(directory, name))
         for path in sorted(paths):
-            real = _realpath_in_dir(path)
+            try:
+                st = os.lstat(path)
+                if stat.S_ISLNK(st.st_mode):
+                    real = _realpath_memo(path)
+                    st = os.stat(real)
+                else:
+                    directory, name = os.path.split(path)
+                    real = os.path.join(_realpath_memo(directory), name)
+            except OSError:
+                continue
             key = os.path.normcase(real)
-            if key not in seen and os.path.isfile(real):
+            if key not in seen and stat.S_ISREG(st.st_mode):
                 seen.add(key)
-                files.append(real)
+                files[real] = st
+                _REALPATH_MEMO[real] = real
     return files
 
 
@@ -5281,10 +5304,7 @@ def _codex_perf_backfill_targets(file_cache, paths, now=None):
         entry = file_cache.get(path)
         if not isinstance(entry, dict) or entry.get("perf_v") == _CODEX_PERF_VERSION:
             continue
-        try:
-            st = os.stat(path)
-        except OSError:
-            continue
+        st = paths[path]
         if now - st.st_mtime <= _CODEX_PERF_BACKFILL_DAYS * 86400:
             candidates.append((st.st_mtime, st.st_size, path))
     targets, budget = set(), _CODEX_PERF_BACKFILL_BYTES
@@ -5294,6 +5314,88 @@ def _codex_perf_backfill_targets(file_cache, paths, now=None):
         targets.add(path)   # 第一个文件再大也补，否则超大会话永远轮不到
         budget -= size
     return targets
+
+
+def _codex_accounting_ranges(canonical_fc, bounds, reusable):
+    # Fingerprint only the deduplicated inputs used by _codex_split_sources.
+    # No serialized bytes leave this process. Live quotas are read independently.
+    if reusable:
+        digest = hashlib.sha256()
+        for path, entry in canonical_fc.items():
+            digest.update(marshal.dumps((path, entry.get("session_id"),
+                                         len(entry.get("dedupe_peers") or ()) > 1,
+                                         entry.get("days")), 2))
+        key = (digest.digest(), tuple((k, v.date()) for k, v in bounds.items()))
+        cached = _LEDGER_CACHE.get("codex_ranges")
+        if cached and cached[0] == key:
+            return copy.deepcopy(cached[1])
+
+    B = {k: {"in": 0, "cached": 0, "out": 0, "reason": 0, "cost": 0.0,
+             "sessions": set(), "models": {}}
+         for k in RANGE_KEYS}
+    today_d = bounds["today"].date()
+    yest_d = bounds["yesterday"].date()
+    week_d = bounds["week"].date()
+    lw_start_d = bounds["last_week"].date()
+    lw_end_d = bounds["last_week_end"].date()
+    month_d = bounds["month"].date()
+    year_d = bounds["year"].date()
+
+    # Assembly: per-day → range buckets
+    def _codex_range_keys(d):
+        ks = ["all"]
+        if d == today_d: ks.append("today")
+        if d == yest_d: ks.append("yesterday")
+        if d >= week_d: ks.append("week")
+        if lw_start_d <= d < lw_end_d: ks.append("last_week")
+        if d >= month_d: ks.append("month")
+        if d >= year_d: ks.append("year")
+        return ks
+
+    main_sources, reserve_sources, main_sessions, reserve_sessions = _codex_split_sources(canonical_fc)
+    _codex_migrate_mixed_ledger(main_sources, reserve_sources)
+
+    # Source reconciliation supplies all counters. Retain the live day keys in
+    # their original order for reconciliation and floating-point range assembly.
+    merged_days = ledger_reconcile(
+        "codex", {dk: {} for dk in main_sessions}, main_sources, prepared_sources=True)
+    merged_reserve_days = ledger_reconcile(
+        "codex_reserve", {dk: {} for dk in reserve_sessions}, reserve_sources, prepared_sources=True)
+
+    def _assemble_codex_ranges(target, days, sessions):
+        for dk, day in days.items():
+            try:
+                d = date.fromisoformat(dk)
+            except ValueError:
+                continue
+            for key in _codex_range_keys(d):
+                bucket = target[key]
+                bucket["in"] += day.get("in", 0)
+                bucket["cached"] += day.get("cached", 0)
+                bucket["out"] += day.get("out", 0)
+                bucket["reason"] += day.get("reason", 0)
+                bucket["cost"] += day.get("cost", 0.0)
+                bucket["sessions"].update(sessions.get(dk, ()))
+                for model, usage in (day.get("models") or {}).items():
+                    _add_model_usage(
+                        bucket["models"], model, usage.get("in", 0),
+                        usage.get("out", 0), usage.get("cr", 0),
+                        usage.get("cw", 0), usage.get("reason", 0),
+                        usage.get("cost", 0))
+                if day.get("perf"):
+                    _perf_merge(bucket.setdefault("perf", {}), day["perf"])
+
+    _assemble_codex_ranges(B, merged_days, main_sessions)
+
+    # Reserve is independently attributed down to source, session, day and hour.
+    RB = {k: {"in": 0, "cached": 0, "out": 0, "reason": 0, "cost": 0.0,
+              "sessions": set(), "models": {}}
+          for k in RANGE_KEYS}
+    _assemble_codex_ranges(RB, merged_reserve_days, reserve_sessions)
+
+    if reusable:
+        _LEDGER_CACHE["codex_ranges"] = (key, copy.deepcopy((B, RB)))
+    return B, RB
 
 
 def scan_codex(bounds, cache, local_only=False):
@@ -5306,18 +5408,7 @@ def scan_codex(bounds, cache, local_only=False):
                 fc, cache.get("_pricing_changed_models") or [],
                 cache.get("_pricing_cost_multipliers") or {})):
         cache["_dirty"] = True
-    B = {k: {"in": 0, "cached": 0, "out": 0, "reason": 0, "cost": 0.0,
-             "sessions": set(), "models": {}}
-         for k in RANGE_KEYS}
     rollout_files = _codex_rollout_files()
-    today_d = bounds["today"].date()
-    yest_d = bounds["yesterday"].date()
-    week_d = bounds["week"].date()
-    lw_start_d = bounds["last_week"].date()
-    lw_end_d = bounds["last_week_end"].date()
-    month_d = bounds["month"].date()
-    year_d = bounds["year"].date()
-
     cur_file, cur_mtime = None, -1.0
     stale = set(fc.keys())
     dedupe_paths = set()
@@ -5325,12 +5416,8 @@ def scan_codex(bounds, cache, local_only=False):
     next_checkpoint = _time.monotonic() + _CODEX_SCAN_CHECKPOINT_INTERVAL
     perf_backfill = _codex_perf_backfill_targets(fc, rollout_files)
 
-    for f in rollout_files:
+    for f, st in rollout_files.items():
         stale.discard(f)
-        try:
-            st = os.stat(f)
-        except OSError:
-            continue
         mtime, size = st.st_mtime, st.st_size
         is_zst = f.endswith(".zst")
         try:
@@ -5710,57 +5797,7 @@ def scan_codex(bounds, cache, local_only=False):
         if entry.pop("dedupe_pending", False):
             cache["_dirty"] = True
 
-    # Assembly: per-day → range buckets
-    def _codex_range_keys(d):
-        ks = ["all"]
-        if d == today_d: ks.append("today")
-        if d == yest_d: ks.append("yesterday")
-        if d >= week_d: ks.append("week")
-        if lw_start_d <= d < lw_end_d: ks.append("last_week")
-        if d >= month_d: ks.append("month")
-        if d >= year_d: ks.append("year")
-        return ks
-
-    main_sources, reserve_sources, main_sessions, reserve_sessions = _codex_split_sources(canonical_fc)
-    _codex_migrate_mixed_ledger(main_sources, reserve_sources)
-
-    # Source reconciliation supplies all counters. Retain the live day keys in
-    # their original order for reconciliation and floating-point range assembly.
-    merged_days = ledger_reconcile(
-        "codex", {dk: {} for dk in main_sessions}, main_sources, prepared_sources=True)
-    merged_reserve_days = ledger_reconcile(
-        "codex_reserve", {dk: {} for dk in reserve_sessions}, reserve_sources, prepared_sources=True)
-
-    def _assemble_codex_ranges(target, days, sessions):
-        for dk, day in days.items():
-            try:
-                d = date.fromisoformat(dk)
-            except ValueError:
-                continue
-            for key in _codex_range_keys(d):
-                bucket = target[key]
-                bucket["in"] += day.get("in", 0)
-                bucket["cached"] += day.get("cached", 0)
-                bucket["out"] += day.get("out", 0)
-                bucket["reason"] += day.get("reason", 0)
-                bucket["cost"] += day.get("cost", 0.0)
-                bucket["sessions"].update(sessions.get(dk, ()))
-                for model, usage in (day.get("models") or {}).items():
-                    _add_model_usage(
-                        bucket["models"], model, usage.get("in", 0),
-                        usage.get("out", 0), usage.get("cr", 0),
-                        usage.get("cw", 0), usage.get("reason", 0),
-                        usage.get("cost", 0))
-                if day.get("perf"):
-                    _perf_merge(bucket.setdefault("perf", {}), day["perf"])
-
-    _assemble_codex_ranges(B, merged_days, main_sessions)
-
-    # Reserve is independently attributed down to source, session, day and hour.
-    RB = {k: {"in": 0, "cached": 0, "out": 0, "reason": 0, "cost": 0.0,
-              "sessions": set(), "models": {}}
-          for k in RANGE_KEYS}
-    _assemble_codex_ranges(RB, merged_reserve_days, reserve_sessions)
+    B, RB = _codex_accounting_ranges(canonical_fc, bounds, not cache.get("_dirty"))
 
     # Find latest limits across all cached files
     latest_limits = None; latest_ts = None; plan_type = None
@@ -9424,6 +9461,9 @@ def scan_zai_quota():
 # spawn(30ms+)。扫空后在这段时间内不重扫;90 秒也把新启动 Antigravity 的
 # 发现延迟压在两三个 tick 内。
 _ANTIGRAVITY_SCAN_MISS_TTL = 90
+_ANTIGRAVITY_DIAGNOSTICS = _writable_path("antigravity_diagnostics.json")
+_ag_failures = 0
+_ag_retry_at = 0
 
 
 def _antigravity_extract_flag(command, flag):
@@ -9489,7 +9529,10 @@ def _antigravity_scan_recently_empty(now_epoch=None):
     if empty_at is None:
         return False
     now = int(now_epoch if now_epoch is not None else datetime.now().timestamp())
-    return 0 <= now - int(empty_at) < _ANTIGRAVITY_SCAN_MISS_TTL
+    # A recent outage gets one early retry. Keep the normal negative cache on
+    # machines where Antigravity has never been detected.
+    ttl = _ag_backoff() if _ag_failures else _ANTIGRAVITY_SCAN_MISS_TTL
+    return 0 <= now - int(empty_at) < ttl
 
 
 def _record_antigravity_scan(found, now_epoch=None):
@@ -10056,7 +10099,7 @@ def _normalize_antigravity_quota_summary(payload, updated=None):
                 row["scope"] = "model"
             rows.append(row)
     return {
-        "available": bool(rows),
+        "available": any(row["usage_known"] for row in rows),
         "plan": None, "account": None, "windows": rows, "details": [],
         "source": "antigravity-local",
         "updated": int(updated if updated is not None else datetime.now().timestamp()),
@@ -10079,6 +10122,14 @@ def _antigravity_user_identity(payload):
     return {"plan": plan, "account": account}
 
 
+def _antigravity_has_reading(quota):
+    # Older caches can contain only placeholders, marked as available for five minutes.
+    return bool(quota and quota.get("available") and any(
+        isinstance(row, dict) and row.get("usage_known") is not False
+        and _provider_number(row.get("used_pct")) is not None
+        for row in quota.get("windows") or []))
+
+
 def fetch_antigravity_quota():
     paths = {
         "summary": "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary",
@@ -10089,7 +10140,11 @@ def fetch_antigravity_quota():
         "ideVersion": "unknown", "locale": "en",
     }}
     last_error = None
-    for process in _antigravity_running_processes():
+    fallback = None
+    fallback_endpoint = None
+    processes = _antigravity_running_processes()
+    failure = "no_service" if not processes else "not_ready"
+    for process in processes:
         endpoints = _antigravity_endpoints(process)
         if not endpoints:
             continue
@@ -10097,7 +10152,7 @@ def fetch_antigravity_quota():
             "antigravity", "quota-summary-v4", process.get("pid"),
             process.get("csrf_token"), endpoints)
         cached = _cached_provider_quota("antigravity", marker, _PROVIDER_QUOTA_TTL)
-        if cached:
+        if _antigravity_has_reading(cached):
             return cached
         process_error = None
         for endpoint in endpoints:
@@ -10105,6 +10160,7 @@ def fetch_antigravity_quota():
                 summary_payload = _antigravity_request(
                     endpoint, paths["summary"], {"forceRefresh": True})
                 quota = _normalize_antigravity_quota_summary(summary_payload)
+                failure = "empty"
                 if quota.get("available"):
                     try:
                         identity_payload = _antigravity_request(endpoint, paths["status"], metadata)
@@ -10128,17 +10184,98 @@ def fetch_antigravity_quota():
                     _antigravity_error_priority(process_error)
                     > _antigravity_error_priority(last_error)):
                 last_error = process_error
-        fallback = _cached_provider_quota(
-            "antigravity", marker, _PROVIDER_QUOTA_FALLBACK_TTL, stale=True)
-        if fallback:
+        # A stale result from one instance must not mask a live one from another.
+        if fallback is None:
+            previous = _cached_provider_quota(
+                "antigravity", marker, _PROVIDER_QUOTA_FALLBACK_TTL, stale=True)
+            if _antigravity_has_reading(previous) and previous.get("account"):
+                fallback = previous
+                fallback_endpoint = endpoints[0]
+    if last_error and _antigravity_error_priority(last_error) >= 3:
+        raise last_error
+    if fallback is not None:
+        # A running instance can switch accounts without changing its process marker.
+        try:
+            identity = _antigravity_user_identity(
+                _antigravity_request(fallback_endpoint, paths["status"], metadata))
+        except Exception:
+            identity = {}
+        if identity.get("account") == fallback["account"]:
+            fallback["failure"] = _ag_failure_kind(last_error)
+            fallback["account_verified"] = True
             return fallback
     if last_error:
         raise last_error
-    return {}
+    return {"failure": failure}
+
+
+def _ag_failure_kind(error):
+    if error is None:
+        return "empty"
+    priority = _antigravity_error_priority(error)
+    return "auth" if priority >= 3 else "timeout" if priority == 2 else "request"
+
+
+def _ag_diagnostic(kind, elapsed_ms):
+    # Never persist exception text, request details, account labels or readings.
+    try:
+        rows = _load_json(_ANTIGRAVITY_DIAGNOSTICS, [])
+        if not isinstance(rows, list):
+            rows = []
+        rows.append({"at": int(_time.time()), "kind": kind, "ms": elapsed_ms})
+        _atomic_write_json(_ANTIGRAVITY_DIAGNOSTICS, rows[-16:])
+    except OSError:
+        pass
+
+
+def _ag_unavailable(previous, kind):
+    # Only window IDs survive an unverified account or missing process.
+    known = [row["id"] for row in (previous or {}).get("windows", [])
+             if isinstance(row, dict) and row.get("usage_known") is not False
+             and str(row.get("id", "")).startswith("antigravity-")]
+    return {"available": False, "known_windows": known, "failure": kind}
+
+
+def _ag_backoff():
+    return (4, 30, 60, 90)[min(_ag_failures - 1, 3)]
 
 
 def scan_antigravity_quota():
-    return fetch_antigravity_quota() if _provider_quota_enabled("antigravity") else {}
+    global _ag_failures, _ag_retry_at
+    if not _provider_quota_enabled("antigravity"):
+        _ag_failures = _ag_retry_at = 0
+        return {}
+    start = _time.monotonic()
+    if start < _ag_retry_at:
+        waiting = _ag_unavailable(_latest_cached_provider_quota(
+            "antigravity", _PROVIDER_QUOTA_FALLBACK_TTL), "waiting")
+        if _ag_failures == 1:
+            waiting["retry_after"] = math.ceil(_ag_retry_at - start)
+        return waiting
+    try:
+        quota = fetch_antigravity_quota()
+        kind = quota.get("failure", "unavailable")
+    except Exception as error:
+        quota, kind = {}, _ag_failure_kind(error)
+    elapsed = round((_time.monotonic() - start) * 1000)
+    if quota.get("available") and not quota.get("stale"):
+        if _ag_failures:
+            _ag_diagnostic("recovered", elapsed)
+        _ag_failures = _ag_retry_at = 0
+        return quota
+    if not quota.get("available"):
+        previous = _latest_cached_provider_quota("antigravity", _PROVIDER_QUOTA_FALLBACK_TTL)
+        if not previous and kind in ("unavailable", "no_service"):
+            _ag_failures = _ag_retry_at = 0
+            return {}
+        quota = _ag_unavailable(previous, kind)
+    _ag_failures += 1
+    _ag_diagnostic(kind, elapsed)
+    delay = _ag_backoff()
+    _ag_retry_at = _time.monotonic() + delay
+    if _ag_failures == 1:
+        quota["retry_after"] = delay
+    return quota
 
 
 # ---------- Devin（桌面端保存的套餐）----------
@@ -17802,7 +17939,7 @@ def scan_claude_plan():
 
 
 @_with_scan_cache_lock
-def compute(local_only=False):
+def compute(local_only=False, detail_index=None):
     bounds = range_bounds()
     cache = _load_scan_cache()
     errors = {}
@@ -18194,6 +18331,13 @@ def compute(local_only=False):
         result["_errors"] = errors
     _recalc_costs(result)
     _record_local_quota_readings(result)
+    if detail_index is not None and not cache.get("_dirty"):
+        # Retain only the index needed to select cycle events, never the logs or model counters.
+        fields = ("event_count", "canonical", "first_event_ts", "last_event_ts",
+                  "dedupe_peers", "drop_count")
+        detail_index.update({path: {key: row.get(key) for key in fields}
+                             for path, row in cache.get("codex", {}).items()
+                             if isinstance(row, dict) and row.get("canonical") and row.get("event_count")})
     return result
 
 
@@ -18421,8 +18565,47 @@ def _pricing_metadata():
             "official_count": official.get("count", 0)}
 
 
+_detail_snapshot = None
+
+
+def _detail_context():
+    try:
+        stat = os.stat(_TOKEI_CONFIG)
+        return (date.today(), stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return (date.today(),)
+
+
+def main_antigravity():
+    quota = scan_antigravity_quota()
+    if quota.get("available") and not quota.get("stale"):
+        _record_local_quota_readings({"antigravity": quota})
+    if _detail_snapshot:
+        _detail_snapshot[2]["antigravity"] = _detail_quota(quota)
+    print(json.dumps(quota, ensure_ascii=False))
+
+
+def _detail_quota(quota):
+    return {key: quota.get(key) for key in ("available", "stale", "windows")}
+
+
 def main_json():
-    d = compute(local_only="--local-only" in sys.argv)
+    global _detail_snapshot
+    _detail_snapshot = None
+    context = _detail_context()
+    local = "--local-only" in sys.argv
+    index = {} if not local and "--no-sync-snapshot" in sys.argv else None
+    d = compute(local_only=local, detail_index=index)
+    if index is not None:
+        # The panel requests cycle details immediately after a full refresh.
+        # Retain only the fields read by _quota_tool_reading, never identities or logs.
+        payload = {tool: {key: d[tool].get(key) for key in fields} for tool, fields in (
+            ("claude", ("q7", "q7_stale", "q7_reset", "q_updated")),
+            ("codex", ("pw", "pw_stale", "rw", "q_updated")),
+            ("grok", ("pct", "stale", "window", "reset", "q_updated")),
+        )}
+        payload["antigravity"] = _detail_quota(d.get("antigravity") or {})
+        _detail_snapshot = (_time.monotonic(), context, payload, index)
     d["_pricing"] = _pricing_metadata()
     print(json.dumps(d, ensure_ascii=False))
     if "--no-sync-snapshot" not in sys.argv:
@@ -21179,6 +21362,11 @@ def _quota_cycle_specs(payload, devices, peer_anchors, now):
 
 
 def _recent_quota_detail_payload():
+    if _detail_snapshot:
+        at, context, payload, _ = _detail_snapshot
+        if 0 <= _time.monotonic() - at <= 15 and context == _detail_context():
+            return payload
+        return None
     path = os.path.join(HOME, ".tokei", "last_usage.json")
     try:
         with open(path, encoding="utf-8") as f:
@@ -21200,10 +21388,21 @@ def _quota_detail_payload():
 
 
 def _quota_detail_inputs():
-    cache = _load_scan_cache()
-    payload = None if cache.get("_dirty") else _recent_quota_detail_payload()
-    if payload is not None:
-        return payload, cache
+    global _detail_snapshot
+    payload = _recent_quota_detail_payload()
+    snapshot, _detail_snapshot = _detail_snapshot, None
+    if payload is not None and snapshot:
+        try:
+            cache, damaged = _read_scan_cache_file(only={"claude", "gemini"})
+            if not damaged and cache.get("v") == _SCAN_CACHE_VERSION:
+                cache["codex"] = snapshot[3]
+                return payload, cache
+        except (OSError, ValueError, TypeError):
+            pass
+    elif payload is not None:
+        cache = _load_scan_cache()
+        if not cache.get("_dirty"):
+            return payload, cache
     return compute(), _load_scan_cache()
 
 
@@ -21594,6 +21793,8 @@ if __name__ == "__main__":
         sys.exit(update_unknown())
     if "--dashboard" in sys.argv:
         dashboard()
+    elif sys.argv[1:] == ["--antigravity-only"]:
+        main_antigravity()
     elif "--quota-detail" in sys.argv:
         quota_detail()
     elif "--daily-costs" in sys.argv:

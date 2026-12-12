@@ -15,9 +15,9 @@
 .quick-actions > div { padding: 12px; }
 .quick-actions header, .quick-row { display: flex; align-items: center; gap: 12px; padding: 10px; }
 .quick-actions header { justify-content: space-between; padding-block: 4px 10px; }
-.quick-actions h2 { margin: 0; font-size: 16px; }
+.quick-actions h2 { margin: 0; font-size: var(--type-title); }
 .quick-actions hr { border: 0; height: 1px; background: var(--border-subtle); margin: 6px 10px; }
-.quick-actions p { margin: 4px 10px; color: var(--text-secondary); font-size: 12px; }
+.quick-actions p { margin: 4px 10px; color: var(--text-secondary); font-size: var(--type-body); }
 .quick-row {
   width: 100%;
   min-height: 44px;
@@ -26,12 +26,12 @@
   border-radius: 9px;
   color: var(--text-secondary);
   background: transparent;
-  font: 500 13px var(--sans);
+  font: 500 var(--type-label) var(--sans);
   text-align: start;
 }
 .quick-row:hover { background: var(--accent-soft); }
 .quick-row span { flex: 1; color: var(--text-primary); }
-.quick-row small { display: block; color: var(--text-secondary); font-size: 11px; margin-top: 3px; }
+.quick-row small { display: block; color: var(--text-secondary); font-size: var(--type-caption); margin-top: 3px; }
 .quick-row[data-danger=true]:hover, .quick-row[data-danger=true]:hover span { color: var(--status-critical); }
 .quick-row i { width: 30px; height: 18px; border-radius: 12px; background: var(--border-strong); padding: 3px; }
 .quick-row i::after { content: ""; display: block; border-radius: 50%; width: 12px; height: 12px; background: var(--text-primary); }

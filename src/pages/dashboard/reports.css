@@ -5,8 +5,8 @@
   font-variant-numeric: tabular-nums;
 }
 .report-page h1, .report-page h2, .report-page dl, .report-page dd, .report-page p { margin: 0; }
-.report-page h1 { font-size: 21px; margin-right: auto; letter-spacing: -.02em; }
-.report-page h2 { color: var(--text-primary); font-size: 14px; }
+.report-page h1 { font-size: calc(21px * var(--ui-scale)); margin-right: auto; letter-spacing: -.02em; }
+.report-page h2 { color: var(--text-primary); font-size: var(--type-heading); }
 .report-head, .cost-chart header, .cost-ranking header {
   display: flex;
   align-items: center;
@@ -14,8 +14,8 @@
   gap: 10px;
 }
 .report-head .view-switch { flex-wrap: wrap; }
-.report-head .view-switch-btn { font-size: 12px; }
-.report-note { display: block; color: var(--text-secondary); font-size: 11.5px; line-height: 1.7; }
+.report-head .view-switch-btn { font-size: var(--type-body); }
+.report-note { display: block; color: var(--text-secondary); font-size: var(--type-detail); line-height: 1.7; }
 .cost-chart, .cost-ranking, .annual-detail, .annual-poster {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
@@ -34,7 +34,7 @@
 .cost-metrics dt, .annual-detail dt { color: var(--text-secondary); }
 .cost-metrics dd { font: 700 clamp(20px, 4cqi, 32px)/1.4 var(--display); overflow-wrap: anywhere; }
 .cost-metrics > :first-child dd { color: var(--accent); }
-.cost-chart header, .cost-ranking header { color: var(--text-secondary); font-size: 11px; min-height: 28px; }
+.cost-chart header, .cost-ranking header { color: var(--text-secondary); font-size: var(--type-caption); min-height: 28px; }
 .cost-chart h2, .cost-ranking h2 { margin-right: auto; }
 .report-page button:disabled { cursor: default; opacity: .5; }
 .cost-bars {
@@ -61,7 +61,7 @@
 .cost-bars button span {
   position: absolute;
   top: calc(100% + 6px);
-  font-size: 10px;
+  font-size: var(--type-micro);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -88,7 +88,7 @@
 .cost-ranking { padding: 14px 18px 18px; display: grid; align-content: start; gap: 13px; color: var(--text-secondary); }
 .cost-rank { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
 .cost-rank span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--text-primary); }
-.cost-rank b { font: 600 12px var(--mono); }
+.cost-rank b { font: 600 var(--type-body) var(--mono); }
 .cost-rank div { height: 4px; background: var(--border-subtle); grid-column: 1/-1; border-radius: 4px; }
 .cost-rank i { display: block; background: var(--report-blue); height: 100%; border-radius: inherit; }
 .cost-ranking:last-child .cost-rank i { background: var(--report-violet); }
@@ -96,7 +96,7 @@
 .annual-layout { display: grid; grid-template-columns: minmax(0, 1.33fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .annual-poster { width: 100%; height: auto; max-width: 560px; justify-self: center; border-color: var(--border-strong); }
 .annual-detail { display: grid; gap: 16px; padding: clamp(16px, 2.5cqi, 26px); }
-.month-bars { display: flex; gap: 6px; font-size: 10px; color: var(--text-tertiary); }
+.month-bars { display: flex; gap: 6px; font-size: var(--type-micro); color: var(--text-tertiary); }
 .month-bars div { flex: 1; text-align: center; }
 .month-bars span { display: flex; align-items: end; height: 90px; margin-bottom: 5px; background: var(--border-subtle); border-radius: 4px; }
 .month-bars i[data-peak=true] { background: var(--report-blue); opacity: 1; }
@@ -108,7 +108,7 @@
   align-items: center;
   justify-content: center;
   padding: 11px;
-  font-size: 13px;
+  font-size: var(--type-label);
   font-weight: 700;
   background: var(--accent);
   color: var(--bg-panel-inset);
@@ -119,6 +119,6 @@
 .copy-poster:hover { filter: brightness(1.08); }
 @container (max-width: 660px) {
   .annual-layout, .rankings { grid-template-columns: minmax(0, 1fr); }
-  .report-head .view-switch-btn { font-size: 11px; padding-inline: 7px; }
+  .report-head .view-switch-btn { font-size: var(--type-caption); padding-inline: 7px; }
   .cost-chart { padding: 14px; }
 }

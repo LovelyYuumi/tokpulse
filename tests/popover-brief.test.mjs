@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { quotaPaces } from "../src/lib/quotaForecast.ts";
-import { quotaOverview, startView, topContributors, usageChange, usageReading } from "../src/popover/brief.ts";
+import { quotaOverview, startView, popoverHeight, topContributors, usageChange, usageReading } from "../src/popover/brief.ts";
 
 const now = 1_800_000_000;
 const windowAt = (id, remainingPct, reset = now + 3600) => ({ id, remainingPct, reset, stale: false });
 const pace = (remaining, perHour) => ({ remaining, perHour, at: now, minutes: 30 });
 const tools = (windows) => [{ id: "cli", windows }];
+
+test("popover details grow to the next grid row, cap long lists, and shrink after collapse", () => {
+  const frame = 182;
+  assert.equal(popoverHeight(frame, 408), 590);
+  assert.equal(popoverHeight(frame, 548), 736);
+  assert.equal(popoverHeight(frame, 554), 736);
+  assert.equal(popoverHeight(frame, 555), 744);
+  assert.equal(popoverHeight(frame, 3000), 752);
+  assert.equal(popoverHeight(frame, 240), 590);
+});
 
 test("empty and soonest depletion lead, and a near reset wins over extrapolation", () => {
   const limits = quotaOverview(tools([

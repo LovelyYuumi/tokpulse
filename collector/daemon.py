@@ -59,6 +59,9 @@ def _dispatch(module, args: list[str]) -> int:
     if "--dashboard" in args:
         module.dashboard()
         return 0
+    if args == ["--antigravity-only"]:
+        module.main_antigravity()
+        return 0
     if "--quota-detail" in args:
         module.quota_detail()
         return 0

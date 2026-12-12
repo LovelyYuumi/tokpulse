@@ -1,3 +1,4 @@
+import { quotaPercent } from "../lib/quotaPercent";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { classifyHealth } from "../hud/hudMetrics";
 import * as Fmt from "../lib/fmt";
@@ -7,21 +8,14 @@ import { quotaResetElapsed } from "../lib/quotaFocus";
 import type { PerfStat } from "../lib/types";
 import { Icon } from "./Icon";
 import { TipWrap } from "./Tooltip";
-import { CARD_RADIUS, fs, gradient, rgba, T, Theme, type RGB } from "./theme";
+import { fs, gradient, rgba, T, Theme, type RGB } from "./theme";
 
 const MONO = "var(--mono)";
 const DISPLAY = "var(--display)";
 
 export function Card({ tint, children }: { tint: RGB; children: ReactNode }) {
   return (
-    <div
-      className="card glass-card"
-      style={{
-        borderRadius: CARD_RADIUS,
-        border: "1px solid var(--border-subtle)",
-        background: "var(--bg-panel)",
-      }}
-    >
+    <div className="card glass-card">
       <span
         aria-hidden="true"
         style={{
@@ -38,8 +32,8 @@ export function Card({ tint, children }: { tint: RGB; children: ReactNode }) {
   );
 }
 
-export function VStack({ gap = 11, children, style }: { gap?: number; children: ReactNode; style?: CSSProperties }) {
-  return <div style={{ display: "flex", flexDirection: "column", gap, minWidth: 0, ...style }}>{children}</div>;
+export function VStack({ gap, children, style }: { gap?: number; children: ReactNode; style?: CSSProperties }) {
+  return <div style={{ display: "flex", flexDirection: "column", gap: gap ?? "var(--stack-gap, 11px)", minWidth: 0, ...style }}>{children}</div>;
 }
 
 export function HStack({
@@ -296,8 +290,7 @@ export function hasResetSinceReading(stale: boolean, reset?: number | null, now 
 }
 
 export function remainingLabel(remaining: number): string {
-  const clamped = Math.min(100, Math.max(0, remaining));
-  return clamped < 0.5 ? L("已用尽") : `${Math.round(clamped)}%`;
+  return remaining === 0 ? L("已用尽") : quotaPercent(remaining);
 }
 
 export function QuotaRow({

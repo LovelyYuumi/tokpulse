@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendPulseSample, buildHudCycleItems, classifyHealth, extractHudTools, summarizeTelemetry } from "../src/hud/hudMetrics.ts";
+import { buildHudCycleItems, classifyHealth, extractHudTools, summarizeTelemetry } from "../src/hud/hudMetrics.ts";
 
 test("classifyHealth handles healthy, warn, critical, and stale", () => {
   assert.equal(classifyHealth(82, false, 20), "healthy");
@@ -134,14 +134,6 @@ test("Provider quota tools (Cursor) appear with exact paired window reset", () =
   assert.equal(tools[0].health, "critical");
   assert.equal(tools[0].quotaLabel, "Monthly");
   assert.equal(tools[0].reset, resetB);
-});
-
-test("appendPulseSample caps buffer length", () => {
-  let buf = [];
-  for (let i = 1; i <= 20; i++) buf = appendPulseSample(buf, i, 16);
-  assert.equal(buf.length, 16);
-  assert.equal(buf[0], 5);
-  assert.equal(buf[15], 20);
 });
 
 test("buildHudCycleItems expands every quota window across tools and filters 100% when skipFull=true", () => {

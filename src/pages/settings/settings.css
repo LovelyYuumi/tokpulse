@@ -162,7 +162,7 @@
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--type-body);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -202,7 +202,7 @@
 }
 
 .st-sub-label {
-  font-size: 10.5px;
+  font-size: var(--type-note);
   font-weight: 600;
   color: var(--text-tertiary);
   padding: 2px 2px 0;
@@ -221,7 +221,7 @@
   align-items: center;
   gap: 7px;
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: var(--type-caption);
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
@@ -277,7 +277,7 @@
 }
 
 .st-tray-preview-lbl {
-  font-size: 10px;
+  font-size: var(--type-micro);
   font-weight: 600;
   color: var(--text-tertiary);
 }
@@ -295,7 +295,7 @@
 
 .st-tray-pill-txt {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--type-detail);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -324,7 +324,7 @@
   border: 1px solid var(--border-subtle);
   background: rgb(var(--fg-rgb) / 0.04);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--type-micro);
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
@@ -362,7 +362,7 @@
   border: 1px solid var(--border-subtle);
   background: rgb(var(--fg-rgb) / 0.04);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: var(--type-micro);
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;

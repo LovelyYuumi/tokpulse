@@ -58,3 +58,24 @@ class QuotaCycleTests(unittest.TestCase):
             payload["codex"]["rw"] = end - 86400
             self.assertIsNone(self.mod.build_quota_detail()["cycles"][0]["used_pct"])
             self.assertEqual(anchors["codex"][0]["max_used"], 43)
+
+    def test_detail_snapshot_is_single_use_and_skips_duplicate_compute(self):
+        mod = self.mod
+        payload = {"codex": {"pw": 18}}
+        index = {"file": {"canonical": True}}
+        with patch.object(mod, "_detail_snapshot", (time.monotonic(), mod._detail_context(), payload, index)), \
+             patch.object(mod, "_read_scan_cache_file", return_value=({"v": mod._SCAN_CACHE_VERSION}, False)), \
+             patch.object(mod, "compute", side_effect=AssertionError("duplicate scan")):
+            result, cache = mod._quota_detail_inputs()
+            self.assertEqual(result, payload)
+            self.assertEqual(cache["codex"], index)
+            self.assertIsNone(mod._detail_snapshot)
+
+    def test_expiry_or_config_changes_invalidate_detail_snapshot(self):
+        mod = self.mod
+        for age, context in [(16, mod._detail_context()), (1, ("different",))]:
+            with patch.object(mod, "_detail_snapshot", (time.monotonic() - age, context, {}, {})), \
+                 patch.object(mod, "_load_scan_cache", return_value={}), \
+                 patch.object(mod, "compute", return_value={"new": True}) as scan:
+                self.assertEqual(mod._quota_detail_inputs(), ({"new": True}, {}))
+                scan.assert_called_once()

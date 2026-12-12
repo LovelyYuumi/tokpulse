@@ -27,7 +27,6 @@
 .tool-line small { color: var(--text-secondary); font-size: .88em; }
 .tool-name, .tool-expand, .tool-remaining { display: flex; gap: 6px; min-width: 0; align-items: center; }
 .tool-name b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 1.08em; font-weight: 590; }
-.tool-name i { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-right: 3px; }
 .tool-volume { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; font-weight: 600; gap: 5px 8px; }
 .tool-volume small { font-weight: 450; }
 .tool-share { width: 100%; height: 4px; border-radius: 4px; background: var(--border-subtle); }
@@ -46,7 +45,7 @@
   .tool-line { grid-template-columns: minmax(0, 1.25fr) 1fr 1fr 5.7em; }
   .tool-price { display: none; }
   .tool-name { gap: 4px; }
-  .tool-name i { margin: 0; }
+  .tool-name .tool-mark { display: none; }
   .tool-volume { gap: 5px; }
   .tool-drawer { padding: 6px; }
 }

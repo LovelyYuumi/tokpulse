@@ -1,12 +1,15 @@
+import { quotaPercent } from "../lib/quotaPercent";
 import { useId, useState } from "react";
 import type { CardSummary } from "../lib/cardSummary";
 import * as Fmt from "../lib/fmt";
 import { L } from "../lib/i18n";
 import { formatToolQuotaHeading } from "../lib/quotaLabel";
 import { openMainWindow } from "../lib/surface";
-import { usePref } from "../lib/prefs";
+import { getPref, setPref } from "../lib/prefs";
+import { useUsageStore } from "../lib/store";
 import { ATTENTION_KEY, RECENT, SMART, attentionChoice, resolveAttention, toggleAttention, type Activity, type AttentionChoice } from "./attention";
 import { Picker, type PickerOption } from "../ui/Picker";
+import type { Recovery, LastReading } from "./antigravity";
 import { QuotaArt } from "./QuotaArt";
 import { HelpLabel } from "../ui/Tooltip";
 import { Icon } from "../ui/Icon";
@@ -21,7 +24,7 @@ function timeLabel(seconds: number) {
   return [date.getHours(), date.getMinutes()].map((v) => String(v).padStart(2, "0")).join(":");
 }
 
-function pct(n: number) {
+function usagePercent(n: number) {
   return n > 0 && n < .1 ? "<0.1%" : Math.round(n * 10) / 10 + "%";
 }
 
@@ -72,10 +75,10 @@ function Trend({ limit }: { limit: Limit }) {
       <div className="brief-chart-caption">
         <span>{L("剩余走势")}</span>
         <b>{hover == null ? L("近 %@ 分钟下降 %@ 个百分点", Math.round((end - start) / 60), +((first - last).toFixed(1))) :
-          `${timeLabel(at)}　${pct(value)}`}</b>
+          `${timeLabel(at)}　${quotaPercent(value)}`}</b>
       </div>
       <svg viewBox="0 0 360 94" preserveAspectRatio="none" role="img"
-        aria-label={L("剩余额度从 %@ 变为 %@", pct(first), pct(last))}
+        aria-label={L("剩余额度从 %@ 变为 %@", quotaPercent(first), quotaPercent(last))}
         onPointerLeave={() => setHover(null)} onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const px = (event.clientX - rect.left) / rect.width * 360;
@@ -95,7 +98,7 @@ function Trend({ limit }: { limit: Limit }) {
         <circle className="trend-halo" cx={x(at)} cy={y(value)} r="8" fill="currentColor" opacity=".22" />
         <circle cx={x(at)} cy={y(value)} r="4" fill="currentColor" stroke="var(--bg-panel)" strokeWidth="1.5" />
       </svg>
-      <div className="brief-chart-axis"><span>{timeLabel(start)}　{pct(first)}</span><span>{timeLabel(end)}　{pct(last)}</span></div>
+      <div className="brief-chart-axis"><span>{timeLabel(start)}　{quotaPercent(first)}</span><span>{timeLabel(end)}　{quotaPercent(last)}</span></div>
     </div>
   );
 }
@@ -106,8 +109,8 @@ function PinnedLimit({ limit, nowMs, onSelect }: { limit: Limit; nowMs: number; 
     <button className="pinned-limit" type="button" data-health={quota.health} onClick={onSelect}
       title={L("临时查看 %@，不改变关注设置", title(limit))}>
       <span className="pinned-heading"><b>{title(limit)}</b><Icon name="chevron.right" size={14} /></span>
-      <span className="brief-remaining"><strong key={pct(quota.remainingPct)}>{pct(quota.remainingPct)}</strong>{L("剩余")}<QuotaArt /></span>
-      <span className="live-meter"><i key={pct(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
+      <span className="brief-remaining"><strong key={quotaPercent(quota.remainingPct)}>{quotaPercent(quota.remainingPct)}</strong>{L("剩余")}<QuotaArt /></span>
+      <span className="live-meter"><i key={quotaPercent(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
       <span className="pinned-timing">
         <span className="brief-estimate" data-estimate={limit.estimate?.kind}>{estimateText(limit)}</span>
         {quota.reset != null && <span className="brief-reset">{L("%@ 后重置", duration(quota.reset - nowMs / 1000))}</span>}
@@ -116,74 +119,123 @@ function PinnedLimit({ limit, nowMs, onSelect }: { limit: Limit; nowMs: number; 
   );
 }
 
-function QuotaSpotlight({ limits, nowMs, initialKey, activity, onQuotas }: {
+function unavailableTitle(pin: string) {
+  switch (pin) {
+    case "fixed:gemini:antigravity-gemini-weekly": return L("Gemini 周");
+    case "fixed:gemini:antigravity-3p-weekly": return L("Claude/GPT 周");
+    case "fixed:gemini:antigravity-gemini-argon-weekly": return L("Gemini 4 Argon 周");
+    case "fixed:gemini:antigravity-gemini-5h": return "Gemini 5h";
+    case "fixed:gemini:antigravity-3p-5h": return "Claude/GPT 5h";
+    case "fixed:codex:codex-week": return formatToolQuotaHeading("Codex", "week");
+    case "fixed:codex:codex-5h": return formatToolQuotaHeading("Codex", "5h");
+    default: return pin.slice("fixed:".length).replace(/^[^:]+:/, "").replace(/[-_]/g, " ");
+  }
+}
+
+function lastReadingText(last: LastReading) {
+  return last.minutes > 0 ? L("上次剩余 %@ · %@ 分钟前", quotaPercent(last.remaining), last.minutes)
+    : L("上次剩余 %@ · 不足 1 分钟前", quotaPercent(last.remaining));
+}
+
+function recoveryText(recovery: Recovery | null, refreshing: boolean) {
+  return refreshing ? L("额度更新中…") : recovery?.retry ? L("即将自动重试") : L("暂时无法读取");
+}
+
+function MissingLimit({ pin, recovery }: { pin: string; recovery: Recovery | null }) {
+  const last = recovery?.windows.get(pin);
+  const { refresh, refreshing } = useUsageStore();
+  return (
+    <button type="button" className="pinned-limit pinned-missing" onClick={refresh} disabled={refreshing}>
+      <span className="pinned-heading"><b>{unavailableTitle(pin)}</b></span>
+      <span role="status">{last ? lastReadingText(last) : recoveryText(recovery, refreshing)}</span>
+      <span className="brief-link"><Icon name="arrow.clockwise" size={12} />{last && recovery?.retry ? L("即将自动重试") : L("立即刷新")}</span>
+    </button>
+  );
+}
+
+function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activity, onQuotas }: {
+  recovery: Recovery | null; preference: AttentionChoice;
   limits: Limit[]; nowMs: number; initialKey: string; activity: Activity | null; onQuotas: () => void;
 }) {
-  const [raw, save] = usePref<AttentionChoice>(ATTENTION_KEY, SMART);
-  const preference = attentionChoice(raw);
+  const { refreshing } = useUsageStore();
   const [preview, setPreview] = useState(initialKey);
-  const { current, preferred, temporary, fixed, others, pinned, missing, multiple } = resolveAttention(limits, preference, activity, preview);
-  const { window: quota, estimate, pace } = current;
-  const severity = estimate?.kind === "depletion" && quota.health === "healthy" ? "warn" : quota.health;
+  const { current, preferred, temporary, fixed, others, slots, missing, multiple } = resolveAttention(limits, preference, activity, preview);
+  const grid = multiple || !current;
+  const quota = current?.window;
+  const severity = current?.estimate?.kind === "depletion" && quota.health === "healthy" ? "warn" : quota?.health;
   const mode = temporary ? L("临时查看") : !preferred ? L("暂用智能") :
     fixed ? L("固定") : preference === RECENT ? L("最近") : L("智能");
   const modeIcon = temporary ? "eye" : !preferred ? "sparkles" :
     fixed ? "pin" : preference === RECENT ? "clock" : "sparkles";
+  const waiting = recovery ? [...recovery.windows] : [];
   const options: PickerOption<string>[] = [
     { value: SMART, icon: "sparkles", label: L("智能关注"), hint: L("优先看最早耗尽或剩余比例最低的额度") },
     { value: RECENT, icon: "clock", label: L("最近使用"), hint: L("跟随最近新增用量或额度下降的工具") },
     ...limits.map((item, index) => ({
       value: "fixed:" + item.key,
       keepOpen: true,
-      group: index === 0 ? L("固定关注 · 可多选，再点取消") : undefined,
+      group: index === 0 ? L("固定在速览 · 可多选，再点取消") : undefined,
       label: title(item),
       trailing: (
         <span className="attention-level" data-health={item.window.health}>
           <span><i style={{ width: item.window.remainingPct + "%" }} /></span>
-          {pct(item.window.remainingPct)}
+          {quotaPercent(item.window.remainingPct)}
         </span>
       ),
     })),
-    ...missing.map((value) => ({
+    ...waiting.map(([value, last], index) => ({
       value, keepOpen: true,
-      label: value.slice("fixed:".length).replace(/^[^:]+:/, "").replace(/[-_]/g, " "),
+      group: index === 0 ? L("Antigravity · %@ · 可固定", recoveryText(recovery, refreshing)) : undefined,
+      label: unavailableTitle(value),
+      trailing: <span className="brief-reset">{last ? lastReadingText(last) : "—"}</span>,
+    })),
+    ...missing.filter((value) => !recovery?.windows.has(value)).map((value) => ({
+      value, keepOpen: true,
+      label: unavailableTitle(value),
       hint: L("暂不可用，点击取消固定"),
     })),
   ];
   const selected = Array.isArray(preference) ? preference : [preference];
   const alert = others[0];
   const alertValue = alert && alert.window.health !== "critical" && alert.deadline > 0
-    ? L("预计 %@ 后耗尽", duration(alert.deadline)) : alert && pct(alert.window.remainingPct);
-  const reason = missing.length && preferred ? L("%@ 项暂不可用，恢复后自动显示", missing.length) :
-    !preferred ? (fixed ? L("固定额度暂不可用，恢复后自动显示") : L("等待新的用量变化，暂按风险排序")) :
-    estimate?.kind === "empty" ? L("可以切换到其他工具") :
-    pace?.perHour ? L("按近期每小时消耗 %@ 个百分点估算", +pace.perHour.toFixed(1)) :
+    ? L("预计 %@ 后耗尽", duration(alert.deadline)) : alert && quotaPercent(alert.window.remainingPct);
+  const previous = recovery?.windows.get(missing[0]);
+  const reason = !preferred && previous ? unavailableTitle(missing[0]) + " · " + lastReadingText(previous) :
+    !preferred ? (fixed ? L("%@ 暂不可用，恢复后自动显示", unavailableTitle(missing[0])) : L("等待新的用量变化，暂按风险排序")) :
+    current?.estimate?.kind === "empty" ? L("可以切换到其他工具") :
+    current?.pace?.perHour ? L("按近期每小时消耗 %@ 个百分点估算", +current.pace.perHour.toFixed(1)) :
     L("连续读数不足，暂不预测耗尽时间");
   return (
-    <section className="brief-spotlight" data-multiple={multiple || undefined} data-health={severity} aria-label={L("额度速览")}>
+    <section className="brief-spotlight" data-multiple={grid || undefined} data-health={severity} aria-label={L("额度速览")}>
       <div className="brief-limit">
-        <Picker<string> className="brief-choose" label={L("切换额度窗口")} menuWidth={310}
+        <Picker<string> className="brief-choose" label={L("选择速览额度")} menuWidth={310}
           value={selected[0]} checkedValues={selected} options={options}
-          onChange={(next) => { setPreview(""); save(toggleAttention(preference, next)); }}
-          trigger={multiple ? <>
-            <Icon name="pin" size={14} />{L("固定关注 · %@", pinned.length)}
+          onChange={(next) => {
+            setPreview("");
+            setPref(ATTENTION_KEY, toggleAttention(attentionChoice(getPref(ATTENTION_KEY, SMART)), next));
+          }}
+          trigger={grid && !fixed ? "Antigravity" : grid ? <>
+            <Icon name="pin" size={14} />{L("固定关注 · %@", slots.length)}
           </> : <>
             <span className="attention-title" title={title(current)}>{title(current)}</span>
             <span className="attention-mode"><Icon name={modeIcon} size={12} />{mode}</span>
           </>} />
-        {!multiple && <>
-          <div className="brief-remaining"><strong key={pct(quota.remainingPct)}>{pct(quota.remainingPct)}</strong><span>{L("剩余")}</span></div>
+        {!grid && <>
+          <div className="brief-remaining"><strong key={quotaPercent(quota.remainingPct)}>{quotaPercent(quota.remainingPct)}</strong><span>{L("剩余")}</span></div>
           <div className="brief-estimate">{estimateText(current)}</div>
           {quota.reset != null && <span className="brief-reset">{L("%@ 后重置", duration(quota.reset - nowMs / 1000))}</span>}
         </>}
       </div>
-      {multiple ? (
+      {grid ? (
         <div className="pinned-grid">
-          {pinned.map((item) => <PinnedLimit key={item.key} limit={item} nowMs={nowMs} onSelect={() => setPreview(item.key)} />)}
+          {!fixed && <span className="brief-reset" role="status">{recoveryText(recovery, refreshing)}</span>}
+          {slots.map(({ value, limit }) => limit
+            ? <PinnedLimit key={value} limit={limit} nowMs={nowMs} onSelect={() => setPreview(limit.key)} />
+            : <MissingLimit key={value} pin={value} recovery={recovery?.windows.has(value) ? recovery : null} />)}
         </div>
       ) : <Trend key={current.key} limit={current} />}
       <div className="brief-context">
-        {(!multiple || missing.length > 0) && <span className="attention-reason">{reason}</span>}
+        {!grid && <span className="attention-reason">{reason}</span>}
         {temporary ? (
           <button type="button" className="plain brief-link" onClick={() => setPreview("")}>
             <Icon name="chevron.left" size={12} />{fixed && preferred ? L("返回固定关注") : L("返回自动关注")}
@@ -218,10 +270,10 @@ export function LiveLimits({ limits, nowMs, onSelect }: {
       {limits.map((limit) => {
         const quota = limit.window;
         return (
-          <button type="button" key={limit.key} data-health={quota.health} onClick={() => onSelect(limit.key)}>
+          <button className="live-limit-row" type="button" key={limit.key} data-health={quota.health} onClick={() => onSelect(limit.key)}>
             <b>{title(limit)}</b>
-            <span className="live-meter"><i key={pct(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
-            <strong>{L("剩余 %@", pct(quota.remainingPct))}</strong>
+            <span className="live-meter"><i key={quotaPercent(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
+            <strong>{L("剩余 %@", quotaPercent(quota.remainingPct))}</strong>
             <span>{estimateText(limit)}</span>
             <span>{quota.reset ? L("%@ 后重置", duration(quota.reset - nowMs / 1000)) : "—"}</span>
             <Icon name="chevron.right" size={13} />
@@ -262,7 +314,7 @@ function Today({ summary, delta, onTool, onTools }: {
             <button type="button" className="brief-rank" key={spec.id} onClick={() => onTool(spec.id)} title={L("查看工具详情")}>
               <b>{name}</b>
               <span className="brief-track"><i style={{ background: rgba(spec.tint), width: share + "%" }} /></span>
-              <span>{pct(share)}</span><span>{Fmt.human(tokens)}</span>
+              <span>{usagePercent(share)}</span><span>{Fmt.human(tokens)}</span>
               <small>{metric?.tps ? Fmt.tps(metric.tps) : "—"}</small>
               <Icon name="chevron.right" size={12} />
             </button>
@@ -278,7 +330,7 @@ function Comparison({ today, yesterday }: { today: number; yesterday: number }) 
   return (
     <section className="brief-compare">
       <header><strong>{L("用量对比")}</strong>
-        {yesterday > 0 && <span>{L("已达到昨日全天的 %@", pct(today / yesterday * 100))}</span>}
+        {yesterday > 0 && <span>{L("已达到昨日全天的 %@", usagePercent(today / yesterday * 100))}</span>}
       </header>
       {[today, yesterday].map((value, index) => (
         <div key={index}>
@@ -291,7 +343,8 @@ function Comparison({ today, yesterday }: { today: number; yesterday: number }) 
   );
 }
 
-export function QuickBrief({ activity, yesterday, limits, initialKey, nowMs, summary, delta, onTool, onTools, onQuotas }: {
+export function QuickBrief({ recovery, preference, activity, yesterday, limits, initialKey, nowMs, summary, delta, onTool, onTools, onQuotas }: {
+  recovery: Recovery | null; preference: AttentionChoice | null;
   activity: Activity | null; yesterday: number | null; limits: Limit[]; initialKey: string; nowMs: number; summary: CardSummary;
   delta: number | null; onTool: (id: string) => void; onTools: () => void; onQuotas: () => void;
 }) {
@@ -299,7 +352,7 @@ export function QuickBrief({ activity, yesterday, limits, initialKey, nowMs, sum
     <div className="quick-brief">
       {yesterday != null && (summary.localTokens || summary.accountTokens) > 0 &&
         <Comparison today={summary.localTokens || summary.accountTokens} yesterday={yesterday} />}
-      {limits.length > 0 && <QuotaSpotlight activity={activity} initialKey={initialKey} limits={limits} nowMs={nowMs} onQuotas={onQuotas} />}
+      {preference && <QuotaSpotlight recovery={recovery} preference={preference} activity={activity} initialKey={initialKey} limits={limits} nowMs={nowMs} onQuotas={onQuotas} />}
       {summary.cards.length > 0 && <Today summary={summary} delta={delta} onTool={onTool} onTools={onTools} />}
     </div>
   );

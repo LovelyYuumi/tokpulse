@@ -285,6 +285,7 @@ pub fn run() {
             panel::hide_main_window,
             panel::set_global_shortcuts,
             popover::hide_popover,
+            popover::set_popover_height,
             popover::open_settings_window,
             hud::hud_get_state,
             hud::hud_set_visible,

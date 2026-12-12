@@ -1,3 +1,4 @@
+import { quotaPercent } from "../lib/quotaPercent";
 import type { HudQuotaWindow, HudToolEntry } from "../hud/hudMetrics";
 import type { tokenShares } from "../lib/cardSummary";
 import * as Fmt from "../lib/fmt";
@@ -54,7 +55,7 @@ export function QuotaReading({ tool, window, detail = false }: {
       <span className="quota-line">
         <strong><Icon name="bell" size={14} />{status}</strong>
         <b>{formatToolQuotaHeading(tool.name, window.label)}</b>
-        <span className="quota-left">{L("剩余 %@", `${Math.round(window.remainingPct)}%`)}</span>
+        <span className="quota-left">{L("剩余 %@", quotaPercent(window.remainingPct))}</span>
         <span className="quota-reset">{window.reset ? L("%@ 后重置", Fmt.remaining(window.reset, now)) : L("重置时间未知")}</span>
       </span>
       <span className="quota-line">

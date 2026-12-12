@@ -1,3 +1,4 @@
+import { FONT_SIZE_KEY, fontScale } from "../ui/theme.ts";
 import { applyAppearance, effectKeys } from "../themes/appearance.ts";
 import { getPref, onPrefChanged, setPref } from "./prefs.ts";
 
@@ -25,6 +26,9 @@ export function applyTheme(mode: ThemeMode = selectedThemeMode()) {
     root.dataset.theme = resolved;
     root.style.colorScheme = resolved;
   }
+  const scale = fontScale();
+  if (scale === 1) root.style.removeProperty("--ui-scale");
+  else root.style.setProperty("--ui-scale", String(scale));
   applyAppearance(resolved);
 }
 
@@ -43,7 +47,7 @@ export function initThemeListener() {
   reduced?.addEventListener?.("change", onChange);
   mq?.addEventListener?.("change", onChange);
   const offPref = onPrefChanged((key) => {
-    if (key === null || key === THEME_MODE_KEY || effectKeys.includes(key)) applyTheme();
+    if (key === FONT_SIZE_KEY || key === null || key === THEME_MODE_KEY || effectKeys.includes(key)) applyTheme();
   });
   return () => {
     if (popover) document.removeEventListener("visibilitychange", onChange);

@@ -1,3 +1,4 @@
+import { quotaPercent } from "../../lib/quotaPercent";
 // 剩余额度的阶梯折线图（Mac 版 QuotaHistoryChart）。悬停状态放在图表自己这里，
 // 鼠标移动只重画图，不重算整页的投影。
 import { useState, type MouseEvent } from "react";
@@ -187,7 +188,7 @@ export function QuotaHistoryChart({
         <HoverBubble width={BUBBLE_WIDTH} left={anchor} top={plotTop + 4}>
           <span style={{ fontSize: fs(9.5), fontWeight: 600, fontFamily: MONO, color: T.primary }}>{hhmm(hover.sample.timestamp)}</span>
           {hover.sample.rows.map((row) => (
-            <HoverRow key={row.window} color={colorOf(row.window)} title={L(row.window)} value={`${row.remaining.toFixed(1)}%`} />
+            <HoverRow key={row.window} color={colorOf(row.window)} title={L(row.window)} value={quotaPercent(row.remaining)} />
           ))}
           {hover.sample.activity.length > 0 && (
             <span style={{ fontSize: fs(8.5), fontFamily: MONO, color: T.tertiary, ...oneLine }}>

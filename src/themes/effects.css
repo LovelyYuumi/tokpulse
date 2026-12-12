@@ -54,12 +54,12 @@
   box-shadow: inset 0 0 0 1px var(--accent-border), 0 0 12px var(--accent-soft);
 }
 :root:not([data-palette="classic"]) :is(.card, .pop-card) {
-  background-image: radial-gradient(ellipse 72% 110px at 100% 0%, var(--accent-soft), transparent) !important;
+  background-image: radial-gradient(ellipse 72% 110px at 100% 0%, var(--accent-soft), transparent);
 }
 :root:not([data-palette="classic"]) :is(.card, .pop-card):hover {
   box-shadow: inset 0 0 0 1px var(--accent-border), 0 0 16px var(--accent-soft);
 }
-:root:not([data-palette="classic"]) :is(.pulse-dial strong, .pulse-stats dd, .instrument-primary dd) {
+:root:not([data-palette="classic"])[data-motion="vivid"] :is(.pulse-dial strong, .pulse-stats dd, .instrument-primary dd) {
   text-shadow: 0 0 14px var(--fx-glow);
 }
 :root:not([data-palette="classic"]) .usage-ring { filter: drop-shadow(0 0 5px var(--fx-glow)); }
@@ -73,9 +73,10 @@
   box-shadow: 0 0 9px var(--fx-glow);
 }
 :root:not([data-palette="classic"]) .quota-reading:is([data-health="warn"], [data-health="critical"]) .quota-gauge i {
-  background: linear-gradient(100deg, var(--accent), var(--fx-second), var(--signal));
+  background: var(--signal);
+  box-shadow: none;
 }
-:root:not([data-palette="classic"]) .quota-gauge i::before {
+:root:not([data-palette="classic"])[data-motion="vivid"] .quota-reading[data-health="healthy"] .quota-gauge i::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -91,10 +92,10 @@
 }
 :root:not([data-palette="classic"]) .pulse-readings { position: relative; overflow: hidden; }
 :root:not([data-palette="classic"]) .quota-gauge i::after { background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / .78), transparent 70%); }
-:root:not([data-palette="classic"]):not([data-motion="still"]) :is(.quota-gauge i, .pulse-readings)::after {
+:root:not([data-palette="classic"])[data-motion="vivid"] :is(.quota-reading[data-health="healthy"] .quota-gauge i, .pulse-readings)::after {
   animation: theme-sweep var(--fx-speed) ease-in-out infinite;
 }
-:root:not([data-palette="classic"]):not([data-motion="still"]) .usage-ring circle:first-child {
+:root:not([data-palette="classic"])[data-motion="vivid"] .usage-ring circle:first-child {
   transform-origin: center;
   animation: theme-turn calc(var(--fx-speed) * 4) linear infinite;
 }
@@ -103,9 +104,10 @@
   animation-duration: 3s;
 }
 /* The highlight follows the fill width, including its transition. */
-:root[data-palette="prism"] .quota-gauge i {
+:root[data-palette="prism"][data-motion="vivid"] .quota-reading[data-health="healthy"] .quota-gauge i {
   box-shadow: inset -3px 0 3px rgb(255 255 255 / .95), 0 0 10px var(--fx-second);
 }
+:root:not([data-motion="vivid"]) .quota-gauge i { box-shadow: none; }
 :root[data-motion="still"] .quota-gauge i { transition: none; }
 
 @keyframes theme-sweep {
@@ -129,7 +131,7 @@
   background-image: linear-gradient(115deg, transparent 15%, var(--accent-soft), transparent 65%);
   background-size: 230% 100%;
 }
-:root:not([data-palette="classic"]):not([data-motion="still"]) .hud-stage :is(.hud-pill, .hud-expanded) {
+:root:not([data-palette="classic"])[data-motion="vivid"] .hud-stage :is(.hud-pill, .hud-expanded) {
   animation: hud-satin var(--fx-speed) ease-in-out infinite alternate;
   animation-play-state: var(--hud-play, running);
 }

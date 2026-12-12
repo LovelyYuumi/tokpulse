@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.2 release notes](releases/v0.3.2.md)
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.3 release notes](releases/v0.3.3.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -31,7 +31,7 @@ TokPulse shows remaining quotas, reset times and token usage for your AI coding 
 ## Get started
 
 1. **Find TokPulse.** Open it from the menu bar or system tray. The main window starts hidden. If you see no readings, enable your tools in Settings → Tools & Quotas and use them to generate activity.
-2. **Watch Codex and Gemini together.** In At a glance, select the quota name, check both weekly windows and click outside the menu. Only windows with valid readings appear. Select a reading to inspect its trend, then go back to your pinned selection.
+2. **Watch Codex and Gemini together.** In At a glance, select the quota name, check both weekly windows and click outside the menu. Pinned Antigravity windows can stay visible while readings are unavailable. Select a reading to inspect its trend, then go back to your pinned selection.
 3. **Understand a metric.** Hover over a question mark or focus it with `Tab`. Press `Esc` to dismiss the hint. Select Today’s analysis to explore usage in the main window.
 
 ### Why can daily usage and remaining quota add up to less or more than 100%?
@@ -47,8 +47,9 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
 - **Free Placement, Desktop Pin & Edge Snapping**: Place freely anywhere on your desktop with persistent coordinates, click the Pin toggle to lock it in place without edge-docking, or release within 36 logical pixels of the left, right, or top work-area edge to dock cleanly.
 - **Auto-Peek When Idle**: Docked capsules shrink into a slim edge tab (`24×52` / `24×88` side, `112×28` top) 550 ms after the pointer leaves, then expand smoothly on hover.
 - **Dual-Mode + Native Context Menu**:
-  - Defaults to the **Minimal Single-Row Pill** (`408×52`) showing health dot, active quota window, remaining %, reset countdown, and today's tokens/cost (live-synced with your HUD compact metric setting), swapping cleanly to action icons on hover;
-  - Switchable to the **Detailed Gauge** (`408×88`) with `tok/s`, calibrated tick bar, sparkline, and `‹ idx/total ›` pager via right-click native context menu or Settings, plus an expandable detail drawer (`408×304`).
+  - **Minimal Pill** (default, `408×52`)  Hover to pause cycling and keep the readings visible. Select `…` for controls and press `Esc` to dismiss them.
+  - **Detailed Gauge** (`408×88`)  Right-click to change modes or expand the drawer (`408×304`). The green `tok/s` number shows today’s average for the selected tool or model pool. Hover over the adjacent chart to see recent minimum, average and maximum speeds.
+  - **When does the chart appear?** Each point uses newly recorded output tokens divided by their generation time. Idle refreshes add no points. The chart retains up to 16 intervals from the last 15 minutes and appears after at least three valid intervals with a noticeable change in speed. Sampling starts over at midnight or when the app restarts.
 
 ### 2. Global Shortcuts, Status Bar Popover & Proactive Alerts
 - **Customizable Global Hotkeys** (editable in Settings with instant re-registration):
@@ -57,8 +58,10 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
 - **macOS Menu Bar Readout & Antigravity Quotas**: Runs as a pure menu bar app (`LSUIElement`, no Dock icon); display Claude, Codex, Antigravity (`5h`, `Week`, `3P 5h`, `3P Week`), Kimi, or Grok quota % or token usage right beside the template icon. On Windows, hover the tray icon for full breakdown.
 - **Menu bar and tray popover**  Click the tray icon or press `CommandOrControl+P`. Press `R` to refresh or `Esc` to close. Pin your preferred opening page. Quick Actions and the theme settings both offer Popover Lite mode. Select Enable effects in the footer to restore animations when using an animated theme. Hiding the popover stops its effects. Sakura and Aurora animate layers over static artwork. Other animated headers pause canvas rendering after six idle seconds and resume on click or key press.
   - `1` **At a glance**  Check the limit most likely to run out first, recent readings and reset time. Select the quota name to choose Smart focus, Recently used or multiple pinned limits. Select a limit again to unpin it. Click a reading to preview its trend. Recently used follows token increases and quota drops within the same cycle observed today in this app session. Until then, it uses Smart focus. Previewing another alert keeps your pinned choice. The usage change compares compatible readings from the same day and app session. Without quota readings, compare today so far with yesterday’s total.
-  - `2` **Tools**  Compare six date ranges and expand individual tools for model, speed, cache and quota details.
+  - `2` **Tools**  Compare six date ranges and expand individual tools for model, speed, cache and quota details. Starring a tool in the main window also moves it up here. Pin quotas separately in At a glance.
   - `3` **Quota trends**  Review live limits and seven days of usage. Select a limit to see its recent trend or open the main panel for full charts.
+  - Tools and Quota trends adjust the popover height to fit the content and available screen space. Scroll to see any remaining rows.
+- **When Antigravity readings are unavailable**  At a glance keeps your pinned windows and TokPulse retries the quota query separately after a temporary interruption. It shows a previous reading with its age only if the account matches, the window has not reset and the reading is at most an hour old. These readings are excluded from depletion forecasts.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
 ### 3. Warm Persistent Collector Engine
@@ -131,9 +134,9 @@ Updater signatures are separate from Apple notarization. macOS may warn about un
 | Action | Behavior |
 | :--- | :--- |
 | Drag non-button area of HUD | Move freely; release within 36px of Left / Right / Top screen edge to snap |
-| Hover docked slim peek tab | Smoothly expands back to compact pill or hover drawer |
+| Hover docked slim peek tab | Restore the capsule and select Expand to see details |
 | Mouse wheel / arrows on HUD | Cycle across active AI tools |
-| Hover HUD → click Undock | Detach capsule back to free-floating mode |
+| Expand the HUD → select Undock | Detach capsule back to free-floating mode |
 | `CommandOrControl+P` | Toggle status bar / tray popover globally |
 | `CommandOrControl+Shift+H` | Toggle floating HUD capsule globally |
 | Quick Actions → Copy usage image | Copy a PNG for the selected period to the clipboard |
@@ -187,6 +190,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
 - **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
 - **[v0.3.2](releases/v0.3.2.md)**  The pulse logo in the main window and popover follows the theme and color scheme. The system tray icon keeps its separate color setting.
+- **[v0.3.3](releases/v0.3.3.md)**  The HUD tracks recent speed per tool and model pool. Antigravity recovery, popover layout and Codex refresh performance have improved.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);

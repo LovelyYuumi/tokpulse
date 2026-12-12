@@ -1,3 +1,4 @@
+import { quotaPercent } from "../lib/quotaPercent";
 // 千问办公额度卡片（PanelView.qwenWorkBlock 及 qwenWorkSegmentRow、qwenWorkSharedBlock、
 // qwenWorkDateRow、qwenWorkQuotaStatus、qwenWorkSegmentLabel、qwenWorkUnitLabel）。
 import * as Fmt from "../lib/fmt";
@@ -169,7 +170,7 @@ function RemainingBar({ pct }: { pct: number | null }) {
         <MiniBar value={pct} tint={gradient(low ? Theme.red : Theme.qwenwork)} />
       </div>
       <span style={{ fontSize: fs(9.5), fontWeight: 600, fontFamily: MONO, color: low ? rgba(Theme.red) : T.secondary }}>
-        {pct.toFixed(0)}%
+        {quotaPercent(pct)}
       </span>
     </HStack>
   );

@@ -10,6 +10,7 @@ use crate::placement::{position_popover_near_tray, Bounds};
 pub const LABEL: &str = "popover";
 const WIDTH_LOGICAL: f64 = 740.0;
 const HEIGHT_LOGICAL: f64 = 590.0;
+const MAX_HEIGHT_LOGICAL: f64 = 752.0;
 const MIN_HEIGHT_LOGICAL: f64 = 380.0;
 
 #[cfg(target_os = "macos")]
@@ -26,13 +27,14 @@ tauri_nspanel::tauri_panel! {
 }
 
 #[derive(Default)]
-struct PopoverTiming {
+struct PopoverSession {
     last_shown_at: Option<Instant>,
     last_hidden_at: Option<Instant>,
+    tray_rect: Option<Rect>,
 }
 
 #[derive(Default)]
-pub struct PopoverState(Mutex<PopoverTiming>);
+pub struct PopoverState(Mutex<PopoverSession>);
 
 #[cfg(target_os = "macos")]
 fn popover_collection_behavior() -> tauri_nspanel::objc2_app_kit::NSWindowCollectionBehavior {
@@ -157,12 +159,17 @@ fn pick_monitor(
     Some((mb, wb, scale, tb))
 }
 
-fn position_popover(app: &AppHandle, window: &tauri::WebviewWindow, tray_rect: Option<Rect>) {
+fn position_popover(
+    app: &AppHandle,
+    window: &tauri::WebviewWindow,
+    tray_rect: Option<Rect>,
+    height: f64,
+) {
     let Some((mon, work, scale, tray_bounds)) = pick_monitor(app, window, tray_rect) else {
         return;
     };
     let win_w = (WIDTH_LOGICAL * scale).round();
-    let pref_h = (HEIGHT_LOGICAL * scale).round();
+    let pref_h = (height.clamp(HEIGHT_LOGICAL, MAX_HEIGHT_LOGICAL) * scale).round();
     let min_h = (MIN_HEIGHT_LOGICAL * scale).round();
     let (x, y, final_h) = position_popover_near_tray(
         mon,
@@ -199,12 +206,13 @@ pub fn show(app: &AppHandle, tray_rect: Option<Rect>) {
         app.tray_by_id("main")
             .and_then(|tray| tray.rect().ok().flatten())
     });
-    position_popover(app, &window, effective_rect);
+    position_popover(app, &window, effective_rect, HEIGHT_LOGICAL);
 
     if let Some(state) = app.try_state::<PopoverState>() {
-        if let Ok(mut timing) = state.0.lock() {
-            timing.last_shown_at = Some(Instant::now());
-            timing.last_hidden_at = None;
+        if let Ok(mut session) = state.0.lock() {
+            session.tray_rect = effective_rect;
+            session.last_shown_at = Some(Instant::now());
+            session.last_hidden_at = None;
         }
     }
 
@@ -278,6 +286,21 @@ pub fn toggle(app: &AppHandle, tray_rect: Option<Rect>) {
     }
 
     show(app, tray_rect);
+}
+
+#[tauri::command]
+pub fn set_popover_height(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, PopoverState>,
+    height: u32,
+) {
+    let app = window.app_handle();
+    if window.label() != LABEL || !is_visible(app) {
+        return;
+    }
+    // A shortcut or tray click may have opened the popover on a secondary display.
+    let anchor = state.0.lock().ok().and_then(|session| session.tray_rect);
+    position_popover(app, &window, anchor, f64::from(height));
 }
 
 #[tauri::command]

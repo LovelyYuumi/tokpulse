@@ -1,3 +1,5 @@
+import { ToolMark } from "../ui/ToolMark";
+import { quotaPercent } from "../lib/quotaPercent";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CardSpec } from "../cards/spec";
 import { isToolPinned } from "../lib/cardOrder";
@@ -60,7 +62,7 @@ export function ToolList({ cards, summary, previous, renderCard }: {
               aria-controls={expanded ? "tool-" + spec.id : undefined}
               onClick={() => setOpen(expanded ? null : spec.id)}>
               <span className="tool-name">
-                <i style={{ background: rgba(spec.tint) }} />
+                <ToolMark spec={spec} />
                 <b title={name}>{name}</b>
                 {isToolPinned(spec.id) && <Icon name="star.fill" size={12} color="var(--status-warn)" />}
               </span>
@@ -76,7 +78,7 @@ export function ToolList({ cards, summary, previous, renderCard }: {
               <span className="tool-remaining">
                 {quota && !stale ? <>
                   <small>{formatQuotaWindowLabel(quota.label)}</small>
-                  <b data-health={quota.health}>{Math.round(quota.remainingPct)}%</b>
+                  <b data-health={quota.health}>{quotaPercent(quota.remainingPct)}</b>
                 </> : <small>{stale || metric?.stale ? L("待刷新") : "—"}</small>}
               </span>
               <span className="tool-expand">{expanded ? L("收起") : L("详情")}<Icon name={expanded ? "chevron.down" : "chevron.right"} size={13} /></span>

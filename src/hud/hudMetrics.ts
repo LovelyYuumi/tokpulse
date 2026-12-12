@@ -9,18 +9,28 @@ export interface HudModelSpeed {
   n: number;
 }
 
-export interface HudQuotaWindow {
+export interface SpeedTotals {
+  output: number;
+  seconds: number;
+  count: number;
+}
+
+interface HudSpeed {
+  tps: number | null;
+  modelTps: HudModelSpeed[];
+  totals?: SpeedTotals;
+}
+
+export interface HudQuotaWindow extends HudSpeed {
   id: string;
   label: string;
   remainingPct: number;
   reset: number | null;
   stale: boolean;
   health: HealthLevel;
-  tps: number | null;
-  modelTps: HudModelSpeed[];
 }
 
-export interface HudToolEntry {
+export interface HudToolEntry extends HudSpeed {
   id: string;
   name: string;
   remainingPct: number | null;
@@ -30,8 +40,6 @@ export interface HudToolEntry {
   windows: HudQuotaWindow[];
   todayTokens: number;
   todayCost: number;
-  tps: number | null;
-  modelTps: HudModelSpeed[];
   health: HealthLevel;
 }
 
@@ -72,28 +80,21 @@ function validPerfEntries(perf: PerfStat | null | undefined): [string, PerfModel
   );
 }
 
-function extractModelSpeeds(perf: PerfStat | null | undefined): HudModelSpeed[] {
-  return validPerfEntries(perf)
+function modelSpeeds(entries: [string, PerfModelStat][]): HudModelSpeed[] {
+  return entries
     .map(([name, s]) => ({ name, tps: s.tps, n: s.n }))
     .sort((a, b) => b.n - a.n || b.tps - a.tps);
 }
 
-function weightedPerfTps(entries: [string, PerfModelStat][]): number | null {
-  if (!entries.length) return null;
-  let outSum = 0;
-  let genSum = 0;
-  let nWeightedSum = 0;
-  let nSum = 0;
-  for (const [, s] of entries) {
-    if (typeof s.o === "number" && s.o > 0 && typeof s.g === "number" && s.g > 0) {
-      outSum += s.o;
-      genSum += s.g;
-    }
-    nWeightedSum += s.tps * s.n;
-    nSum += s.n;
-  }
-  if (outSum > 0 && genSum > 0) return outSum / genSum;
-  return nSum > 0 ? nWeightedSum / nSum : null;
+function speedTotals(stat?: PerfModelStat | null): SpeedTotals | undefined {
+  if (!stat || !Number.isSafeInteger(stat.n) || stat.n <= 0) return;
+  const { o, g } = stat;
+  if (o == null || !Number.isSafeInteger(o) || o <= 0 || g == null || !Number.isFinite(g) || g <= 0) return;
+  return { output: o, seconds: g, count: stat.n };
+}
+
+function toolSpeed(perf?: PerfStat | null): HudSpeed {
+  return { tps: validTps(perf), modelTps: modelSpeeds(validPerfEntries(perf)), totals: speedTotals(perf) };
 }
 
 function antigravityWindowPerf(
@@ -101,7 +102,7 @@ function antigravityWindowPerf(
   windowId: string,
   windowLabel: string,
   hasArgonWindow: boolean,
-): { tps: number | null; modelTps: HudModelSpeed[] } {
+): HudSpeed {
   const key = `${windowId} ${windowLabel}`.toLowerCase();
   const isArgon = key.includes("argon");
   const is3p = key.includes("3p") || key.includes("claude") || key.includes("gpt");
@@ -109,23 +110,39 @@ function antigravityWindowPerf(
 
   const entries = validPerfEntries(perf);
   if (!entries.length) {
-    return {
-      tps: is3p || isArgon ? null : validTps(perf),
-      modelTps: [],
-    };
+    // Legacy totals cannot distinguish Gemini from third-party models.
+    return { tps: is3p || isArgon ? null : validTps(perf), modelTps: [] };
   }
 
   const matched = entries.filter(([name]) => {
     const lower = name.toLowerCase();
     if (isArgon) return lower.includes("argon");
-    if (is3p) return !lower.includes("gemini");
+    if (is3p) return !lower.includes("gemini") && !lower.includes("argon");
     if (isGemini) return lower.includes("gemini") && (!hasArgonWindow || !lower.includes("argon"));
     return true;
   });
 
+  // Only combine counters from the models included in this pool's displayed speed.
+  let output = 0;
+  let seconds = 0;
+  let count = 0;
+  let weighted = 0;
+  let complete = true;
+  for (const [, stat] of matched) {
+    const totals = speedTotals(stat);
+    if (totals) {
+      output += totals.output;
+      seconds += totals.seconds;
+    } else {
+      complete = false;
+    }
+    weighted += stat.tps * stat.n;
+    count += stat.n;
+  }
   return {
-    tps: weightedPerfTps(matched),
-    modelTps: matched.map(([name, s]) => ({ name, tps: s.tps, n: s.n })).sort((a, b) => b.n - a.n || b.tps - a.tps),
+    tps: seconds > 0 ? output / seconds : count > 0 ? weighted / count : null,
+    modelTps: modelSpeeds(matched),
+    totals: complete && count > 0 ? { output, seconds, count } : undefined,
   };
 }
 
@@ -150,7 +167,7 @@ function buildQuotaSummary(
   candidates: RawQuotaCandidate[],
   alertThreshold: number,
   nowMs: number,
-  resolveWindowPerf?: (c: RawQuotaCandidate) => { tps: number | null; modelTps: HudModelSpeed[] },
+  resolveWindowPerf?: (c: RawQuotaCandidate) => HudSpeed,
 ): QuotaSummary {
   const active = candidates.filter((c) => Number.isFinite(c.used) && (c.reset == null || c.reset * 1000 > nowMs));
   const windows: HudQuotaWindow[] = active.map((c) => {
@@ -163,8 +180,7 @@ function buildQuotaSummary(
       reset: c.reset,
       stale: c.stale,
       health: classifyHealth(remainingPct, c.stale, alertThreshold),
-      tps: wp.tps,
-      modelTps: wp.modelTps,
+      ...wp,
     };
   });
 
@@ -273,15 +289,14 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const r = c.ranges?.[range === "all" ? "year" : range];
       const todayTokens = r ? (r.in ?? 0) + (r.out ?? 0) + (r.cr ?? 0) + (r.cw ?? 0) : 0;
       const todayCost = r?.cost ?? 0;
-      const tps = validTps(r?.perf);
-      const modelTps = extractModelSpeeds(r?.perf);
+      const speed = toolSpeed(r?.perf);
 
       const candidates: RawQuotaCandidate[] = [];
       if (c.q5 != null) candidates.push({ id: "claude-5h", label: "5h", used: c.q5, reset: c.q5_reset ?? null, stale: c.q5_stale === true });
       if (c.q7 != null) candidates.push({ id: "claude-week", label: "week", used: c.q7, reset: c.q7_reset ?? null, stale: c.q7_stale === true });
       if (c.qf != null) candidates.push({ id: "claude-fable", label: "fable", used: c.qf, reset: c.qf_reset ?? null, stale: c.qf_stale === true });
 
-      const q = buildQuotaSummary(candidates, threshold, nowMs, () => ({ tps, modelTps }));
+      const q = buildQuotaSummary(candidates, threshold, nowMs, () => speed);
       if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "claude",
@@ -289,8 +304,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         ...q,
         todayTokens,
         todayCost,
-        tps,
-        modelTps,
+        ...speed,
       };
     },
   },
@@ -307,14 +321,13 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         (r ? (r.in ?? 0) + (r.cached ?? 0) + (r.out ?? 0) : 0) +
         (res ? (res.in ?? 0) + (res.cached ?? 0) + (res.out ?? 0) : 0);
       const todayCost = (r?.cost ?? 0) + (res?.cost ?? 0);
-      const tps = validTps(r?.perf);
-      const modelTps = extractModelSpeeds(r?.perf);
+      const speed = toolSpeed(r?.perf);
 
       const candidates: RawQuotaCandidate[] = [];
       if (x.p5 != null) candidates.push({ id: "codex-5h", label: "5h", used: x.p5, reset: x.r5 ?? null, stale: x.p5_stale === true });
       if (x.pw != null) candidates.push({ id: "codex-week", label: "week", used: x.pw, reset: x.rw ?? null, stale: x.pw_stale === true });
 
-      const q = buildQuotaSummary(candidates, threshold, nowMs, () => ({ tps, modelTps }));
+      const q = buildQuotaSummary(candidates, threshold, nowMs, () => speed);
       if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "codex",
@@ -322,8 +335,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         ...q,
         todayTokens,
         todayCost,
-        tps,
-        modelTps,
+        ...speed,
       };
     },
   },
@@ -336,8 +348,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const r = g?.ranges?.[rk];
       const todayTokens = r ? (r.in ?? 0) + (r.out ?? 0) + (r.cached ?? 0) + (r.thoughts ?? 0) : 0;
       const todayCost = Number(r?.cost ?? 0);
-      const tps = validTps(r?.perf);
-      const modelTps = extractModelSpeeds(r?.perf);
+      const speed = toolSpeed(r?.perf);
 
       const ag = usage.antigravity as ProviderQuotaLike | undefined;
       const agCandidates = providerQuotaCandidates(ag, nowMs);
@@ -352,8 +363,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         ...q,
         todayTokens,
         todayCost,
-        tps,
-        modelTps,
+        ...speed,
       };
     },
   },
@@ -367,13 +377,12 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const r = g.ranges?.[rk] as Record<string, any> | undefined;
       const todayTokens = r?.usage_available ? Number(r.tokens ?? 0) : 0;
       const todayCost = Number(r?.cost ?? 0);
-      const tps = validTps(r?.perf);
-      const modelTps = extractModelSpeeds(r?.perf);
+      const speed = toolSpeed(r?.perf);
       const pct = typeof g.pct === "number" ? g.pct : null;
       const reset = typeof g.reset === "number" ? g.reset : null;
       const stale = g.stale === true;
       const candidates: RawQuotaCandidate[] = pct != null ? [{ id: "grok-week", label: "week", used: pct, reset, stale }] : [];
-      const q = buildQuotaSummary(candidates, threshold, nowMs, () => ({ tps, modelTps }));
+      const q = buildQuotaSummary(candidates, threshold, nowMs, () => speed);
       if (todayTokens === 0 && q.remainingPct == null && !(r?.sessions > 0)) return null;
       return {
         id: "grok",
@@ -381,8 +390,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         ...q,
         todayTokens,
         todayCost,
-        tps,
-        modelTps,
+        ...speed,
       };
     },
   },
@@ -396,8 +404,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       const r = k.ranges?.[rk] as TokenUsageRange | undefined;
       const todayTokens = sumTokens(r);
       const todayCost = r?.cost ?? 0;
-      const tps = validTps(r?.perf);
-      const modelTps = extractModelSpeeds(r?.perf);
+      const speed = toolSpeed(r?.perf);
       const candidates: RawQuotaCandidate[] = [];
       if (typeof k.p5 === "number") {
         candidates.push({ id: "kimi-5h", label: "5h", used: k.p5, reset: typeof k.r5 === "number" ? k.r5 : null, stale: k.p5_stale === true });
@@ -405,7 +412,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       if (typeof k.pw === "number") {
         candidates.push({ id: "kimi-sub", label: "subscription", used: k.pw, reset: typeof k.rw === "number" ? k.rw : null, stale: k.pw_stale === true });
       }
-      const q = buildQuotaSummary(candidates, threshold, nowMs, () => ({ tps, modelTps }));
+      const q = buildQuotaSummary(candidates, threshold, nowMs, () => speed);
       if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "kimicode",
@@ -413,8 +420,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
         ...q,
         todayTokens,
         todayCost,
-        tps,
-        modelTps,
+        ...speed,
       };
     },
   },
@@ -453,9 +459,8 @@ export function extractHudTools(
     const r = stat.ranges?.[rk] as TokenUsageRange | undefined;
     const tok = sumTokens(r);
     const cost = Number(r?.cost ?? 0);
-    const tps = validTps(r?.perf);
-    const modelTps = extractModelSpeeds(r?.perf);
-    const q = buildQuotaSummary(providerQuotaCandidates(stat.quota, nowMs), thresholdOrDefault(alertThreshold), nowMs, () => ({ tps, modelTps }));
+    const speed = toolSpeed(r?.perf);
+    const q = buildQuotaSummary(providerQuotaCandidates(stat.quota, nowMs), thresholdOrDefault(alertThreshold), nowMs, () => speed);
     if (tok === 0 && q.remainingPct == null && !((r?.sessions ?? 0) > 0)) continue;
     list.push({
       id: t.id,
@@ -463,8 +468,7 @@ export function extractHudTools(
       ...q,
       todayTokens: tok,
       todayCost: cost,
-      tps,
-      modelTps,
+      ...speed,
     });
   }
 
@@ -489,8 +493,7 @@ export function extractHudTools(
     if (!r) continue;
     const tok = t.id === "copilot" ? (r.out ?? 0) + (r.reason ?? 0) : sumTokens(r);
     const cost = Number(r.cost ?? 0);
-    const tps = validTps(r.perf);
-    const modelTps = extractModelSpeeds(r.perf);
+    const speed = toolSpeed(r.perf);
     if (tok === 0 && !(r.sessions > 0)) continue;
     list.push({
       id: t.id,
@@ -502,8 +505,7 @@ export function extractHudTools(
       windows: [],
       todayTokens: tok,
       todayCost: cost,
-      tps,
-      modelTps,
+      ...speed,
       health: "neutral",
     });
   }
@@ -556,13 +558,7 @@ export function summarizeTelemetry(
   };
 }
 
-export function appendPulseSample(history: number[], tps: number | null, maxLen = 16): number[] {
-  const val = tps != null && Number.isFinite(tps) && tps > 0 ? tps : 0;
-  const next = [...history, val];
-  return next.length > maxLen ? next.slice(next.length - maxLen) : next;
-}
-
-export interface HudCycleItem {
+export interface HudCycleItem extends HudSpeed {
   key: string;
   toolId: string;
   toolName: string;
@@ -572,8 +568,6 @@ export interface HudCycleItem {
   stale: boolean;
   todayTokens: number;
   todayCost: number;
-  tps: number | null;
-  modelTps: HudModelSpeed[];
   health: HealthLevel;
 }
 
@@ -594,6 +588,7 @@ export function buildHudCycleItems(tools: HudToolEntry[], skipFull = false): Hud
           todayCost: t.todayCost,
           tps: w.tps,
           modelTps: w.modelTps,
+          totals: w.totals,
           health: w.health,
         });
       }
@@ -610,6 +605,7 @@ export function buildHudCycleItems(tools: HudToolEntry[], skipFull = false): Hud
         todayCost: t.todayCost,
         tps: t.tps,
         modelTps: t.modelTps,
+        totals: t.totals,
         health: t.health,
       });
     }

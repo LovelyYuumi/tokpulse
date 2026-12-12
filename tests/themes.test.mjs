@@ -87,7 +87,13 @@ test("remote changes, popover lite and system motion restore without stale CSS t
   const { THEME_ID, MOTION, LITE_EFFECTS_KEY, setSurfaceVisible } = await import("../src/themes/appearance.ts");
   const stop = initThemeListener();
   assert.equal(dataset.palette, "classic");
+  setPref("panelFontSize", "large");
+  assert.equal(styles.get("--ui-scale"), "1.12");
   setPref(THEME_ID, "prism");
+  assert.equal(styles.get("--ui-scale"), "1.12");
+  values.set("panelFontSize", '"small"');
+  events.get("storage")({ key: "panelFontSize" });
+  assert.equal(styles.has("--ui-scale"), false);
   setThemeMode("light");
   assert.equal(styles.get("--accent"), findTheme("prism").light[1]);
   setPref(MOTION, "gentle");

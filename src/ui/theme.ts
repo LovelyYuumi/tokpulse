@@ -1,4 +1,4 @@
-import { getPref } from "../lib/prefs";
+import { getPref } from "../lib/prefs.ts";
 
 export type RGB = readonly [number, number, number];
 
@@ -64,10 +64,12 @@ export const fill = (alpha: number) => `rgb(var(--fg-rgb) / ${alpha})`;
 
 export const FONT_SIZE_KEY = "panelFontSize";
 
-export function fs(points: number): number {
-  const scale = getPref<string>(FONT_SIZE_KEY, "small") === "large" ? 1.12 : 1;
-  return Math.max(10, points * 1.1 * scale);
+export function fontScale(): number {
+  return getPref<string>(FONT_SIZE_KEY, "small") === "large" ? 1.12 : 1;
 }
 
-export const CARD_RADIUS = 12;
+export function fs(points: number): number {
+  return Math.max(10, points * 1.1) * fontScale();
+}
+
 export const OUTER_PAD = 15;

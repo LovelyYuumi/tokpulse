@@ -1,6 +1,7 @@
 // 诊断（Mac 版 runDiagnostics / formatDiagnostics / debugSummary）：跑一遍 `--json`，
 // 把退出状态、输出大小、各家有没有数据、价格表、采集错误汇总成几行纯文本，方便复制给开发者。
 import { call, inTauri, runCollector } from "../../lib/collector";
+import { readTokeiFile } from "../../lib/native";
 
 /** 与 Mac 版 formatDiagnostics 同一张表、同样的顺序。 */
 const TOOLS = [
@@ -121,7 +122,19 @@ export function formatDiagnostics(result: ScriptResult): string {
 }
 
 export async function runDiagnostics(): Promise<string> {
-  return formatDiagnostics(await runScriptRaw(["--json"]));
+  const report = formatDiagnostics(await runScriptRaw(["--json", "--no-sync-snapshot"]));
+  try {
+    const events = JSON.parse((await readTokeiFile("antigravity_diagnostics.json")) ?? "[]");
+    if (!Array.isArray(events)) return report;
+    const recent = events.slice(-5).flatMap((event) => {
+      if (!["no_service", "not_ready", "empty", "timeout", "auth", "request", "recovered"].includes(event?.kind) ||
+          !Number.isSafeInteger(event.at) || !Number.isSafeInteger(event.ms)) return [];
+      return ["antigravity: " + new Date(event.at * 1000).toISOString() + " " + event.kind + " " + event.ms + "ms"];
+    });
+    return [report, ...recent].join("\n");
+  } catch {
+    return report;
+  }
 }
 
 /** 折叠时的一行摘要：exit · json · errors。 */

@@ -8,7 +8,7 @@
   display: grid;
   gap: 7px;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
+  font-size: var(--type-body);
   text-align: start;
 }
 .quota-reading[data-health="critical"] { --signal: var(--status-critical); }
@@ -22,7 +22,7 @@
 .quota-line b { color: var(--text-primary); overflow-wrap: anywhere; font-weight: 600; }
 .quota-line strong, .quota-left { color: var(--signal); font-weight: 660; }
 .quota-reset { margin-inline-start: auto; color: var(--text-secondary); }
-.quota-eta, .quota-method { color: var(--text-secondary); font-size: 11px; }
+.quota-eta, .quota-method { color: var(--text-secondary); font-size: var(--type-caption); }
 .quota-eta[data-risk] { color: var(--status-warn); }
 .quota-gauge {
   flex: 1;
@@ -46,9 +46,9 @@
 }
 
 .forecast-section header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.forecast-section h2 { font-size: 19px; margin: 0; }
-.forecast-section p { margin: 9px 0 4px; color: var(--text-secondary); font-size: 11px; }
+.forecast-section h2 { font-size: calc(19px * var(--ui-scale)); margin: 0; }
+.forecast-section p { margin: 9px 0 4px; color: var(--text-secondary); font-size: var(--type-caption); }
 .forecast-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(338px, 100%), 1fr)); gap: 10px; }
 .forecast-grid .quota-reading { background: var(--instrument-surface); padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; }
 .forecast-grid .quota-line { gap: 6px 10px; }
-.forecast-grid .quota-reset { margin: 0; color: var(--text-tertiary); font-size: 11px; }
+.forecast-grid .quota-reset { margin: 0; color: var(--text-tertiary); font-size: var(--type-caption); }

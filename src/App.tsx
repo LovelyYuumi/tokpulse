@@ -1,3 +1,4 @@
+import { quotaPercent } from "./lib/quotaPercent";
 import { Picker } from "./ui/Picker";
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Atmosphere } from "./themes/Atmosphere";
@@ -226,12 +227,12 @@ function CardPinButton({ spec }: { spec: CardSpec }) {
   usePrefsVersion();
   const pinned = isToolPinned(spec.id);
   return (
-    <TipWrap text={pinned ? L("取消置顶") : L("置顶常用工具")}>
+    <TipWrap text={pinned ? L("取消置顶") : L("置顶工具，同步到弹窗工具明细")}>
       <button
         type="button"
         className="plain card-utility"
         aria-pressed={pinned}
-        aria-label={pinned ? L("取消置顶") : L("置顶常用工具")}
+        aria-label={pinned ? L("取消置顶") : L("置顶工具，同步到弹窗工具明细")}
         onClick={() => togglePinTool(spec.id)}
         style={{
           background: pinned ? rgba(Theme.orange, 0.16) : "var(--bg-panel-inset)",
@@ -691,12 +692,12 @@ function QuotaAlertWatcher() {
         const title = L("额度不足预警 · %@", heading);
         const body =
           ev.reset != null
-            ? L("当前剩余 %@%%，距重置还有 %@", Math.round(ev.remainingPct), Fmt.countdown(ev.reset))
-            : L("当前剩余 %@%%，请留意切换备用渠道", Math.round(ev.remainingPct));
+            ? L("当前剩余 %@，距重置还有 %@", quotaPercent(ev.remainingPct), Fmt.countdown(ev.reset))
+            : L("当前剩余 %@，请留意切换备用渠道", quotaPercent(ev.remainingPct));
         void sendOsNotification(title, body);
       } else {
         const title = L("额度满血恢复 · %@", heading);
-        const body = L("%@ 已重置至 %@%%，可以继续放心使用", heading, Math.round(ev.remainingPct));
+        const body = L("%@ 已重置至 %@，可以继续放心使用", heading, quotaPercent(ev.remainingPct));
         void sendOsNotification(title, body);
       }
     }

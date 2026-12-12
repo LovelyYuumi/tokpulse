@@ -311,5 +311,47 @@ class CodexScanTests(unittest.TestCase):
         self.assertEqual(sorted(event[2] for event in self.mod._quota_codex_events(spans, self.cache)), [41, 44])
 
 
+    def test_cached_ranges_are_isolated_and_new_usage_invalidates_them(self):
+        path = self.active / "rollout-warm.jsonl"
+        self.write_rollout(path, token_record(self.stamp, 50))
+        self.scan()
+        self.cache["_dirty"] = False
+        warm = self.scan()
+        warm["ranges"]["all"]["in"] = 99
+        with patch.object(self.mod, "_codex_split_sources", side_effect=AssertionError("duplicate aggregation")):
+            self.assertEqual(self.main_totals(self.scan())[0], 50)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(token_record(self.stamp + timedelta(seconds=1), 10, total=60))
+        self.assertEqual(self.main_totals(self.scan())[0], 60)
+
+    def test_discovery_handles_aliases_hidden_files_and_directory_cycles(self):
+        path = self.active / "nested" / "rollout-main.jsonl"
+        self.write_rollout(path, token_record(self.stamp, 15))
+        self.write_rollout(self.active / ".hidden" / "rollout-test.jsonl", token_record(self.stamp, 20))
+        try:
+            (self.active / "rollout-alias.jsonl").symlink_to(path)
+            (path.parent / "loop").symlink_to(self.active, target_is_directory=True)
+        except OSError:
+            self.skipTest("no symlinks")
+        self.assertEqual(list(self.mod._codex_rollout_files()), [str(path)])
+
+
+class CodexRefreshTests(unittest.TestCase):
+    def test_second_save_skips_unchanged_shards_and_retries_failed_writes(self):
+        mod = load_collector(COLLECTOR, "save_test")
+        cache = {"v": mod._SCAN_CACHE_VERSION, "codex": {}, "_dirty": True}
+        with patch.object(mod, "_write_sharded_scan_cache") as write:
+            mod._save_scan_cache(cache)
+            mod._save_scan_cache(cache)
+            write.assert_called_once()
+            cache["extra"] = {}
+            write.side_effect = OSError()
+            mod._save_scan_cache(cache)
+            self.assertTrue(cache["_dirty"])
+            write.side_effect = None
+            mod._save_scan_cache(cache)
+            self.assertEqual(write.call_count, 3)
+
+
 if __name__ == "__main__":
     unittest.main()

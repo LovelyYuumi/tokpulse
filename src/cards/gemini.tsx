@@ -1,6 +1,6 @@
 // Gemini / Antigravity 卡片（PanelView.geminiBlock）。
 // 本地 token 来自 Gemini CLI（usage.gemini）；Antigravity 的套餐额度（usage.antigravity，
-// ProviderQuotaStat）画在同一张卡的下半部分，只在有本地用量时出现（与 Mac 版一致）。
+// ProviderQuotaStat）与所选时间范围内是否有本地会话无关。
 import * as Fmt from "../lib/fmt";
 import { L } from "../lib/i18n";
 import { getRange, modelPerf, type PerfStat, type Ranges } from "../lib/types";
@@ -59,7 +59,12 @@ const geminiHasUsage = (r: GeminiRange) => (r.sessions ?? 0) > 0 || geminiTotal(
 function GeminiCard({ ctx }: { ctx: CardContext }) {
   const r = geminiRange(ctx);
   const quota = (ctx.usage.antigravity as ProviderQuotaStat | undefined) ?? EMPTY_QUOTA;
-  if (!geminiHasUsage(r)) return <VStack>{null}</VStack>;
+  if (!geminiHasUsage(r)) return (
+    <VStack>
+      <CardHead title="Gemini / Antigravity" tint={Theme.gemini} />
+      {quota.available && <ProviderQuotaContent quota={quota} tint={Theme.gemini} />}
+    </VStack>
+  );
   const extra: Metric[] = [
     metric("arrow.down", L("输入"), Fmt.human(r.in)),
     metric("arrow.up", L("输出"), Fmt.human(r.out)),
@@ -115,6 +120,6 @@ export const geminiCard: CardSpec = {
   visibleKey: "showGemini",
   visibleDefault: true,
   tint: Theme.gemini,
-  active: (ctx) => geminiHasUsage(geminiRange(ctx)),
+  active: (ctx) => geminiHasUsage(geminiRange(ctx)) || Boolean(ctx.usage.antigravity?.available),
   render: (ctx) => <GeminiCard ctx={ctx} />,
 };

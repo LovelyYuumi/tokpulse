@@ -1,3 +1,5 @@
+import { ToolMark } from "../ui/ToolMark";
+import { quotaPercent } from "../lib/quotaPercent";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CARDS } from "../cards/registry";
 import type { GrokStat } from "../cards/grok";
@@ -5,7 +7,7 @@ import type { CardContext, CardSpec } from "../cards/spec";
 import type { HudQuotaWindow, HudToolEntry } from "../hud/hudMetrics";
 import { summarizeCards } from "../lib/cardSummary";
 import { pinnedToolIds, sortedUsageCards } from "../lib/cardOrder";
-import { inTauri } from "../lib/collector";
+import { call, inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
 import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold } from "../lib/hudPrefs";
 import { L } from "../lib/i18n";
@@ -23,16 +25,17 @@ import type { RangeKey } from "../lib/types";
 import { fetchSharedUpdateState, requestUpdateAction, type SharedUpdateState } from "../lib/updater";
 import { Icon, TokPulseLogo } from "../ui/Icon";
 import { CompactCards, CompactQuotaReading, CompactReadingMotion } from "../ui/kit";
-import { TipWrap } from "../ui/Tooltip";
+import { HelpLabel, TipWrap } from "../ui/Tooltip";
 import { rgba } from "../ui/theme";
 import { SceneBanner } from "../themes/SceneCanvas";
 import { BlossomDrift } from "./QuotaArt";
 import { Atmosphere } from "../themes/Atmosphere";
 import { LITE_EFFECTS_KEY, useAppearance } from "../themes/appearance";
-import { trackActivity, type Activity } from "./attention";
+import { ATTENTION_KEY, SMART, attentionChoice, pinnedValues, trackActivity, visibleAttention, type Activity } from "./attention";
 import { QuickBrief, LiveLimits } from "./QuickBrief";
-import { quotaOverview, startView, START_VIEW, usageChange, usageReading, VIEWS, type Reading, type View } from "./brief";
+import { BASE_HEIGHT, quotaOverview, startView, START_VIEW, popoverHeight, usageChange, usageReading, VIEWS, type Reading, type View } from "./brief";
 import { QuotaDailySection } from "./QuotaDailySection";
+import { antigravityRecovery } from "./antigravity";
 import { ToolGrid } from "./ToolGrid";
 import "./popover.css";
 
@@ -174,7 +177,7 @@ function QuotaRow({ quota, nowMs, previousReading }: { quota: HudQuotaWindow; no
           <span className="pop-quota-bar" aria-hidden="true">
             <span className="pop-quota-fill" style={{ width: `${quota.remainingPct}%` }} />
           </span>
-          <span className="pop-quota-pct" title={previousReading ? L("上次读到的额度，尚未刷新") : undefined}>{Math.round(quota.remainingPct)}%</span>
+          <span className="pop-quota-pct" title={previousReading ? L("上次读到的额度，尚未刷新") : undefined}>{quotaPercent(quota.remainingPct)}</span>
           {quota.reset != null && <span className="pop-quota-reset" title={L("%@ 后重置", Fmt.countdown(quota.reset))}>{L("%@ 后重置", Fmt.countdown(quota.reset))}</span>}
         </>
       )}
@@ -216,7 +219,10 @@ function ToolCard({ spec, ctx, metric, tokens, account, cny, open, onToggle, now
         onToggle();
       }}>
         <span className="pop-card-caption">
-          <span className="pop-card-title">{typeof spec.name === "function" ? spec.name() : spec.name}</span>
+          <span className="pop-card-id">
+            <ToolMark spec={spec} />
+            <span className="pop-card-title">{typeof spec.name === "function" ? spec.name() : spec.name}</span>
+          </span>
           <span className="pop-card-stats">
             {tokens > 0 && <span title={account ? L("账号级 Token") : L("本地日志 Token")}>{Fmt.human(tokens)} Token</span>}
             {(cost > 0 || cny > 0) && <span className="pop-card-cost" title={L("估算成本")}>≈ {Fmt.nativeMoney(cost, cny)}</span>}
@@ -279,6 +285,7 @@ export function PopoverApp() {
   const [openCycle, setOpenCycle] = useState(0);
   const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const requestedHeight = useRef(BASE_HEIGHT);
   const offerMotion = lite && theme.id !== "classic" && !reduced && motion !== "still";
   const previousReading = !live || (updatedAt != null && nowMs - updatedAt > 300_000);
   const readingMotionEnabled = level !== "still" && !lite && !previousReading && view === "tools";
@@ -292,6 +299,31 @@ export function PopoverApp() {
   useEffect(() => {
     if (view === "tools" && surfaceVisible) loadQuotaDetail(false, true);
   }, [view, surfaceVisible]);
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!inTauri || !surfaceVisible || !scroll) return;
+    const resize = (height: number) => {
+      if (height === requestedHeight.current) return;
+      requestedHeight.current = height;
+      void call("set_popover_height", { height }).catch((error) => console.error("Popover resize failed", error));
+    };
+    const pane = scroll.querySelector<HTMLElement>(".popover-pane:not([hidden])");
+    if (!pane || view === "brief") {
+      resize(BASE_HEIGHT);
+      return;
+    }
+
+    // Measure the natural pane, not scrollHeight, which cannot shrink below the viewport.
+    const fit = () => {
+      const frame = window.innerHeight - scroll.clientHeight;
+      const content = pane.offsetTop + pane.offsetHeight + parseFloat(getComputedStyle(scroll).paddingBottom);
+      resize(popoverHeight(frame, content));
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(pane);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [view, surfaceVisible, openCycle, previousReading]);
   useEffect(() => {
     if (!surfaceVisible) return;
     setNowMs(Date.now());
@@ -354,6 +386,7 @@ export function PopoverApp() {
           }),
           listen("tokpulse://popover-shown", () => {
             if (disposed) return;
+            requestedHeight.current = BASE_HEIGHT;
             syncUpdate();
             setNowMs(Date.now());
             setOpenCycle((cycle) => cycle + 1);
@@ -421,6 +454,8 @@ export function PopoverApp() {
     // getPref is backed by an external store subscription, not React state.
   }, [prefVersion]);
   const visibleIds = useMemo(() => new Set(visible.map(({ id }) => id)), [visible]);
+  const preference = useMemo(() => visibleAttention(attentionChoice(getPref(ATTENTION_KEY, SMART)), visibleIds),
+    [visibleIds, prefVersion]);
   const activeTools = useMemo(() => tools.filter(({ id }) => visibleIds.has(id)), [tools, visibleIds]);
   useLayoutEffect(() => {
     if (!live || !updatedAt || !usage) return;
@@ -430,6 +465,9 @@ export function PopoverApp() {
   }, [live, updatedAt, usage, range, activeTools, threshold, visibleIds]);
   const limits = useMemo(() => !previousReading && view !== "tools" ? quotaOverview(activeTools, quotaDaily?.paces, nowMs) : [],
     [activeTools, view, previousReading, quotaDaily, nowMs]);
+  // After sleep, keep the enabled slots while waiting for a live snapshot, never the old percentages.
+  const recovery = visibleIds.has("gemini") ? antigravityRecovery(usage?.antigravity, nowMs) : null;
+  const showSpotlight = view === "brief" && (recovery != null || limits.length > 0 || (usage != null && pinnedValues(preference).length > 0));
   const stale = activeTools.some((tool) => tool.stale || tool.windows.some((quota) => quotaWindowIsStale(quota, nowMs)));
   const grokPeriodElapsed = quotaResetElapsed((usage?.grok as GrokStat | undefined)?.reset, nowMs);
   // Preferences and language are external to the card context; invalidate on their version too.
@@ -448,10 +486,10 @@ export function PopoverApp() {
   );
   const { cards, localTokens, accountTokens, cost, costCny } = summary;
   const yesterday = useMemo(() => {
-    if (view !== "brief" || previousReading || !usage || limits.length) return null;
+    if (view !== "brief" || previousReading || !usage || showSpotlight) return null;
     const prior = summarizeCards(visible, usage, "yesterday", []);
     return accountTokens > 0 && !localTokens ? prior.accountTokens : prior.localTokens;
-  }, [view, previousReading, usage, limits.length, visible, localTokens, accountTokens]);
+  }, [view, previousReading, usage, showSpotlight, visible, localTokens, accountTokens]);
   const orderedIds = cards.map(({ spec }) => spec.id).join(",");
   const reading = useMemo(() => !previousReading && range === "today" && updatedAt && cards.length
     ? usageReading(summary, updatedAt) : null, [previousReading, range, updatedAt, summary, cards]);
@@ -514,10 +552,13 @@ export function PopoverApp() {
           {previousReading && usage && <div className="pop-message" role="status">
             {error ? L("刷新失败，仍在显示上次数据。") : refreshing ? L("额度更新中…") : L("额度数据已过期")}
           </div>}
-          {!previousReading && view !== "tools" && !limits.length && stale && <div className="pop-message" role="status">{L("额度数据已过期")}</div>}
+          {!previousReading && view === "history" && recovery && <div className="pop-message" role="status">
+            {refreshing ? L("Antigravity 额度更新中…") : recovery.retry ? L("Antigravity 额度暂不可用，即将自动重试") : L("Antigravity 暂无实时读数，恢复后自动显示")}
+          </div>}
+          {!previousReading && !recovery && view !== "tools" && !limits.length && stale && !showSpotlight && <div className="pop-message" role="status">{L("额度数据已过期")}</div>}
           <section className="popover-pane popover-view" id="pop-view-panel-brief" role="tabpanel" aria-labelledby="pop-view-tab-brief" hidden={view !== "brief"}>
-            {view === "brief" && (cards.length || limits.length ?
-              <QuickBrief key={openCycle} activity={activity} yesterday={yesterday} limits={limits} initialKey={pickedLimit} nowMs={nowMs} summary={summary} delta={delta}
+            {view === "brief" && (cards.length || showSpotlight ?
+              <QuickBrief key={openCycle} recovery={recovery} preference={showSpotlight ? preference : null} activity={activity} yesterday={yesterday} limits={limits} initialKey={pickedLimit} nowMs={nowMs} summary={summary} delta={delta}
                 onTool={showTool} onTools={() => showView("tools")} onQuotas={() => showView("history")} /> :
               <EmptyState range={range} loading={!usage && !error} error={error} refresh={refresh} />)}
           </section>
@@ -529,26 +570,26 @@ export function PopoverApp() {
                 <div className="tool-summary">
                   {localTokens > 0 && <span>{Fmt.human(localTokens)} Token</span>}
                   {accountTokens > 0 && <span>{L("账号级")} {Fmt.human(accountTokens)}</span>}
-                  {(cost > 0 || costCny > 0) && <span>{L("估算成本")} {Fmt.nativeMoney(cost, costCny)}</span>}
+                  {(cost > 0 || costCny > 0) && <span className="tool-cost-summary">
+                    <HelpLabel label={L("估算成本")} help={L("成本按公开 API 单价估算，非订阅实付")} />
+                    {Fmt.nativeMoney(cost, costCny)}
+                  </span>}
                 </div>
                 {cards.length > 1 && <button type="button" className="popover-btn pop-toggle-all" onClick={toggleAll}>
                   {allOpen ? L("全部收起") : L("展开全部")}
                 </button>}
               </div>
               {ctx && cards.length > 0 ? (
-                <>
-                  <CompactReadingMotion.Provider value={readingMotion}>
-                    <CompactQuotaReading.Provider value={quotaReading}>
-                      <ToolGrid cardIds={orderedIds}>
-                        {cards.map(({ spec, tokens, account, metric, cny }) => {
-                          const open = !collapsedCards.includes(spec.id);
-                          return <ToolCard key={spec.id} spec={spec} ctx={ctx} metric={metric} tokens={tokens} cny={cny} account={account} nowMs={nowMs} previousReading={previousReading} open={open} onToggle={() => changeOpen([spec.id], !open)} />;
-                        })}
-                      </ToolGrid>
-                    </CompactQuotaReading.Provider>
-                  </CompactReadingMotion.Provider>
-                  {(cost > 0 || costCny > 0) && <p className="pop-cost-note">{L("成本按公开 API 单价估算，非订阅实付")}</p>}
-                </>
+                <CompactReadingMotion.Provider value={readingMotion}>
+                  <CompactQuotaReading.Provider value={quotaReading}>
+                    <ToolGrid cardIds={orderedIds}>
+                      {cards.map(({ spec, tokens, account, metric, cny }) => {
+                        const open = !collapsedCards.includes(spec.id);
+                        return <ToolCard key={spec.id} spec={spec} ctx={ctx} metric={metric} tokens={tokens} cny={cny} account={account} nowMs={nowMs} previousReading={previousReading} open={open} onToggle={() => changeOpen([spec.id], !open)} />;
+                      })}
+                    </ToolGrid>
+                  </CompactQuotaReading.Provider>
+                </CompactReadingMotion.Provider>
               ) : <EmptyState range={range} loading={!usage && !error} error={error} refresh={refresh} />}
             </>}
           </section>

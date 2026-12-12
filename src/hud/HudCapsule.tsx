@@ -1,3 +1,4 @@
+import { quotaPercent } from "../lib/quotaPercent";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { inTauri } from "../lib/collector";
@@ -30,7 +31,8 @@ import { useUsageStore } from "../lib/store";
 import { openMainWindow } from "../lib/surface";
 import { Icon } from "../ui/Icon";
 import { TipWrap } from "../ui/Tooltip";
-import { appendPulseSample, buildHudCycleItems, initialHudIndex, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
+import { buildHudCycleItems, initialHudIndex, summarizeTelemetry, type HealthLevel } from "./hudMetrics";
+import { sampleSpeeds, speedTrend, type SpeedHistory } from "./speedTrend";
 import "./hud.css";
 
 const MINIMAL_W = 408;
@@ -59,48 +61,36 @@ function clearHudFocus(): void {
   }
 }
 
-function PulseSparkline({
-  samples,
-  color,
-  width = 40,
-  height = 16,
-}: {
-  samples: number[];
-  color: string;
-  width?: number;
-  height?: number;
-}) {
-  if (samples.length < 2) return null;
-  const max = Math.max(10, ...samples);
-  const step = samples.length > 1 ? width / (samples.length - 1) : width;
-  const pts = samples
-    .map((v, i) => `${(i * step).toFixed(1)},${(height - Math.max(1.5, (v / max) * (height - 2))).toFixed(1)}`)
-    .join(" ");
+function SpeedSparkline({ trend, width }: { trend: NonNullable<ReturnType<typeof speedTrend>>; width: number }) {
+  const { rates, min, max, average } = trend;
+  const step = (width - 4) / (rates.length - 1);
+  const span = Math.max(max - min, max * 0.15);
+  const y = (value: number) => 7 - ((value - (min + max) / 2) / span) * 10;
+  const points = rates.map((v, i) => `${(2 + i * step).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const tip = L("近期输出速度 · 最低 %@ · 平均 %@ · 最高 %@ tok/s", min.toFixed(1), average.toFixed(1), max.toFixed(1));
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" style={{ flex: "none" }}>
-      <polyline
-        fill="none"
-        stroke={color}
-        strokeOpacity="0.9"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={pts || `0,${height - 2} ${width},${height - 2}`}
-      />
-    </svg>
+    <TipWrap text={tip}>
+      <span className="hud-speed-trend" role="img" aria-label={tip} style={{ width }}>
+        <svg width="100%" height="14" viewBox={`0 0 ${width} 14`} aria-hidden="true">
+          <polyline fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" points={points} />
+          <circle cx={width - 2} cy={y(rates[rates.length - 1])} r="1.8" fill="currentColor" />
+        </svg>
+      </span>
+    </TipWrap>
   );
 }
 
 export function HudCapsule() {
   usePrefsVersion();
-  const { usage, refreshing, refresh, updatedAt, previewing, error } = useUsageStore();
+  const { usage, refreshing, refresh, updatedAt, live } = useUsageStore();
   const [hudCfg, setHudCfg] = useState<HudConfig>(DEFAULT_HUD_CONFIG);
   const [isMac, setIsMac] = useState(guessIsMac);
   const [expanded, setExpanded] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsButton = useRef<HTMLButtonElement>(null);
   const [hovered, setHovered] = useState(false);
   const [index, setIndex] = useState<number | null>(null);
-  const [pulseSamples, setPulseSamples] = useState<number[]>([]);
-  const sampledAt = useRef<number | null>(null);
+  const [history, setHistory] = useState<SpeedHistory | null>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const menuOpenRef = useRef(false);
 
@@ -125,10 +115,9 @@ export function HudCapsule() {
     : activeItem?.health ?? "neutral";
 
   useEffect(() => {
-    if (previewing || error || updatedAt == null || sampledAt.current === updatedAt || summary.activeTps == null) return;
-    sampledAt.current = updatedAt;
-    setPulseSamples((prev) => appendPulseSample(prev, summary.activeTps));
-  }, [summary.activeTps, updatedAt, previewing, error]);
+    if (!live || updatedAt == null) return;
+    setHistory((prev) => sampleSpeeds(prev, allItems, updatedAt));
+  }, [allItems, updatedAt, live]);
 
   const styleModeRef = useRef(styleMode);
   styleModeRef.current = styleMode;
@@ -164,12 +153,16 @@ export function HudCapsule() {
   }, []);
 
   useEffect(() => {
-    if (!autoCycle || !hudCfg.visible || cycleItems.length <= 1 || expanded) return;
+    if (!hudCfg.visible || expanded || styleMode !== "minimal") setActionsOpen(false);
+  }, [hudCfg.visible, expanded, styleMode]);
+
+  useEffect(() => {
+    if (!autoCycle || !hudCfg.visible || cycleItems.length <= 1 || expanded || hovered || actionsOpen) return;
     const id = window.setInterval(() => {
       setIndex((i) => ((i ?? initialIndex) + 1) % cycleItems.length);
     }, cycleSec * 1000);
     return () => window.clearInterval(id);
-  }, [autoCycle, hudCfg.visible, cycleItems.length, cycleSec, expanded, initialIndex]);
+  }, [autoCycle, hudCfg.visible, cycleItems.length, cycleSec, expanded, hovered, actionsOpen, initialIndex]);
 
   const isDocked = !hudCfg.locked && hudCfg.dock_edge !== "none";
   const isPeek = isDocked && hudCfg.auto_hide_docked && !hovered && !expanded;
@@ -205,6 +198,7 @@ export function HudCapsule() {
           outsideTicks += 1;
           if (outsideTicks >= 2) {
             clearHudFocus();
+            setActionsOpen(false);
             setHovered(false);
           }
         })
@@ -286,6 +280,7 @@ export function HudCapsule() {
     window.clearTimeout(leaveTimer.current);
     leaveTimer.current = window.setTimeout(() => {
       clearHudFocus();
+      setActionsOpen(false);
       setHovered(false);
     }, 550);
   };
@@ -335,6 +330,29 @@ export function HudCapsule() {
     );
   }
 
+  const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
+  const displayTps = activeItem ? activeItem.tps : summary.activeTps;
+  const tpsTooltip =
+    displayTps == null
+      ? L("当前模型池今日暂无输出速率样本")
+      : activeItem?.modelTps.length
+        ? L(
+            "当前模型池今日平均输出速率：%@",
+            activeItem.modelTps
+              .slice(0, 3)
+              .map((m) => `${m.name} ${Fmt.tps(m.tps)}`)
+              .join(" · "),
+          )
+        : L("当前工具今日平均输出速率");
+  const trend = live && activeItem?.totals && displayTps != null ? speedTrend(history, activeItem.key) : null;
+  const speedBadge = (
+    <TipWrap text={tpsTooltip}>
+      <span className={`hud-tps-pill${displayTps == null ? " is-idle" : ""}`}>
+        {displayTps != null ? Fmt.tps(displayTps) : "—"}
+      </span>
+    </TipWrap>
+  );
+
   if (expanded) {
     return (
       <div className={`hud-stage${dockClass}`} style={stageStyle} onMouseEnter={onEnter} onMouseMove={onEnter} onMouseLeave={onLeave} onContextMenu={onContextMenu}>
@@ -342,13 +360,11 @@ export function HudCapsule() {
           <div className={`hud-exp-head${hudCfg.locked ? " is-locked" : ""}`} onMouseDown={startDrag}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
               <span className={`hud-dot ${overallHealth}`} />
-              <span className="hud-exp-title">TokPulse</span>
-              <span className={`hud-tps-pill${summary.activeTps == null ? " is-idle" : ""}`}>
-                {summary.activeTps != null ? Fmt.tps(summary.activeTps) : "—"}
-              </span>
+              <span className="hud-exp-title" title={compactLabel}>{compactLabel}</span>
+              {speedBadge}
+              {trend && <SpeedSparkline trend={trend} width={44} />}
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 5 }}>
-              <PulseSparkline samples={pulseSamples} color={accent} width={44} height={15} />
               <TipWrap text={L("立即刷新")}>
                 <button
                   type="button"
@@ -397,7 +413,6 @@ export function HudCapsule() {
             {allItems.length ? (
               allItems.map((row) => {
                 const barColor = healthColor(row.health);
-                const barWidth = row.remainingPct ?? 0;
                 const rowLabel = formatToolQuotaHeading(row.toolName, row.windowLabel);
                 return (
                   <div key={row.key} className="hud-exp-row">
@@ -411,17 +426,19 @@ export function HudCapsule() {
                       )}
                       <span className="hud-exp-meta">
                         <span style={{ color: row.health === "critical" ? "var(--status-critical)" : "var(--hud-text-1)", fontWeight: 700 }}>
-                          {row.remainingPct != null ? `${Math.round(row.remainingPct)}%` : Fmt.human(row.todayTokens)}
+                          {row.remainingPct != null ? quotaPercent(row.remainingPct) : Fmt.human(row.todayTokens)}
                         </span>
                         {row.reset != null && (
                           <span style={{ color: "var(--hud-text-3)" }}> · {Fmt.countdown(row.reset)}</span>
                         )}
                       </span>
                     </div>
-                    <div className="hud-bar-track">
-                      <div className="hud-bar-fill" style={{ width: `${barWidth}%`, background: barColor }} />
-                      <div className="hud-bar-ticks" />
-                    </div>
+                    {row.remainingPct != null && (
+                      <div className="hud-bar-track">
+                        <div className="hud-bar-fill" style={{ width: `${row.remainingPct}%`, background: barColor }} />
+                        <div className="hud-bar-ticks" />
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -500,23 +517,9 @@ export function HudCapsule() {
     );
   }
 
-  const compactLabel = activeItem ? formatToolQuotaHeading(activeItem.toolName, activeItem.windowLabel) : "TokPulse";
-  const displayTps = activeItem ? activeItem.tps : summary.activeTps;
-  const tpsTooltip =
-    displayTps == null
-      ? L("当前模型池今日暂无输出速率样本")
-      : activeItem?.modelTps.length
-        ? L(
-            "当前模型池今日平均输出速率：%@",
-            activeItem.modelTps
-              .slice(0, 3)
-              .map((m) => `${m.name} ${Fmt.tps(m.tps)}`)
-              .join(" · "),
-          )
-        : L("当前工具今日平均输出速率");
   const pctLabel = activeItem
     ? activeItem.remainingPct != null
-      ? `${Math.round(activeItem.remainingPct)}%`
+      ? quotaPercent(activeItem.remainingPct)
       : Fmt.human(activeItem.todayTokens)
     : refreshing
       ? "…"
@@ -540,23 +543,41 @@ export function HudCapsule() {
           onMouseDown={startDrag}
         >
           <span className={`hud-dot ${activeItem?.health ?? overallHealth}`} />
-          <span className="hud-name" style={{ fontSize: 11.5 }}>{compactLabel}</span>
-          <span className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`} style={{ fontSize: 12 }}>
+          <span className="hud-name" title={compactLabel}>{compactLabel}</span>
+          <span className={`hud-pct ${activeItem?.health ?? "neutral"}${activeItem?.stale ? " stale" : ""}`}>
             {pctLabel}
           </span>
-          {displayTps != null && (
-            <TipWrap text={tpsTooltip}>
-              <span className="hud-tps-pill">{Fmt.tps(displayTps)}</span>
-            </TipWrap>
-          )}
+          {displayTps != null && speedBadge}
 
-          <div className="hud-minimal-tail">
-            <div className="hud-minimal-right">
+          <div className="hud-minimal-tail" onKeyDown={(event) => {
+            if (event.key === "Escape" && actionsOpen) {
+              event.preventDefault();
+              setActionsOpen(false);
+              actionsButton.current?.focus();
+            }
+          }}>
+            <button type="button" ref={actionsButton} aria-expanded={actionsOpen}
+              aria-label={actionsOpen ? L("收起操作") : L("胶囊操作")}
+              className="hud-icon-btn hud-actions-toggle"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowDown" && event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                if (event.repeat) return;
+                if (actionsOpen && event.key !== "ArrowDown") {
+                  setActionsOpen(false);
+                  return;
+                }
+                setActionsOpen(true);
+                requestAnimationFrame(() => actionsButton.current?.parentElement
+                  ?.querySelector<HTMLButtonElement>(".hud-minimal-actions button")?.focus());
+              }}
+              onClick={() => setActionsOpen((open) => !open)}>
+              <Icon name={actionsOpen ? "xmark" : "ellipsis"} size={14} />
+            </button>
+            {!actionsOpen ? <div className="hud-minimal-right">
               {activeItem?.reset != null && <span className="hud-reset">· {Fmt.countdown(activeItem.reset)}</span>}
               <span className="hud-stat">{compactStatText}</span>
-            </div>
-
-            <div className="hud-minimal-actions">
+            </div> : <div className="hud-minimal-actions">
               {cycleItems.length > 1 && (
                 <>
                   <TipWrap text={L("上一个窗口")}>
@@ -614,7 +635,7 @@ export function HudCapsule() {
                   <Icon name="maximize" size={10} />
                 </button>
               </TipWrap>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
@@ -673,11 +694,8 @@ export function HudCapsule() {
         </div>
 
         <div className="hud-row-bot">
-          <TipWrap text={tpsTooltip}>
-            <span className={`hud-tps-pill${displayTps == null ? " is-idle" : ""}`}>
-              {displayTps != null ? Fmt.tps(displayTps) : "—"}
-            </span>
-          </TipWrap>
+          {speedBadge}
+          {trend && <SpeedSparkline trend={trend} width={32} />}
 
           <div className="hud-bar-track">
             <div className="hud-bar-fill" style={{ width: `${barPct}%`, background: accent }} />
@@ -687,10 +705,6 @@ export function HudCapsule() {
           <TipWrap text={L("今日全部工具汇总用量与估算费用")}>
             <span className="hud-stat">{compactStatText}</span>
           </TipWrap>
-
-          <span className="hud-spark-mini">
-            <PulseSparkline samples={pulseSamples} color={accent} width={24} height={14} />
-          </span>
 
           <div className="hud-controls">
             {cycleItems.length > 1 && (

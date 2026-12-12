@@ -181,7 +181,7 @@ pub fn delete_secret(provider: String) -> Result<(), String> {
 }
 
 pub fn collector_credentials(args: &[String]) -> Vec<(String, String)> {
-    if args.iter().any(|arg| arg == "--local-only") {
+    if args.iter().any(|arg| arg == "--local-only") || args == ["--antigravity-only"] {
         return Vec::new();
     }
     SECRETS

@@ -6,6 +6,14 @@ import { quotaWindowIsStale } from "../lib/quotaFocus.ts";
 export const VIEWS = ["brief", "tools", "history"] as const;
 export type View = (typeof VIEWS)[number];
 export const START_VIEW = "popoverStartView";
+export const BASE_HEIGHT = 590;
+
+// Match the 8px grid rows and stop requesting resizes once the native cap is reached.
+export function popoverHeight(frame: number, content: number) {
+  const required = frame + content;
+  return required <= BASE_HEIGHT ? BASE_HEIGHT : Math.min(752, Math.ceil(required / 8) * 8);
+}
+
 export function startView(raw: unknown): View {
   return VIEWS.find((key) => key === raw) ?? "brief";
 }

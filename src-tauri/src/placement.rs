@@ -140,9 +140,8 @@ pub fn position_popover_near_tray(
     let margin = (10.0 * scale).round();
     let gap = (6.0 * scale).round();
 
-    let avail_h = (work.height - gap * 2.0).max(min_h);
-    let cap_h = (work.height * 0.88).min(avail_h).max(min_h.min(avail_h));
-    let final_h = preferred_h.min(cap_h).max(min_h.min(avail_h));
+    let cap_h = (work.height * 0.88).min(work.height - gap * 2.0).max(1.0);
+    let final_h = preferred_h.clamp(min_h.min(cap_h), cap_h);
 
     let min_x = work.x + margin;
     let max_x = (work.x + work.width - win_w - margin).max(min_x);
@@ -251,6 +250,61 @@ mod tests {
         let (x, y) = resize_for_dock(work, DockEdge::Right, 1896.0, 200.0, 24.0, 88.0, 340.0, 250.0);
         assert_eq!(x, 1920 - 340);
         assert_eq!(y, 200);
+    }
+
+    #[test]
+    fn resizing_preserves_the_tray_edge_on_secondary_displays() {
+        for scale in [1.0, 1.25, 2.0] {
+            let work = Bounds {
+                x: -1440.0 * scale,
+                y: 0.0,
+                width: 1440.0 * scale,
+                height: 900.0 * scale,
+            };
+            for bottom in [false, true] {
+                let tray = Bounds {
+                    x: -480.0 * scale,
+                    y: if bottom { work.height } else { -32.0 * scale },
+                    width: 32.0 * scale,
+                    height: 32.0 * scale,
+                };
+                let place = |height| {
+                    position_popover_near_tray(
+                        work,
+                        work,
+                        Some(tray),
+                        740.0 * scale,
+                        height * scale,
+                        380.0 * scale,
+                        scale,
+                        bottom,
+                    )
+                };
+                let (x, y, h) = place(590.0);
+                let (next_x, next_y, next_h) = place(736.0);
+                assert_eq!(x, next_x);
+                assert!(next_h > h);
+                if bottom {
+                    assert!(((y + h as i32) - (next_y + next_h as i32)).abs() <= 1);
+                } else {
+                    assert_eq!(y, next_y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_work_area_takes_priority_over_minimum_popover_height() {
+        let work = Bounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1024.0,
+            height: 400.0,
+        };
+        let (_, y, h) =
+            position_popover_near_tray(work, work, None, 740.0, 752.0, 380.0, 1.0, true);
+        assert_eq!(h, 352);
+        assert!(y >= 6 && y + h as i32 <= 394);
     }
 
     #[test]

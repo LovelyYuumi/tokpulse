@@ -135,7 +135,7 @@ test("sortedUsageCards pins starred tools to the front in pinned order", async (
 });
 
 test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async () => {
-  const { formatRemainingPctInt, orderTrayQuotaItems, readAntigravityQuotaWindow } = await import("../src/lib/antigravityQuota.ts");
+  const { clampRemainingPct, orderTrayQuotaItems, readAntigravityQuotaWindow } = await import("../src/lib/antigravityQuota.ts");
   const nowMs = 1_800_000_000_000;
   const usage = {
     antigravity: {
@@ -181,22 +181,28 @@ test("readAntigravityQuotaWindow extracts weekly and 5h windows cleanly", async 
     { value: 53, stale: true, reset: 1800000200 },
   );
 
-  // Unified integer rounding & clamping [0, 100]
-  assert.equal(formatRemainingPctInt(61.667), 38);
-  assert.equal(formatRemainingPctInt(61.13), 39);
-  assert.equal(formatRemainingPctInt(-5), 100);
-  assert.equal(formatRemainingPctInt(120), 0);
-
-  // Order finite remaining percentages ascending, preserving ties and keeping "—" last
+  assert.equal(clampRemainingPct(-5), 100);
+  assert.equal(clampRemainingPct(120), 0);
   assert.deepEqual(
     orderTrayQuotaItems([
-      { id: "codexWeek", value: "39" },
-      { id: "claude5h", value: "—" },
-      { id: "antigravityWeek", value: "38" },
-      { id: "codex5h", value: "39" },
-    ]).map((x) => `${x.id}:${x.value}`),
-    ["antigravityWeek:38", "codexWeek:39", "codex5h:39", "claude5h:—"],
+      { id: "codexWeek", value: 39 },
+      { id: "claude5h", value: null },
+      { id: "antigravityWeek", value: 38 },
+      { id: "codex5h", value: 39 },
+      { id: "tiny", value: 0.03 },
+      { id: "empty", value: 0 },
+    ]).map((x) => x.id),
+    ["empty", "tiny", "antigravityWeek", "codexWeek", "codex5h", "claude5h"],
   );
+});
+
+test("quota labels preserve positive remainders and never round up to full", async () => {
+  const { quotaPercent } = await import("../src/lib/quotaPercent.ts");
+  for (const [value, label] of [
+    [0, "0%"], [0.001, "<0.1%"], [100 - 99.9, "0.1%"], [100 - 99.6, "0.4%"],
+    [0.5, "0.5%"], [13.571788, "13.6%"], [40, "40%"], [99.99, ">99.9%"],
+    [100, "100%"], [NaN, "—"], [null, "—"], [undefined, "—"],
+  ]) assert.equal(quotaPercent(value), label);
 });
 
 test("resolveTrayColors and trayIconSignature handle macOS/Windows auto, health, and ring bucketing", async () => {

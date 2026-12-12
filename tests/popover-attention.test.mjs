@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attentionChoice, recentLimit, resolveAttention, toggleAttention, trackActivity } from "../src/popover/attention.ts";
+import { attentionChoice, recentLimit, resolveAttention, toggleAttention, trackActivity, visibleAttention } from "../src/popover/attention.ts";
 import { quotaOverview } from "../src/popover/brief.ts";
 
 const time = new Date(2026, 11, 12, 12).getTime();
@@ -85,14 +85,37 @@ test("pinned limits do not duplicate alerts and preview always returns to all av
   const pins = ["fixed:codex:week", "fixed:gemini:week", "fixed:gemini:5h"];
   const pick = (list, key = "") => resolveAttention(list, pins, null, key);
   const all = pick(limits);
-  assert.deepEqual(all.pinned.map(item => item.key), ["codex:week", "gemini:week", "gemini:5h"]);
+  assert.deepEqual(all.slots.map(slot => slot.limit.key), ["codex:week", "gemini:week", "gemini:5h"]);
   assert.equal(all.multiple, true);
   assert.deepEqual(all.others, []);
   const preview = pick(limits, "gemini:5h");
   assert.equal(preview.multiple, false);
   assert.equal(preview.current.key, "gemini:5h");
   const partial = pick(limits.filter(item => item.tool.id === "codex"));
-  assert.equal(partial.multiple, false);
+  assert.equal(partial.multiple, true);
+  assert.deepEqual(partial.slots.map(slot => slot.limit?.key), ["codex:week", undefined, undefined]);
   assert.deepEqual(partial.missing, pins.slice(1));
-  assert.deepEqual(pick(limits.toReversed()).pinned, all.pinned);
+  assert.deepEqual(pick(limits.toReversed()).slots, all.slots);
+});
+
+test("unavailable Antigravity pins keep their place without stale alerts or changing hidden tools", () => {
+  const pins = ["fixed:gemini:antigravity-gemini-weekly", "fixed:codex:codex-week"];
+  const visible = new Set(["gemini", "codex"]);
+  const pick = (items) => resolveAttention(quotaOverview(items, {}, time), visibleAttention(pins, visible), null, "");
+  const gemini = { id: "gemini", windows: [quota("antigravity-gemini-weekly", 13.6)] };
+  const codex = { id: "codex", windows: [quota("codex-week", 63)] };
+  const before = pick([gemini, codex]);
+  for (const window of [[], [{ ...gemini.windows[0], stale: true }], [quota("antigravity-gemini-weekly", 0, time / 1000)]]) {
+    const partial = pick([{ ...gemini, windows: window }, codex]);
+    assert.deepEqual(partial.slots.map(slot => slot.value), pins);
+    assert.equal(partial.slots[0].limit, undefined);
+    assert.equal(partial.current.tool.id, "codex");
+    assert.deepEqual(partial.others, []);
+  }
+  assert.deepEqual(pick([]).missing, pins);
+  visible.delete("gemini");
+  assert.deepEqual(pick([codex]).missing, []);
+  assert.equal(pick([codex]).multiple, false);
+  visible.add("gemini");
+  assert.deepEqual(pick([codex, gemini]), before);
 });

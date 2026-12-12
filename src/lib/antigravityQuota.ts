@@ -19,22 +19,9 @@ export function clampRemainingPct(usedPct: number): number {
   return Math.max(0, Math.min(100, 100 - usedPct));
 }
 
-export function formatRemainingPctInt(usedPct: number): number {
-  return Math.round(clampRemainingPct(usedPct));
-}
-
-export function orderTrayQuotaItems<T extends { value: string }>(items: T[]): T[] {
-  return items
-    .map((item, idx) => {
-      const n = Number(item.value);
-      return { item, idx, valid: item.value !== "—" && Number.isFinite(n), n };
-    })
-    .sort((a, b) => {
-      if (a.valid !== b.valid) return a.valid ? -1 : 1;
-      if (a.valid && b.valid && a.n !== b.n) return a.n - b.n;
-      return a.idx - b.idx;
-    })
-    .map((entry) => entry.item);
+export function orderTrayQuotaItems<T extends { value: number | null }>(items: T[]): T[] {
+  const rank = (item: T) => item.value != null && Number.isFinite(item.value) ? item.value : Infinity;
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }
 
 export function readAntigravityQuotaWindow(

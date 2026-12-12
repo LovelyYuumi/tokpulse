@@ -55,10 +55,10 @@
   background: var(--fx-ramp);
 }
 :root:not([data-palette=classic]) :is([data-health=critical], [data-health=warn]) > .live-meter i {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--limit-tint) 75%, var(--fx-second)), var(--limit-tint));
+  background: var(--limit-tint);
 }
 :root:not([data-palette=classic]) .pinned-limit .live-meter { height: 6px; }
-[data-scene] .live-meter i::after {
+:root[data-motion="vivid"] [data-scene] [data-health="healthy"] > .live-meter i::after {
   content: "";
   position: absolute;
   inset: 0;
