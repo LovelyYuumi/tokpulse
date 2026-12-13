@@ -38,7 +38,7 @@ export type Limit = ReturnType<typeof quotaOverview>[number];
 
 export function usageReading(summary: CardSummary, updatedAt: number) {
   const account = !summary.localTokens && summary.accountTokens > 0;
-  const rows = summary.cards.filter((card) => card.account === account);
+  const rows = summary.cards.filter((card) => card.account === account && card.spec.id !== "gemini_app");
   const total = account ? summary.accountTokens : summary.localTokens;
   return {
     updatedAt, account, total,

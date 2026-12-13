@@ -23,11 +23,13 @@ import {
 } from "./projection";
 
 export function toolTint(tool: QuotaHistoryTool): RGB {
+  if (tool === "Gemini App") return Theme.geminiApp;
   return tool === "Antigravity" ? Theme.gemini : tool === "Claude Code" ? Theme.claude : Theme.codex;
 }
 
 /** 每个额度窗口的线色。 */
 export function seriesColor(tool: QuotaHistoryTool, window: string): string {
+  if (tool === "Gemini App") return rgba(window === WINDOW_CODEX_WEEK ? Theme.gemini : Theme.geminiApp);
   if (tool === "Antigravity" && window.startsWith("Claude/GPT")) return rgba(Theme.claude);
   if (tool === "Claude Code") {
     if (window === WINDOW_CLAUDE_5H) return rgba([1.0, 0.43, 0.28]);

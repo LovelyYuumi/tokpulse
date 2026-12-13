@@ -11,8 +11,12 @@ export function summarizeCards(ordered: CardSpec[], usage: Usage | null, range: 
   const cards = ordered.map((spec) => {
     const tokens = usage ? cardTokens(spec.id, usage, range) : 0;
     const rangeCost = getRange<TokenUsageRange>(usage?.[spec.id.replace(/-/g, "_")]?.ranges, range, {}).cost_cny;
+    const origins = spec.id === "gemini" ? usage?.gemini?.ranges?.[range]?.origins : null;
     return {
       spec,
+      geminiSource: spec.id !== "gemini" ? undefined : origins?.length !== 1 ? "AG / Gemini CLI" :
+        origins[0] === "antigravity" ? "Antigravity" : "Gemini CLI",
+      appMessages: spec.id === "gemini_app" ? usage?.gemini_app?.ranges?.[range] : undefined,
       cny: rangeCost && rangeCost > 0 && Number.isFinite(rangeCost) ? rangeCost : 0,
       tokens: Number.isFinite(tokens) ? Math.max(0, tokens) : 0,
       account: ACCOUNT_TOKEN_CARDS.has(spec.id),

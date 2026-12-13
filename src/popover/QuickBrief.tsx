@@ -121,11 +121,13 @@ function PinnedLimit({ limit, nowMs, onSelect }: { limit: Limit; nowMs: number; 
 
 function unavailableTitle(pin: string) {
   switch (pin) {
-    case "fixed:gemini:antigravity-gemini-weekly": return L("Gemini 周");
-    case "fixed:gemini:antigravity-3p-weekly": return L("Claude/GPT 周");
-    case "fixed:gemini:antigravity-gemini-argon-weekly": return L("Gemini 4 Argon 周");
-    case "fixed:gemini:antigravity-gemini-5h": return "Gemini 5h";
-    case "fixed:gemini:antigravity-3p-5h": return "Claude/GPT 5h";
+    case "fixed:gemini_app:week": return formatToolQuotaHeading("Gemini App", "week");
+    case "fixed:gemini_app:5h": return "Gemini App · 5h";
+    case "fixed:gemini:antigravity-gemini-weekly": return "AG · " + L("Gemini 周");
+    case "fixed:gemini:antigravity-3p-weekly": return "AG · " + L("Claude/GPT 周");
+    case "fixed:gemini:antigravity-gemini-argon-weekly": return "AG · " + L("Gemini 4 Argon 周");
+    case "fixed:gemini:antigravity-gemini-5h": return "AG · Gemini 5h";
+    case "fixed:gemini:antigravity-3p-5h": return "AG · Claude/GPT 5h";
     case "fixed:codex:codex-week": return formatToolQuotaHeading("Codex", "week");
     case "fixed:codex:codex-5h": return formatToolQuotaHeading("Codex", "5h");
     default: return pin.slice("fixed:".length).replace(/^[^:]+:/, "").replace(/[-_]/g, " ");
@@ -143,11 +145,17 @@ function recoveryText(recovery: Recovery | null, refreshing: boolean) {
 
 function MissingLimit({ pin, recovery }: { pin: string; recovery: Recovery | null }) {
   const last = recovery?.windows.get(pin);
-  const { refresh, refreshing } = useUsageStore();
+  const { refresh, refreshing, usage } = useUsageStore();
+  const ag = pin.startsWith("fixed:gemini:antigravity-");
+  const reason = refreshing ? L("额度更新中…")
+    : pin.startsWith("fixed:gemini_app:") ? L("请打开 Gemini 用量限额页")
+    : ag && usage?.antigravity?.failure === "no_service" ? L("未检测到 Antigravity 服务")
+    : ag && usage?.antigravity?.failure === "timeout" ? L("Antigravity 响应超时")
+    : recoveryText(recovery, refreshing);
   return (
     <button type="button" className="pinned-limit pinned-missing" onClick={refresh} disabled={refreshing}>
       <span className="pinned-heading"><b>{unavailableTitle(pin)}</b></span>
-      <span role="status">{last ? lastReadingText(last) : recoveryText(recovery, refreshing)}</span>
+      <span role="status">{last ? lastReadingText(last) : reason}</span>
       <span className="brief-link"><Icon name="arrow.clockwise" size={12} />{last && recovery?.retry ? L("即将自动重试") : L("立即刷新")}</span>
     </button>
   );
@@ -289,6 +297,7 @@ function Today({ summary, delta, onTool, onTools }: {
 }) {
   const { localTokens, accountTokens, cost, costCny } = summary;
   const rows = topContributors(summary);
+  const app = summary.cards.find(({ spec }) => spec.id === "gemini_app")?.appMessages;
   const account = !localTokens && accountTokens > 0;
   return (
     <section className="brief-today">
@@ -296,7 +305,7 @@ function Today({ summary, delta, onTool, onTools }: {
         <div><HelpLabel label={account ? L("今日账号用量") : L("今日本机用量")}
           help={account ? L("当前只有账号用量可用。账号统计可能包含其他设备上的使用记录。") :
             L("汇总今天在这台电脑上读到的日志。账号用量单独列出，以免重复计算。")} /></div>
-        <div className="brief-total"><strong key={Fmt.human(localTokens || accountTokens)} title={Fmt.grouped(localTokens || accountTokens)}>{Fmt.human(localTokens || accountTokens)}</strong> Token</div>
+        <div className="brief-total"><strong key={Fmt.human(localTokens || accountTokens)} title={Fmt.grouped(localTokens || accountTokens)}>{localTokens || accountTokens || !app ? Fmt.human(localTokens || accountTokens) : "—"}</strong> Token</div>
         {delta != null && <span className="brief-change">{delta > 0 ? L("上次查看后 +%@", Fmt.human(delta)) : L("上次查看后暂无新增")}</span>}
         {cost > 0 || costCny > 0 ? <span><HelpLabel label={L("估算成本")} help={L("成本按公开 API 单价估算，非订阅实付")} /> <b>{Fmt.nativeMoney(cost, costCny)}</b></span> : null}
         {accountTokens > 0 && localTokens > 0 && <span>{L("账号级 Token")}　{Fmt.human(accountTokens)}</span>}
@@ -307,12 +316,12 @@ function Today({ summary, delta, onTool, onTools }: {
       <div className="brief-ranking">
         <header><strong>{L("主要用量来源")}</strong><button type="button" className="plain brief-link" onClick={onTools}>
           {L("全部工具")}<Icon name="chevron.right" size={13} /></button></header>
-        {rows.length === 0 && <span>{L("此时间范围内暂无用量")}</span>}
-        {rows.map(({ spec, share, tokens, metric }) => {
+        {rows.length === 0 && !app && <span>{L("此时间范围内暂无用量")}</span>}
+        {rows.map(({ spec, share, tokens, metric, geminiSource }) => {
           const name = typeof spec.name === "function" ? spec.name() : spec.name;
           return (
             <button type="button" className="brief-rank" key={spec.id} onClick={() => onTool(spec.id)} title={L("查看工具详情")}>
-              <b>{name}</b>
+              <b title={name}>{spec.id === "gemini" ? geminiSource : name}</b>
               <span className="brief-track"><i style={{ background: rgba(spec.tint), width: share + "%" }} /></span>
               <span>{usagePercent(share)}</span><span>{Fmt.human(tokens)}</span>
               <small>{metric?.tps ? Fmt.tps(metric.tps) : "—"}</small>
@@ -320,6 +329,10 @@ function Today({ summary, delta, onTool, onTools }: {
             </button>
           );
         })}
+        {app && <button type="button" className="brief-app" onClick={() => onTool("gemini_app")}>
+          <b>Gemini App</b><span>{L("%@ 会话 · %@ 条发送 · %@ 条回复", app.sessions, app.sent, app.replies)}</span>
+          <Icon name="chevron.right" size={12} />
+        </button>}
       </div>
     </section>
   );

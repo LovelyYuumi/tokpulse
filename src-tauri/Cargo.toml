@@ -1,6 +1,6 @@
 [package]
 name = "tokpulse"
-version = "0.3.3"
+version = "0.3.4"
 description = "TokPulse (脉刻) — Floating HUD & Dashboard for AI Coding Agent Token Usage, Quotas & Speed"
 authors = ["Yuumi"]
 license = "MIT"
@@ -8,10 +8,13 @@ edition = "2021"
 
 [lib]
 name = "tokpulse_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }

@@ -19,7 +19,7 @@
 
 ---
 
-[下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.3 更新说明](releases/v0.3.3.md)
+[下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.4 更新说明](releases/v0.3.4.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -31,7 +31,7 @@ TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、�
 ## 第一次使用
 
 1. **找到 TokPulse**　从菜单栏或系统托盘打开弹窗。启动后没有主窗口是正常的。如果尚无数据，在「设置 → 工具与额度」确认工具已启用，并先在对应工具里产生用量。
-2. **同时关注 Codex 和 Gemini**　在「速览」点额度名称，依次勾选两个周额度，再点空白处收起菜单。暂时无法读取的 Antigravity 周期也可保留在速览中。点击任意读数可临时展开走势，返回后保留组合。
+2. **同时关注 Codex 和 Antigravity 的 Gemini 模型**　在「速览」点额度名称，依次勾选两个周额度，再点空白处收起菜单。暂时无法读取的 Antigravity 周期也可保留在速览中。点击任意读数可临时展开走势，返回后保留组合。
 3. **看懂读数**　把鼠标移到问号上，或按 `Tab` 聚焦问号。按 `Esc` 先收起说明。点击「今日分析」可以在主面板继续查看用量。
 
 ### 为什么今日消耗和当前剩余加起来不一定是 100%？
@@ -64,6 +64,14 @@ TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、�
   - 工具明细和额度趋势会按内容与屏幕可用高度调整弹窗大小，空间不足时可滚动查看。
 - **Antigravity 暂时读不到额度时**　速览会保留已固定的周期。短暂中断后，TokPulse 会尝试单独重读额度。只有确认账号一致、周期未重置且读数在一小时内，才会显示带时间的上次余量。这些旧读数不参与速览的耗尽预测。
 - **主动桌面系统通知（macOS & Windows）**：在工具额度跨过低额阈值或重置恢复满额（`>=95%`）时发送原生系统通知提醒。
+
+### Gemini App（macOS）
+
+「速览」和「工具明细」会单独列出 Gemini App 本机缓存的会话、发送和回复数。缓存可能包含其他设备同步的消息，也可能因清理而减少。消息条数和加密字节数不计入 Token、速度或费用。Antigravity 与 Gemini CLI 继续按本地日志统计。
+
+「工具明细」可直接读取 Gemini 的本机模型偏好和自动选模状态，无需辅助功能权限。目前已核对 Hydrogen、Neon 和 Carbon。检测到多个用户缓存、模型编号未知或两处偏好尚未同步时，会隐藏本机偏好。启用窗口读取后，优先显示窗口中选中的模型。选中的模型可能与实际回复模型不同，TokPulse 不会据此给历史消息分配模型。
+
+如需读取官方额度，在「工具明细 → Gemini App」启用窗口读取。此功能默认关闭，需要在 macOS「隐私与安全性 → 辅助功能」中授权 TokPulse。打开 Gemini 的「设置 → 用量限额」，保持页面打开并刷新 TokPulse。支持简体中文、繁体中文和英文的常见布局。成功读取后可在速览固定周期。关掉页面后，下一次刷新会移除实时读数，工具卡片最多保留 15 分钟的上次读数。额度历史仅包含成功读取的快照。客户端日志中的达限模式数无法换算成剩余额度。
 
 ### 3. 常驻热采集引擎（Warm Collector + FS Watcher）
 - **常驻 JSON-RPC Worker**（[`collector/daemon.py`](collector/daemon.py)）：启动后在内存中预加载 [`collector/usage.30s.py`](collector/usage.30s.py)，避免每次刷新重复冷启动 Python 解释器；异常退出时自动重启恢复，并支持冷启动降级兜底。
@@ -100,11 +108,11 @@ TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、�
 
 ---
 
-## 支持的 33 款 AI 编程工具与平台
+## 支持的 AI 编程工具与平台
 
 | 分类 | 支持工具 / 平台 |
 | :--- | :--- |
-| **主流编程智能体与 CLI** | Claude · Codex · Gemini / Antigravity · GitHub Copilot · OpenCode · Qwen Code · Devin · Hermes · Pi Coding Agent · Prime Agent |
+| **主流编程智能体与 CLI** | Claude · Codex · Gemini CLI / Antigravity · Gemini App (macOS) · GitHub Copilot · OpenCode · Qwen Code · Devin · Hermes · Pi Coding Agent · Prime Agent |
 | **AI IDE 与桌面工作台** | Cursor · Zed · Qoder Desktop · QoderWork · Qoder CLI · Qoder CN · WorkBuddy · WorkBuddy Intl. · CodeBuddy · Doubao Work · QwenWork（千问办公） |
 | **国产 / 模型与生态工具** | DeepSeek Harness · Kimi Code · MiniMax Code · MiMoCode · Muse Code · Command Code · ZCode · OpenClaw |
 | **额度聚合与模型供应商** | Sub2API · z.ai / GLM · Grok · Grok Bot |
@@ -193,6 +201,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **[v0.3.0](releases/v0.3.0.md)**　速览支持多额度固定，修复 Codex 跨周期消耗误算，新增成本趋势、年度报告、12 套主题、问号说明和弹窗一键更新。
 - **[v0.3.1](releases/v0.3.1.md)**　自动检查改为每小时一次，支持休眠唤醒补查、失败后 15 分钟重试和双窗口更新提醒。
 - **[v0.3.2](releases/v0.3.2.md)**　主窗口和弹窗左上角的脉冲图标随主题与深浅模式变色，系统托盘图标仍可独立配色。
+- **[v0.3.4](releases/v0.3.4.md)**　在 macOS 单独查看 Gemini App 的消息统计和可选额度读数，改进 Antigravity 的恢复检测和来源标注。
 - **[v0.3.3](releases/v0.3.3.md)**　悬浮胶囊按工具和模型池展示近期速度，改善 Antigravity 额度恢复、弹窗布局与 Codex 刷新性能。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；

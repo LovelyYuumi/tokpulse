@@ -33,7 +33,10 @@ impl Default for FsWatcherState {
 
 impl FsWatcherState {
     pub fn status(&self) -> WatcherStatus {
-        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn stop(&self) {
@@ -52,6 +55,8 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
         home.join(".claude/projects"),
         home.join(".codex/sessions"),
         home.join(".gemini/antigravity-cli/conversations"),
+        home.join(".gemini/antigravity/daemon"),
+        home.join(".gemini/antigravity-ide/daemon"),
         home.join(".gemini/gemini-cli/conversations"),
         home.join(".kimi-code/sessions"),
         home.join(".kimi/sessions"),
@@ -71,6 +76,8 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
         home.join(".zcode/cli/db"),
         home.join(".minimax/v2/sqlite"),
     ];
+    #[cfg(target_os = "macos")]
+    dirs.push(home.join("Library/Caches/com.google.GeminiMacOS/Gemini"));
     if let Some(data_local) = dirs::data_local_dir() {
         dirs.push(data_local.join("opencode"));
     }
@@ -88,6 +95,19 @@ pub fn start(app: &AppHandle, state: &FsWatcherState) {
 
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
+            // Ignore other Gemini caches and SQLite's reader-maintained shared memory.
+            if !event.paths.is_empty()
+                && event.paths.iter().all(|p| {
+                    p.components()
+                        .any(|c| c.as_os_str() == "com.google.GeminiMacOS")
+                        && !matches!(
+                            p.file_name().and_then(|s| s.to_str()),
+                            Some("ChatInfo2.store" | "ChatInfo2.store-wal")
+                        )
+                })
+            {
+                return;
+            }
             if matches!(
                 event.kind,
                 notify::EventKind::Create(_) | notify::EventKind::Modify(_)

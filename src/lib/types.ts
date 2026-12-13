@@ -230,6 +230,7 @@ export interface Usage {
   claude: ClaudeStat;
   codex: CodexStat;
   doubaowork?: DoubaoWorkStat | null;
+  gemini_app?: import("./geminiApp.ts").GeminiAppStat;
   // 其余各家：gemini、grok、grok_bot、qoder、qoderwork、qodercli、qodercli_cn、hermes、
   // zcode、mimocode、openclaw、pi、prime_agent、workbuddy、workbuddy_ai、codebuddy、
   // deepseek_harness、opencode、qwencode、qwenwork、kimicode、musecode、cmdcode、devin、

@@ -1,5 +1,5 @@
 // Gemini / Antigravity 卡片（PanelView.geminiBlock）。
-// 本地 token 来自 Gemini CLI（usage.gemini）；Antigravity 的套餐额度（usage.antigravity，
+// 本地 token 来自 Antigravity 与 Gemini CLI（usage.gemini）；Antigravity 的套餐额度（usage.antigravity，
 // ProviderQuotaStat）与所选时间范围内是否有本地会话无关。
 import * as Fmt from "../lib/fmt";
 import { L } from "../lib/i18n";
@@ -61,7 +61,7 @@ function GeminiCard({ ctx }: { ctx: CardContext }) {
   const quota = (ctx.usage.antigravity as ProviderQuotaStat | undefined) ?? EMPTY_QUOTA;
   if (!geminiHasUsage(r)) return (
     <VStack>
-      <CardHead title="Gemini / Antigravity" tint={Theme.gemini} />
+      <CardHead title="Antigravity / Gemini CLI" tint={Theme.gemini} />
       {quota.available && <ProviderQuotaContent quota={quota} tint={Theme.gemini} />}
     </VStack>
   );
@@ -95,7 +95,7 @@ function GeminiCard({ ctx }: { ctx: CardContext }) {
   });
   return (
     <VStack>
-      <CardHead title="Gemini / Antigravity" tint={Theme.gemini} sessions={r.sessions ?? 0} />
+      <CardHead title="Antigravity / Gemini CLI" tint={Theme.gemini} sessions={r.sessions ?? 0} />
       <CostHeadline value={Fmt.human(geminiTotal(r))} caption={L("%@ 总量", ctx.rangeLabel)} />
       <MetricGrid
         top={[metric("dollarsign.circle", L("≈成本"), Fmt.dollars(r.cost))]}
@@ -116,7 +116,7 @@ function GeminiCard({ ctx }: { ctx: CardContext }) {
 
 export const geminiCard: CardSpec = {
   id: "gemini",
-  name: "Gemini",
+  name: "Antigravity / Gemini CLI",
   visibleKey: "showGemini",
   visibleDefault: true,
   tint: Theme.gemini,

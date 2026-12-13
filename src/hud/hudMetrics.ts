@@ -27,6 +27,7 @@ export interface HudQuotaWindow extends HudSpeed {
   remainingPct: number;
   reset: number | null;
   stale: boolean;
+  expiresAt?: number;
   health: HealthLevel;
 }
 
@@ -359,7 +360,8 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       if (todayTokens === 0 && q.remainingPct == null && !(r?.sessions > 0)) return null;
       return {
         id: "gemini",
-        name: q.windows.length > 0 ? "Gemini / Antigravity" : "Gemini",
+        name: q.windows.length > 0 ? "Gemini / Antigravity" :
+          r?.origins?.length === 1 ? (r.origins[0] === "antigravity" ? "Antigravity" : "Gemini CLI") : "AG / Gemini CLI",
         ...q,
         todayTokens,
         todayCost,
@@ -451,6 +453,16 @@ export function extractHudTools(
   for (const spec of QUOTA_EXTRACTORS) {
     const item = spec.extract(usage, range, nowMs, alertThreshold);
     if (item) list.push(item);
+  }
+
+  const appQuota = usage.gemini_app?.quota;
+  if (appQuota && (!Number.isFinite(nowMs) || (nowMs >= appQuota.at && nowMs - appQuota.at <= 300_000))) {
+    const candidates = appQuota.windows.map(({ id, used, reset }) => ({ id, label: id, used, reset, stale: false }));
+    const q = buildQuotaSummary(candidates, alertThreshold, nowMs);
+    for (const w of q.windows) w.expiresAt = appQuota.at + 300_000;
+    if (q.windows.length) list.push({
+      id: "gemini_app", name: "Gemini App", ...q, todayTokens: 0, todayCost: 0, tps: null, modelTps: [],
+    });
   }
 
   for (const t of TOKEN_AND_QUOTA_TOOLS) {

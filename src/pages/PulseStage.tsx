@@ -27,6 +27,7 @@ export function PulseStage({ range, setRange, summary, tools, navigate, openTool
   const { cost, costCny, localTokens, accountTokens } = summary;
   const { segments, total, accountOnly } = tokenShares(summary);
   const { lowest, staleCount } = selectQuotaFocus(tools, Date.now());
+  const messagesOnly = !total && summary.cards.some(card => card.appMessages);
   const label = accountOnly ? L("账号级 Token") : L("本地日志 Token");
   const current = !previewing && !error && lowest;
   const unavailable = error ? L("刷新失败，仍在显示上次数据。") : previewing ? L("额度更新中…")
@@ -47,9 +48,9 @@ export function PulseStage({ range, setRange, summary, tools, navigate, openTool
       {summary.cards.length > 0 && <div className="pulse-instrument">
         <div className="pulse-readings">
           <button className="pulse-consumption" onClick={() => navigate("costs")}>
-            <span className="pulse-dial" title={Fmt.grouped(total)}>
+            <span className="pulse-dial" title={messagesOnly ? L("未提供 Token 用量") : Fmt.grouped(total)}>
               <UsageRing segments={segments} />
-              <span><strong>{Fmt.human(total)}</strong>{label}</span>
+              <span><strong>{messagesOnly ? "—" : Fmt.human(total)}</strong>{label}</span>
             </span>
             <span className="pulse-cost">
               {L("估算成本")}

@@ -12,7 +12,7 @@ export function quotaResetElapsed(reset: number | null | undefined, nowMs: numbe
 }
 
 export function quotaWindowIsStale(window: HudQuotaWindow, nowMs: number): boolean {
-  return window.stale || quotaResetElapsed(window.reset, nowMs);
+  return window.stale || (window.expiresAt != null && nowMs > window.expiresAt) || quotaResetElapsed(window.reset, nowMs);
 }
 
 export function orderedQuotaWindows(tool: HudToolEntry, nowMs: number): HudQuotaWindow[] {

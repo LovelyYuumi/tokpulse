@@ -12,7 +12,7 @@ export interface UsagePreview { usage: Usage; updatedAt: number }
 export function previewUsage(usage: Usage): Usage {
   const result: Record<string, unknown> = { claude: { ranges: {} }, codex: { ranges: {} } };
   for (const [tool, value] of Object.entries(usage)) {
-    if (tool.startsWith("_") || !record(value) || !record(value.ranges)) continue;
+    if (tool === "gemini_app" || tool.startsWith("_") || !record(value) || !record(value.ranges)) continue;
     result[tool] = { ranges: value.ranges };
     if (record(value.reserve_ranges)) (result[tool] as Record<string, unknown>).reserve_ranges = value.reserve_ranges;
   }

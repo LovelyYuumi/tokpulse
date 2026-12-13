@@ -4,7 +4,7 @@ import type { CardSpec } from "../cards/spec";
 import { rgba } from "./theme";
 
 const symbols: Record<string, LucideIcon> = {
-  codex: Terminal, gemini: Sparkle, claude: Asterisk, cursor: MousePointer2,
+  codex: Terminal, gemini: Orbit, gemini_app: Sparkle, claude: Asterisk, cursor: MousePointer2,
   copilot: Bot, opencode: CodeXml, qoder: Hexagon, grok: Orbit,
 };
 

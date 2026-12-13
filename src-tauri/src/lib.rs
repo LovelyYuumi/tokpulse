@@ -1,4 +1,5 @@
 mod daemon;
+mod gemini_window;
 mod grok_auth;
 mod hud;
 mod panel;
@@ -217,7 +218,8 @@ fn copy_png_to_clipboard(app: AppHandle, png_bytes: Vec<u8>) -> Result<(), Strin
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let show_popover = cfg!(debug_assertions) && args.iter().any(|arg| arg == "--show-popover");
+            let show_popover =
+                cfg!(debug_assertions) && args.iter().any(|arg| arg == "--show-popover");
             // The macOS instance listener runs off-thread; NSPanel ordering must run on the UI thread.
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || {
@@ -268,6 +270,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             run_collector,
             run_collector_raw,
+            gemini_window::read_gemini_app_window,
             get_engine_diagnostics,
             set_tray_tooltip,
             set_tray_title,

@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.3 release notes](releases/v0.3.3.md)
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.4 release notes](releases/v0.3.4.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -31,7 +31,7 @@ TokPulse shows remaining quotas, reset times and token usage for your AI coding 
 ## Get started
 
 1. **Find TokPulse.** Open it from the menu bar or system tray. The main window starts hidden. If you see no readings, enable your tools in Settings → Tools & Quotas and use them to generate activity.
-2. **Watch Codex and Gemini together.** In At a glance, select the quota name, check both weekly windows and click outside the menu. Pinned Antigravity windows can stay visible while readings are unavailable. Select a reading to inspect its trend, then go back to your pinned selection.
+2. **Watch Codex and Antigravity’s Gemini models together.** In At a glance, select the quota name, check both weekly windows and click outside the menu. Pinned Antigravity windows can stay visible while readings are unavailable. Select a reading to inspect its trend, then go back to your pinned selection.
 3. **Understand a metric.** Hover over a question mark or focus it with `Tab`. Press `Esc` to dismiss the hint. Select Today’s analysis to explore usage in the main window.
 
 ### Why can daily usage and remaining quota add up to less or more than 100%?
@@ -63,6 +63,14 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
   - Tools and Quota trends adjust the popover height to fit the content and available screen space. Scroll to see any remaining rows.
 - **When Antigravity readings are unavailable**  At a glance keeps your pinned windows and TokPulse retries the quota query separately after a temporary interruption. It shows a previous reading with its age only if the account matches, the window has not reset and the reading is at most an hour old. These readings are excluded from depletion forecasts.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
+
+### Gemini App on macOS
+
+At a glance and Tools list chats, sent messages and replies in Gemini’s local cache. Counts may include synced messages and decrease when the cache is cleared. Message counts and encrypted byte sizes never contribute to token totals, speed or cost. Antigravity and Gemini CLI still use local logs.
+
+Tools can show Gemini’s saved model and automatic selection setting without Accessibility permission. Verified choices include Hydrogen, Neon and Carbon. TokPulse hides the saved choice when multiple user caches exist, the model is unknown or the two selectors disagree. If window reading is enabled, the visible model picker takes precedence. Individual replies may use a different model, so TokPulse never attributes past messages to the current selection.
+
+To read official limits, enable window reading in Tools → Gemini App. This optional feature is off by default and requires macOS Privacy & Security → Accessibility permission for TokPulse. Leave Gemini Settings → Usage limits open and refresh TokPulse. Common English and Chinese layouts are supported. After a successful reading, pin a window in At a glance. Once the page closes, the next refresh removes live limits and keeps a dated reference on the card for up to 15 minutes. History includes only observed readings. The number of modes at their limit in the app log cannot establish a remaining percentage.
 
 ### 3. Warm Persistent Collector Engine
 - **Resident JSON-RPC Worker** ([`collector/daemon.py`](collector/daemon.py)): Preloads [`collector/usage.30s.py`](collector/usage.30s.py) once in memory, eliminating repeated cold-start latency, with automatic crash recovery and cold fallback.
@@ -99,11 +107,11 @@ Available updates appear in the main window and the menu bar or tray popover. A 
 
 ---
 
-## 33 supported tools and providers
+## Supported tools and providers
 
 | Category | Supported Tools / Providers |
 | :--- | :--- |
-| **Coding Agents & CLIs** | Claude · Codex · Gemini / Antigravity · GitHub Copilot · OpenCode · Qwen Code · Devin · Hermes · Pi Coding Agent · Prime Agent |
+| **Coding Agents & CLIs** | Claude · Codex · Gemini CLI / Antigravity · Gemini App (macOS) · GitHub Copilot · OpenCode · Qwen Code · Devin · Hermes · Pi Coding Agent · Prime Agent |
 | **AI IDEs & Desktop Harnesses** | Cursor · Zed · Qoder Desktop · QoderWork · Qoder CLI · Qoder CN · WorkBuddy · WorkBuddy Intl. · CodeBuddy · Doubao Work · QwenWork |
 | **Model & Ecosystem Tools** | DeepSeek Harness · Kimi Code · MiniMax Code · MiMoCode · Muse Code · Command Code · ZCode · OpenClaw |
 | **Quota Aggregators & APIs** | Sub2API · z.ai / GLM · Grok · Grok Bot |
@@ -190,6 +198,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
 - **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
 - **[v0.3.2](releases/v0.3.2.md)**  The pulse logo in the main window and popover follows the theme and color scheme. The system tray icon keeps its separate color setting.
+- **[v0.3.4](releases/v0.3.4.md)**  View Gemini App message counts and optional quota readings on macOS. Antigravity recovery and source labels are more reliable.
 - **[v0.3.3](releases/v0.3.3.md)**  The HUD tracks recent speed per tool and model pool. Antigravity recovery, popover layout and Codex refresh performance have improved.
 - **Future directions**
   - macOS Developer ID code signing & notarization;

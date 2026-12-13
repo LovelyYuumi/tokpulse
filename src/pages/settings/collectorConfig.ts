@@ -10,6 +10,7 @@ import { call, inTauri } from "../../lib/collector";
 export const CARD_CONFIG_KEYS: Record<string, string> = {
   showQoderIde: "qoder_ide_enabled",
   showGemini: "antigravity_quota_enabled",
+  showGeminiApp: "gemini_app_enabled",
   showDevin: "devin_quota_enabled",
   showMiniMax: "minimax_quota_enabled",
   showCursor: "cursor_quota_enabled",

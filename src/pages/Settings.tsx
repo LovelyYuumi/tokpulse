@@ -1,4 +1,5 @@
 import { Picker } from "../ui/Picker";
+import { guessIsMac } from "../lib/shortcutFormat";
 import { useEffect, useRef, useState } from "react";
 import { CARDS } from "../cards/registry";
 import type { CardContext, CardSpec } from "../cards/spec";
@@ -53,14 +54,14 @@ const LANGUAGE_OPTIONS: { value: LangSetting; label: () => string }[] = [
 ];
 
 const SETTINGS_CARD_ORDER = [
-  "claude", "codex", "gemini", "cursor", "zed", "sub2api", "zai", "grok", "grok-bot", "doubaowork",
+  "claude", "codex", "gemini", "gemini_app", "cursor", "zed", "sub2api", "zai", "grok", "grok-bot", "doubaowork",
   "qoder", "qoderwork", "qodercli", "qodercli_cn", "hermes", "zcode", "mimocode", "openclaw",
   "pi", "prime_agent", "workbuddy", "workbuddy-ai", "codebuddy", "deepseek_harness", "opencode",
   "qwencode", "qwenwork", "kimicode", "musecode", "cmdcode", "copilot", "devin", "minimax",
 ];
 
 const CARD_LABELS: Record<string, () => string> = {
-  gemini: () => "Gemini / Antigravity",
+  gemini: () => "Antigravity / Gemini CLI",
   qwenwork: () => L("千问办公"),
 };
 
@@ -75,7 +76,7 @@ function settingsCards(): CardSpec[] {
     const index = SETTINGS_CARD_ORDER.indexOf(spec.id);
     return index < 0 ? SETTINGS_CARD_ORDER.length + CARDS.indexOf(spec) : index;
   };
-  return [...CARDS].sort((a, b) => rank(a) - rank(b));
+  return CARDS.filter(spec => spec.id !== "gemini_app" || guessIsMac()).sort((a, b) => rank(a) - rank(b));
 }
 
 function GitHubMark({ size }: { size: number }) {

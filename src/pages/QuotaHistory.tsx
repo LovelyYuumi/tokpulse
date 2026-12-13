@@ -101,8 +101,8 @@ function Controls({
               {tool}
             </span>
           ))}
-        <MiniSegmented width={tool === "Antigravity" ? 148 : isChinese() ? 216 : 342} value={span} onChange={setSpan}
-          options={SPANS.filter(value => tool !== "Antigravity" || !showsDailyTokens(value)).map((value) => ({ value, label: spanLabel(value) }))} />
+        <MiniSegmented width={tool === "Antigravity" || tool === "Gemini App" ? 148 : isChinese() ? 216 : 342} value={span} onChange={setSpan}
+          options={SPANS.filter(value => (tool !== "Antigravity" && tool !== "Gemini App") || !showsDailyTokens(value)).map((value) => ({ value, label: spanLabel(value) }))} />
       </HStack>
     </HStack>
   );
@@ -175,10 +175,11 @@ export default function QuotaHistoryPage() {
   // getPref 不是响应式的，靠 prefsVersion 触发重算。
   const tools = useMemo(
     () => {
-      const enabled = QUOTA_HISTORY_TOOLS.filter(quotaToolEnabled);
-      return enabled.length > 0 ? enabled : QUOTA_HISTORY_TOOLS;
+      const available = QUOTA_HISTORY_TOOLS.filter(t => t !== "Gemini App" || toolHasQuotaReadings(points, t));
+      const enabled = available.filter(quotaToolEnabled);
+      return enabled.length > 0 ? enabled : available.filter(t => t !== "Gemini App");
     },
-    [prefsVersion],
+    [prefsVersion, points],
   );
   const tool = useMemo(
     () => pickQuotaTool(tools, pickedTool, (candidate: QuotaHistoryTool) => toolHasQuotaReadings(points, candidate)) ?? QUOTA_HISTORY_TOOLS[0],
@@ -205,6 +206,8 @@ export default function QuotaHistoryPage() {
         <summary>{L("额度数据如何计算？")}</summary>
         {showsDailyTokens(span)
           ? L("长跨度画的是每日真实 token 消耗，已合并所有设备的账本（CLI 清理旧日志也不缩水）；额度百分比快照只保留 7 天，画不了这么长。")
+          : tool === "Gemini App"
+          ? L("仅记录 Gemini 用量限额页可读时的剩余比例。采样间隙可能漏记消耗，不包含消息正文或 Token。")
           : tool === "Antigravity"
           ? L("Antigravity 额度来自本机定时快照；不同额度窗口分别记录，缺失或过期读数会跳过。历史从开始采集后逐步积累。")
           : L(

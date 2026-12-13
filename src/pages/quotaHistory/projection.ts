@@ -3,9 +3,9 @@
 import { differentReset, quotaPaces, type QuotaPaces } from "../../lib/quotaForecast.ts";
 import type { QuotaHistoryPoint, QuotaModelActivity } from "../../lib/quotaHistory";
 
-export type QuotaHistoryTool = "Claude Code" | "Codex" | "Antigravity";
+export type QuotaHistoryTool = "Claude Code" | "Codex" | "Antigravity" | "Gemini App";
 
-export const QUOTA_HISTORY_TOOLS: QuotaHistoryTool[] = ["Claude Code", "Codex", "Antigravity"];
+export const QUOTA_HISTORY_TOOLS: QuotaHistoryTool[] = ["Claude Code", "Codex", "Antigravity", "Gemini App"];
 
 /**
  * 额度曲线工具 ↔ 设置页「工具与额度」里的卡片开关（即 src/cards/*.tsx 的 visibleKey）。
@@ -15,6 +15,7 @@ export const QUOTA_TOOL_CARD_KEY: Record<QuotaHistoryTool, string> = {
   "Claude Code": "showClaude",
   Codex: "showCodex",
   Antigravity: "showGemini",
+  "Gemini App": "showGeminiApp",
 };
 
 /** 额度账本里的工具 id（CycleSection 的 CYCLE_TOOL_ORDER）↔ 同一组卡片开关。 */
@@ -22,6 +23,7 @@ export const LEDGER_TOOL_CARD_KEY: Record<string, string> = {
   claude: "showClaude",
   codex: "showCodex",
   antigravity: "showGemini",
+  gemini_app: "showGeminiApp",
   grok: "showGrok",
 };
 
@@ -38,6 +40,7 @@ export const WINDOW_CLAUDE_FABLE = "周 · Fable"; // l10n-ignore
 export const WINDOW_CODEX_WEEK = "周"; // l10n-ignore
 
 export function windowNames(tool: QuotaHistoryTool): string[] {
+  if (tool === "Gemini App") return [WINDOW_CLAUDE_5H, WINDOW_CODEX_WEEK];
   if (tool === "Antigravity") return ANTIGRAVITY_WINDOWS.map(window => window.title);
   return tool === "Claude Code" ? [WINDOW_CLAUDE_5H, WINDOW_CLAUDE_WEEK, WINDOW_CLAUDE_FABLE] : [WINDOW_CODEX_WEEK];
 }
@@ -108,7 +111,7 @@ export interface QuotaHistoryProjection {
 const datumID = (timestamp: number, window: string) => `${timestamp}:${window}`;
 
 function toolActivity(point: QuotaHistoryPoint, tool: QuotaHistoryTool): QuotaModelActivity[] {
-  if (tool === "Antigravity") return [];
+  if (tool === "Antigravity" || tool === "Gemini App") return [];
   return tool === "Claude Code" ? point.claudeActivity : point.codexActivity;
 }
 
@@ -119,6 +122,10 @@ function windowActivity(point: QuotaHistoryPoint, window: string, tool: QuotaHis
 }
 
 function windowValue(window: string, point: QuotaHistoryPoint, tool: QuotaHistoryTool): number | undefined {
+  if (tool === "Gemini App") {
+    const value = point.otherRemaining?.[historyKey(tool, window)];
+    return typeof value === "number" && value >= 0 && value <= 100 ? value : undefined;
+  }
   if (tool === "Antigravity") {
     const id = ANTIGRAVITY_WINDOWS.find(item => item.title === window)?.id;
     const value = id ? point.antigravityRemaining?.[id] : undefined;
@@ -134,6 +141,7 @@ function windowValue(window: string, point: QuotaHistoryPoint, tool: QuotaHistor
 }
 
 function historyKey(tool: QuotaHistoryTool, window: string) {
+  if (tool === "Gemini App") return window === WINDOW_CLAUDE_5H ? "gemini_app:5h" : "gemini_app:week";
   if (tool === "Codex") return "codex:codex-week";
   if (tool === "Antigravity") return "gemini:" + ANTIGRAVITY_WINDOWS.find(item => item.title === window)?.id;
   if (window === WINDOW_CLAUDE_5H) return "claude:claude-5h";
@@ -290,7 +298,7 @@ function activitySignature(activity: QuotaModelActivity[]): string | null {
 /** 一次算好图表要的全部数据，复杂度与点数成线性。 */
 export function projectQuotaHistory(points: QuotaHistoryPoint[], tool: QuotaHistoryTool, selectedWindow?: string): QuotaHistoryProjection {
   const windows = windowNames(tool).filter(window => selectedWindow === undefined || window === selectedWindow);
-  if (tool === "Antigravity") points = points.filter(point => windows.some(window => windowValue(window, point, tool) !== undefined));
+  if (tool === "Antigravity" || tool === "Gemini App") points = points.filter(point => windows.some(window => windowValue(window, point, tool) !== undefined));
   const seriesByWindow = new Map<string, QuotaChartDatum[]>(windows.map((window) => [window, []]));
   const latestValues = new Map<string, number>();
   const latestByWindow = new Map<string, QuotaChartDatum>();

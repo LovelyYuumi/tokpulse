@@ -20,6 +20,7 @@ export function formatQuotaWindowLabel(label: string | null | undefined): string
 export function formatToolQuotaHeading(toolName: string, quotaLabel: string | null | undefined): string {
   const formatted = formatQuotaWindowLabel(quotaLabel);
   if (!formatted) return toolName;
+  if (toolName === "Gemini / Antigravity") return `AG · ${formatted}`;
   if (
     quotaLabel &&
     (/^(gemini|claude|codex|kimi|grok|cursor|zed|sub2api|devin|minimax)/i.test(quotaLabel) ||

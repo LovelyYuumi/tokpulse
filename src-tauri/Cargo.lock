@@ -4964,9 +4964,10 @@ dependencies = [
 
 [[package]]
 name = "tokpulse"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "block2",
+ "cc",
  "dbus",
  "dbus-secret-service",
  "dirs 6.0.0",

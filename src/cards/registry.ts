@@ -1,6 +1,7 @@
 // 卡片顺序与 Mac 版 PanelView.toolCards(for:) 一致。
 import { claudeCard } from "./claude";
 import { codexCard } from "./codex";
+import { geminiAppCard } from "./geminiApp";
 import { geminiCard } from "./gemini";
 import { grokBotCard, grokCard } from "./grok";
 import { doubaoWorkCard } from "./doubaowork";
@@ -31,6 +32,7 @@ export const CARDS: CardSpec[] = [
   claudeCard,
   codexCard,
   geminiCard,
+  geminiAppCard,
   cursorCard,
   zedCard,
   sub2apiCard,

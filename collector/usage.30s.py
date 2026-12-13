@@ -2211,7 +2211,11 @@ def _sqlite_open_readonly(path, timeout=5.0, module=None):
     module = module or sqlite3
     try:
         conn = module.connect(_sqlite_ro_uri(path), uri=True, timeout=timeout)
-        conn.execute("SELECT 1")
+        try:
+            conn.execute("SELECT 1")
+        except Exception:
+            conn.close()
+            raise
         return conn
     except module.OperationalError:
         try:
@@ -5900,6 +5904,143 @@ def _codex_quota_values(limits, now_epoch=None):
     return values
 
 
+# ---------- Gemini for macOS (separate from Gemini CLI / Antigravity) ----------
+_GEMINI_APP_CACHE = Path(HOME) / "Library" / "Caches" / "com.google.GeminiMacOS"
+_GEMINI_APP_PREFS = Path(HOME) / "Library" / "Preferences" / "com.google.GeminiMacOS.plist"
+# Verified by switching the macOS picker. Category alone can outlive a model change.
+_GEMINI_APP_MODELS = {
+    (1, "26406d2d33ba6df2"): "Hydrogen",
+    (3, "7ccfe110bb958073"): "Neon",
+    (8, "579433634b38ed5e"): "Carbon",
+}
+_GEMINI_APP_EPOCH = 978307200
+_gemini_app_memo = None
+
+
+def _gemini_app_preferences(profile):
+    import plistlib
+
+    path = _GEMINI_APP_PREFS
+    if not re.fullmatch(r"user[0-9]+", profile) or path.is_symlink() or not path.is_file():
+        return None
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(1048576 + 1)
+        if len(data) > 1048576 or not data.startswith(b"bplist00"):
+            return None
+        prefs = plistlib.loads(data, fmt=plistlib.FMT_BINARY)
+    except (OSError, plistlib.InvalidFileException, ValueError, OverflowError, RecursionError):
+        return None
+    if not isinstance(prefs, dict):
+        return None
+
+    # Ordinary and task selectors can be written several seconds apart.
+    models = set()
+    for mode in ("", "remy_"):
+        prefix = f"{profile}_{mode}com.google.Gemini.selected"
+        identifier = prefs.get(prefix + "BardModeID")
+        category = prefs.get(prefix + "ModeCategory")
+        if type(category) is not int or not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{16}", identifier):
+            return None
+        digest = hashlib.sha256(identifier.encode("ascii")).hexdigest()[:16]
+        models.add(_GEMINI_APP_MODELS.get((category, digest)))
+    if len(models) != 1 or None in models:
+        return None
+    result = {"model": models.pop()}
+    automatic = prefs.get(f"{profile}_enable_smart_model_selection")
+    if isinstance(automatic, bool):
+        result["automatic"] = automatic
+    return result
+
+
+def _gemini_app_messages(path, buckets, bounds, now):
+    # ZBYTESIZE is ciphertext size, not tokens. Never select the encrypted payload.
+    conn = _sqlite_open_readonly(str(path), timeout=0.15)
+    try:
+        conn.execute("PRAGMA trusted_schema=OFF")
+        rows = conn.execute("""
+            SELECT ZCHATUUID, ZISUSERTURN, ZCREATEDTIME
+            FROM ZCHATMESSAGESTOREDMODEL
+            WHERE ZMESSAGEUUID IS NOT NULL AND ZMESSAGEUUID != ''
+              AND ZCHATUUID IS NOT NULL AND ZCHATUUID != ''
+              AND ZISUSERTURN IN (0, 1) AND typeof(ZCREATEDTIME) IN ('integer','real')
+              AND ZCREATEDTIME BETWEEN 0 AND ?
+            GROUP BY ZCHATUUID, ZMESSAGEUUID
+            HAVING MIN(ZISUSERTURN) = MAX(ZISUSERTURN) AND MIN(ZCREATEDTIME) = MAX(ZCREATEDTIME)
+        """, (now - _GEMINI_APP_EPOCH,)).fetchall()
+    finally:
+        conn.close()
+
+    for chat, is_user, created in rows:
+        timestamp = int(created + _GEMINI_APP_EPOCH)
+        for key in classify(datetime.fromtimestamp(timestamp), bounds):
+            b = buckets[key]
+            b["sessions"].add((path.parent.name, chat))
+            b["sent" if is_user else "replies"] += 1
+            b["last"] = max(b["last"], timestamp)
+
+
+def _gemini_app_limit_status(root, now):
+    # A diagnostic only says how many modes hit a limit. It is never a percentage.
+    logs = (root / "Logs").glob("diagnostic*.log")
+    latest = max((p for p in logs if p.is_file() and not p.is_symlink()),
+                 key=lambda p: p.stat().st_mtime, default=None)
+    if not latest or now - latest.stat().st_mtime > 900:
+        return None
+    with latest.open("rb") as stream:
+        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 262144))
+        tail = stream.read(262144)
+    for line in reversed(tail.splitlines()):
+        match = re.fullmatch(
+            rb"(\d{8}-\d{6})\.\d{3} \[[^\]]{1,96}\] \[QuotaEnforcementServiceImpl\.swift "
+            rb"fetchQuotaInfo\(\):\d+\] Quota info updated, (\d{1,3}) modes? over quota", line)
+        if match:
+            stamp = int(datetime.strptime(match[1].decode(), "%Y%m%d-%H%M%S").timestamp())
+            if 0 <= now - stamp <= 900:
+                return {"at": stamp, "limited_modes": int(match[2])}
+            break
+    return None
+
+
+def scan_gemini_app(bounds):
+    global _gemini_app_memo
+    if sys.platform != "darwin" or _tokei_config().get("gemini_app_enabled", True) is not True:
+        _gemini_app_memo = None
+        return {}
+    root = _GEMINI_APP_CACHE
+    paths = sorted(p for p in (root / "Gemini").glob("user*/ChatInfo2.store")
+                   if p.is_file() and not p.is_symlink() and not p.parent.is_symlink())
+    if not paths:
+        _gemini_app_memo = None
+        return {}
+    now = int(_time.time())
+    signature = (bounds["today"], tuple(_sqlite_signature(str(p)) for p in paths))
+    if _gemini_app_memo and _gemini_app_memo[0] == signature:
+        result = {"ranges": _gemini_app_memo[1], "partial": False}
+    else:
+        buckets = {k: {"sent": 0, "replies": 0, "sessions": set(), "last": 0} for k in RANGE_KEYS}
+        failed = 0
+        for path in paths:
+            try:
+                _gemini_app_messages(path, buckets, bounds, now)
+            except (OSError, sqlite3.Error, ValueError, OverflowError):
+                failed += 1
+        for bucket in buckets.values():
+            bucket["sessions"] = len(bucket["sessions"])
+        result = {"ranges": buckets if failed < len(paths) else {}, "partial": bool(failed)}
+        if not failed:
+            _gemini_app_memo = (signature, buckets)
+    if len(paths) == 1:
+        preferences = _gemini_app_preferences(paths[0].parent.name)
+        if preferences:
+            result["preferences"] = preferences
+        try:
+            result["limit_status"] = _gemini_app_limit_status(root, now)
+        except (OSError, ValueError, OverflowError):
+            pass
+    return result
+
+
 # ---------- Gemini / Antigravity CLI ----------
 # 日志:
 # - Gemini CLI: ~/.gemini/tmp/<projectHash>/chats/{session-*.json,session-*.jsonl,<parent>/*.jsonl}
@@ -6356,11 +6497,14 @@ def scan_gemini(bounds, cache):
         score = (int(entry.get("rank", 0)), entry.get("updated") or "", int(entry.get("mtime", 0)))
         current = sessions.get(sid)
         if current is None or score > current[0]:
-            sessions[sid] = (score, entry)
+            sessions[sid] = (score, entry, path)
 
     source_days = {}
     live_sessions = {}
-    for sid, (_, entry) in sessions.items():
+    origins = {}
+    for sid, (_, entry, path) in sessions.items():
+        # Mirror _load_gemini_usage_file: project folder names are user-defined.
+        origins[sid] = "antigravity" if path.endswith(".db") else "cli"
         session_days = source_days.setdefault(sid, {})
         for event in entry.get("events", []):
             dt = parse_ts(event.get("timestamp", ""))
@@ -6404,6 +6548,7 @@ def scan_gemini(bounds, cache):
             continue
         for key in classify_date(d, bounds):
             B[key]["sessions"].update(sids)
+            B[key].setdefault("origins", set()).update(origins[sid] for sid in sids)
 
     days = {}
     for dk, day in ledger_reconcile("gemini", {}, source_days).items():
@@ -9522,11 +9667,26 @@ def _antigravity_process_infos(output, daemon_hub_pids=()):
     return results
 
 
+def _ag_daemon_revision():
+    # A service restart creates or replaces a registration file in these directories.
+    result = []
+    for folder in ANTIGRAVITY_DAEMON_DIRS:
+        try:
+            result.append(os.stat(folder).st_mtime_ns)
+        except OSError:
+            result.append(None)
+    return result
+
+
+def _antigravity_service_changed(miss):
+    return isinstance(miss, dict) and "empty_at" in miss and miss.get("daemon_revision") != _ag_daemon_revision()
+
+
 def _antigravity_scan_recently_empty(now_epoch=None):
     """上一轮 ps 扫空后的 TTL 内直接判定没跑,省掉每 tick 一次 ps 进程。"""
     root = _load_json(ANTIGRAVITY_SCAN_CACHE, {})
     empty_at = _provider_number(root.get("empty_at")) if isinstance(root, dict) else None
-    if empty_at is None:
+    if empty_at is None or _antigravity_service_changed(root):
         return False
     now = int(now_epoch if now_epoch is not None else datetime.now().timestamp())
     # A recent outage gets one early retry. Keep the normal negative cache on
@@ -9545,6 +9705,7 @@ def _record_antigravity_scan(found, now_epoch=None):
     try:
         _atomic_write_json(ANTIGRAVITY_SCAN_CACHE, {
             "empty_at": int(now_epoch if now_epoch is not None else datetime.now().timestamp()),
+            "daemon_revision": _ag_daemon_revision(),
         })
     except OSError:
         pass
@@ -10017,6 +10178,7 @@ def _antigravity_endpoints(process):
 
 def _antigravity_request(endpoint, path, body):
     scheme, port, csrf, requires_csrf = endpoint
+    targeted = sys.argv[1:] == ["--antigravity-only"] and path.endswith("/RetrieveUserQuotaSummary")
     headers = {
         "Connect-Protocol-Version": "1",
         "Content-Type": "application/json",
@@ -10025,7 +10187,7 @@ def _antigravity_request(endpoint, path, body):
         headers["X-Codeium-Csrf-Token"] = csrf
     return _provider_json_request(
         f"{scheme}://127.0.0.1:{port}{path}", headers=headers, method="POST", body=body,
-        timeout=2, allow_insecure_loopback_tls=True)
+        timeout=6 if targeted else 2, allow_insecure_loopback_tls=True)
 
 
 def _antigravity_remaining(value):
@@ -10246,7 +10408,7 @@ def scan_antigravity_quota():
         _ag_failures = _ag_retry_at = 0
         return {}
     start = _time.monotonic()
-    if start < _ag_retry_at:
+    if start < _ag_retry_at and not _antigravity_service_changed(_load_json(ANTIGRAVITY_SCAN_CACHE, {})):
         waiting = _ag_unavailable(_latest_cached_provider_quota(
             "antigravity", _PROVIDER_QUOTA_FALLBACK_TTL), "waiting")
         if _ag_failures == 1:
@@ -10267,6 +10429,8 @@ def scan_antigravity_quota():
         previous = _latest_cached_provider_quota("antigravity", _PROVIDER_QUOTA_FALLBACK_TTL)
         if not previous and kind in ("unavailable", "no_service"):
             _ag_failures = _ag_retry_at = 0
+            if kind == "no_service" and _latest_cached_provider_quota("antigravity"):
+                return {"available": False, "failure": kind}
             return {}
         quota = _ag_unavailable(previous, kind)
     _ag_failures += 1
@@ -17946,6 +18110,7 @@ def compute(local_only=False, detail_index=None):
     cc = _safe_scan("claude", lambda: scan_claude(bounds, cache), _empty_claude, errors)
     cx = _safe_scan("codex", lambda: scan_codex(bounds, cache, local_only=local_only), _empty_codex, errors)
     gm = _safe_scan("gemini", lambda: scan_gemini(bounds, cache), _empty_gemini, errors)
+    gemini_app = _safe_scan("gemini_app", lambda: scan_gemini_app(bounds), dict, errors)
     gk = _safe_scan("grok", lambda: scan_grok(bounds, cache), _empty_grok, errors)
     qd = _safe_scan("qoderwork", lambda: scan_qoder(bounds, cache), _empty_qoder, errors)
     qi = _safe_scan("qoder_ide", lambda: scan_qoder_ide(bounds, cache), _empty_qoder_ide, errors)
@@ -18026,7 +18191,7 @@ def compute(local_only=False, detail_index=None):
                            "out": v["out"], "cached": v["cached"], "thoughts": v["thoughts"],
                            "cost": v["cost"], "pin": p["in"], "pout": p["out"],
                            "pcr": p["cache_read"]})
-        return {"hit": hit, "in": max(b["in"] - b["cached"], 0), "out": b["out"],
+        return {"origins": sorted(b.get("origins", ())), "hit": hit, "in": max(b["in"] - b["cached"], 0), "out": b["out"],
                 "cached": b["cached"], "thoughts": b["thoughts"], "cost": b["cost"],
                 "models": models, "sessions": len(b["sessions"]),
                 "perf": _perf_summary(b.get("perf"), name=nice_model)}
@@ -18219,6 +18384,7 @@ def compute(local_only=False, detail_index=None):
         "gemini": {
             "ranges": granges,
         },
+        "gemini_app": gemini_app,
         "antigravity": provider_quotas["antigravity"],
         "devin": {
             "ranges": dvranges,
@@ -18500,7 +18666,7 @@ def _sync_safe_usage_payload(payload):
     snapshot = dict(payload)
     # Provider quotas are account-local, are not merged by SyncManager, and may
     # contain an email/login label. Keep them in the local cache only.
-    for key in ("cursor", "zed", "sub2api", "zai", "antigravity"):
+    for key in ("cursor", "zed", "sub2api", "zai", "antigravity", "gemini_app"):
         snapshot.pop(key, None)
     errors = snapshot.get("_errors")
     if isinstance(errors, dict) and "antigravity_quota" in errors:

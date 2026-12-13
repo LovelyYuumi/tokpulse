@@ -17,6 +17,7 @@ import { Icon } from "../ui/Icon";
 import { rgba, Theme, type RGB } from "../ui/theme";
 
 function toolTint(tool: QuotaHistoryTool): RGB {
+  if (tool === "Gemini App") return Theme.geminiApp;
   return tool === "Antigravity" ? Theme.gemini : tool === "Claude Code" ? Theme.claude : Theme.codex;
 }
 

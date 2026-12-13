@@ -209,6 +209,7 @@ function ToolCard({ spec, ctx, metric, tokens, account, cny, open, onToggle, now
   previousReading: boolean;
 }) {
   const cost = metric?.todayCost ?? 0;
+  const app = spec.id === "gemini_app" ? ctx.usage.gemini_app?.ranges?.[ctx.range] : null;
   const quotas = !open && metric ? orderedQuotaWindows(metric, nowMs).slice(0, 2) : [];
   const drawerId = `pop-tool-${spec.id}`;
   const [animateDrawer, setAnimateDrawer] = useState(false);
@@ -224,6 +225,7 @@ function ToolCard({ spec, ctx, metric, tokens, account, cny, open, onToggle, now
             <span className="pop-card-title">{typeof spec.name === "function" ? spec.name() : spec.name}</span>
           </span>
           <span className="pop-card-stats">
+            {app && !open && <span>{L("%@ 会话 · %@ 条回复", app.sessions, app.replies)}</span>}
             {tokens > 0 && <span title={account ? L("账号级 Token") : L("本地日志 Token")}>{Fmt.human(tokens)} Token</span>}
             {(cost > 0 || cny > 0) && <span className="pop-card-cost" title={L("估算成本")}>≈ {Fmt.nativeMoney(cost, cny)}</span>}
           </span>

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { call, collectJSON, inTauri } from "./collector";
 import { L } from "./i18n";
+import { GEMINI_WINDOW_PREF, geminiReading, type AppQuota, type GeminiWindow } from "./geminiApp";
 import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { getPref, usePrefsVersion } from "./prefs";
@@ -70,6 +71,7 @@ export function UsageProvider({
       : timeLabel;
 
   const snapshot = useRef<UsageSnapshot | null>(null);
+  const lastGeminiQuota = useRef<AppQuota | undefined>(undefined);
   const lastFullRefresh = useRef<number | null>(null);
   const inFlight = useRef(false);
   const pending = useRef(false);
@@ -108,7 +110,16 @@ export function UsageProvider({
       : collectorReady.then(() => collectJSON<Usage>(["--json", "--no-sync-snapshot"]));
 
     operation
-      .then((next) => {
+      .then(async (next) => {
+        const enabled = () => getPref<boolean>("showGeminiApp", true) === true && getPref<boolean>(GEMINI_WINDOW_PREF, false) === true;
+        if (inTauri && next.gemini_app?.ranges && enabled()) {
+          const screen = await call<GeminiWindow>("read_gemini_app_window").catch(() => undefined);
+          if (enabled()) {
+            const reading = geminiReading(screen ?? { status: "unavailable" }, lastGeminiQuota.current, Date.now());
+            lastGeminiQuota.current = reading.quota ?? reading.lastQuota;
+            next.gemini_app = { ...next.gemini_app, ...reading };
+          } else lastGeminiQuota.current = undefined;
+        } else lastGeminiQuota.current = undefined;
         setUsage(next);
         setError(null);
         const now = Date.now();

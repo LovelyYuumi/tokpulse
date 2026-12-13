@@ -106,6 +106,21 @@ button.attention-alert:hover { background: color-mix(in srgb, currentColor 16%, 
 .brief-total strong { font: 700 34px/1.12 var(--display); color: var(--text-primary); }
 .brief-change { font-size: var(--type-caption); }
 .brief-ranking { display: grid; gap: 3px; padding-left: 20px; border-left: 1px solid var(--border-strong); }
+.brief-app {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 1px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: var(--type-detail);
+  cursor: pointer;
+}
+.brief-app b { color: var(--text-primary); font-size: var(--type-body); white-space: nowrap; font-weight: 550; }
+.brief-app span { margin-left: auto; text-align: right; }
+.brief-app:hover b { color: var(--accent); }
 .brief-ranking header { margin-bottom: 3px; }
 .brief-ranking header strong, .live-limits header strong { font-weight: 600; font-size: var(--type-label); }
 .brief-rank {

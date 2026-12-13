@@ -41,9 +41,9 @@ export function ToolList({ cards, summary, previous, renderCard }: {
         <span className="tool-speed"><HelpLabel label={L("输出速度")} help={L("TPS 是每秒输出的 Token 数，TTFT 是收到第一个 Token 前的等待时间。")} /></span><span><HelpLabel label={L("当前剩余额度")}
           help={L("额度按当前读数显示，不随用量日期变化。一个工具有多个额度周期时，列表显示剩余比例最低的一个。")} /></span><span />
       </div>
-      {cards.map(({ spec, tokens, account, cny, metric }) => {
+      {cards.map(({ spec, tokens, account, cny, metric, appMessages, geminiSource }) => {
         const expanded = open === spec.id;
-        const name = typeof spec.name === "function" ? spec.name() : spec.name;
+        const name = geminiSource ?? (typeof spec.name === "function" ? spec.name() : spec.name);
         const total = account ? summary.accountTokens : summary.localTokens;
         const share = total > 0 ? tokens / total * 100 : 0;
         const quota = metric && orderedQuotaWindows(metric, now)[0];
@@ -66,8 +66,8 @@ export function ToolList({ cards, summary, previous, renderCard }: {
                 <b title={name}>{name}</b>
                 {isToolPinned(spec.id) && <Icon name="star.fill" size={12} color="var(--status-warn)" />}
               </span>
-              <span className="tool-volume" title={Fmt.grouped(tokens)}>
-                {tokens > 0 ? Fmt.human(tokens) : "—"}
+              <span className="tool-volume" title={appMessages ? L("仅统计本机缓存的消息，不计入 Token 和费用。") : Fmt.grouped(tokens)}>
+                {appMessages ? L("%@ 条回复", appMessages.replies) : tokens > 0 ? Fmt.human(tokens) : "—"}
                 {account ? <small>{L("账号级")}</small> : tokens > 0 && <>
                   <small>{share < .1 ? "<0.1" : +share.toFixed(1)}%</small>
                   <span className="tool-share"><i style={{ width: share + "%", background: rgba(spec.tint) }} /></span>

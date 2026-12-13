@@ -32,6 +32,7 @@ class AntigravityQuotaTests(unittest.TestCase):
 
         self.processes = replace("_antigravity_running_processes", return_value=[{"pid": 1}])
         replace("_antigravity_endpoints", side_effect=lambda proc: [proc["pid"]])
+        self.original_request = self.mod._antigravity_request
         self.request = replace("_antigravity_request")
         self.cache = replace("_cached_provider_quota", return_value=None)
         self.save = replace("_save_provider_quota_cache")
@@ -128,6 +129,31 @@ class AntigravityQuotaTests(unittest.TestCase):
             self.assertTrue(self.mod._antigravity_scan_recently_empty(103))
             self.assertFalse(self.mod._antigravity_scan_recently_empty(104))
             self.assertEqual(missing["known_windows"], ["antigravity-gemini-weekly"])
+
+    def test_new_service_registration_bypasses_negative_cache_and_retry_delay(self):
+        directory = Path(self.directory)
+        daemon = directory / "daemon"
+        fresh = self.mod._normalize_antigravity_quota_summary(summary(0.4))
+        with patch.object(self.mod, "ANTIGRAVITY_DAEMON_DIRS", [str(daemon)]), \
+             patch.object(self.mod, "ANTIGRAVITY_SCAN_CACHE", str(directory / "miss.json")), \
+             patch.object(self.mod, "fetch_antigravity_quota", return_value=fresh):
+            self.mod._record_antigravity_scan(False, now_epoch=100)
+            self.assertTrue(self.mod._antigravity_scan_recently_empty(102))
+            daemon.mkdir()
+            self.assertFalse(self.mod._antigravity_scan_recently_empty(102))
+            self.mod._ag_retry_at = self.mod._time.monotonic() + 90
+            self.assertEqual(self.mod.scan_antigravity_quota(), fresh)
+
+    def test_only_targeted_summary_has_extended_timeout(self):
+        with patch.object(self.mod, "_provider_json_request") as request:
+            for args, method, timeout in [
+                (["--json"], "RetrieveUserQuotaSummary", 2),
+                (["--antigravity-only"], "GetUserStatus", 2),
+                (["--antigravity-only"], "RetrieveUserQuotaSummary", 6),
+            ]:
+                with patch.object(self.mod.sys, "argv", ["collector", *args]):
+                    self.original_request(("https", 1234, None, False), "/" + method, {})
+                    self.assertEqual(request.call_args.kwargs["timeout"], timeout)
 
     def test_targeted_retry_does_not_recompute_other_providers(self):
         fresh = self.mod._normalize_antigravity_quota_summary(summary(0.5))

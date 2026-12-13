@@ -79,6 +79,7 @@ export default function GuidePage({ navigate, openSettings }: {
       <h2>{L("快捷操作")}</h2>
       <p>{L("弹窗内按 1 看速览，按 2 看工具明细，按 3 看额度趋势。用右上角的图钉设置默认页。")}</p>
       <p>{L("点击速览中的额度名称，选择智能关注、最近使用，或同时固定多个额度。再点一次取消固定。点击读数可临时查看走势。")}</p>
+      <p>{L("Gemini App 单独统计 Mac 消息缓存。在工具明细启用窗口读取后，打开 Gemini 的「设置 → 用量限额」并刷新，可查看官方额度。Antigravity 和 Gemini CLI 的 Token 单独汇总。")}</p>
       <p>{L("Antigravity 额度暂时不可用时，速览会保留已固定的周期并尝试自动重读。标有时间的上次余量不参与耗尽预测。")}</p>
       <p>{L("如果主窗口有动画而弹窗没有，在「设置 → 特效主题」关闭「弹窗轻量模式」。系统减少动态效果或静态档仍然优先。")}</p>
       <div className="guide-shortcuts">
