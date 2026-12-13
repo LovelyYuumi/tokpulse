@@ -6,7 +6,7 @@ import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { getPref, usePrefsVersion } from "./prefs";
 import { newerSnapshot, quotaRefreshBaseline, shouldRefreshOnPopoverOpen, shouldSyncPopoverSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
-import { loadQuotaHistory, quotaHistoryPoints, subscribeQuotaHistory } from "./quotaHistory";
+import { loadQuotaHistory, quotaHistoryPoints, recordAntigravityRetry, subscribeQuotaHistory } from "./quotaHistory";
 import { buildQuotaDailySummary, type QuotaDailySummary } from "../pages/quotaHistory/projection";
 import { readTokeiFile, writeTokeiFile } from "./native";
 import { withShortcutTooltip } from "./shortcutFormat";
@@ -166,6 +166,7 @@ export function UsageProvider({
         const quota = await collectJSON<Usage["antigravity"]>(["--antigravity-only"]);
         if (cancelled || inFlight.current || !getPref("showGemini", true)) return;
         setUsage((current) => current === usage ? { ...usage, antigravity: quota } : current);
+        if (quota?.available && !quota.stale) void recordAntigravityRetry(quota);
       } catch {
         if (cancelled) return;
         setUsage((current) => current === usage ? {

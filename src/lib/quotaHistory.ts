@@ -367,6 +367,12 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
     codexActivity,
     antigravityRemaining: decodeWindows(capture.antigravityRemaining),
   };
+  return appendPoint(current, incoming) || changed || nextClaude.changed || nextCodex.changed;
+}
+
+function appendPoint(current: QuotaHistoryState, incoming: QuotaHistoryPoint): boolean {
+  const minute = incoming.timestamp;
+  let changed = false;
   const hasUsefulData =
     incoming.claudeFiveHourRemaining !== undefined ||
     incoming.claudeWeekRemaining !== undefined ||
@@ -391,7 +397,7 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
     }
   }
 
-  return changed || nextClaude.changed || nextCodex.changed;
+  return changed;
 }
 
 // ---------- 从一次刷新结果取读数（main.swift recordQuotaHistory） ----------
@@ -405,21 +411,31 @@ function remaining(used: unknown, stale: unknown, reset: number | null | undefin
   return value === undefined ? undefined : 100 - value;
 }
 
-export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCapture {
-  const claude = usage.claude;
-  const codex = usage.codex;
-  const quota = usage.antigravity as ProviderQuotaStat | undefined;
-  const antigravityRemaining: Record<string, number> = {};
-  if (quota?.available && !quota.stale && !expiredObservation(quotaObservedAt(usage, "gemini"), now * 1000)) {
+function antigravityCapture(quota: ProviderQuotaStat | undefined, now: number) {
+  const weekly: Record<string, number> = {};
+  const other: Record<string, number> = {};
+  const resets: Record<string, number> = {};
+  const updated = quota?.updated;
+  if (quota?.available && !quota.stale && !expiredObservation(updated == null ? null : updated * 1000, now * 1000)) {
     for (const window of quota.windows ?? []) {
       const used = finite(window.used_pct);
       const reset = finite(window.reset);
-      if (!window.id?.startsWith("antigravity-") || !window.id.endsWith("-weekly") ||
-          window.usage_known === false || used === undefined || used < 0 || used > 100 ||
-          (reset !== undefined && reset <= now)) continue;
-      antigravityRemaining[window.id] = 100 - used;
+      if (!window.id?.startsWith("antigravity-") || window.usage_known === false ||
+          used === undefined || used < 0 || used > 100 || (reset !== undefined && reset <= now)) continue;
+      const key = quotaKey("gemini", window.id);
+      if (reset != null) resets[key] = reset;
+      if (window.id.endsWith("-weekly")) weekly[window.id] = 100 - used;
+      else other[key] = 100 - used;
     }
   }
+  return { antigravityRemaining: decodeWindows(weekly), otherRemaining: decodeWindows(other),
+    quotaResets: decodeWindows(resets, Infinity) };
+}
+
+export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCapture {
+  const claude = usage.claude;
+  const codex = usage.codex;
+  const ag = antigravityCapture(usage.antigravity, now);
   const claudeModelTotals = new Map<string, number>();
   for (const model of claude?.ranges?.today?.models ?? []) {
     if (model.name === SYNTHETIC_MODEL) continue;
@@ -431,15 +447,15 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
     const total = tokens(model.in) + tokens(model.out) + tokens(model.cr) + tokens(model.cw);
     codexModelTotals.set(model.name, (codexModelTotals.get(model.name) ?? 0) + total);
   }
-  const otherRemaining: Record<string, number> = {};
-  const quotaResets: Record<string, number> = {};
+  const otherRemaining: Record<string, number> = { ...ag.otherRemaining };
+  const quotaResets: Record<string, number> = { ...ag.quotaResets };
   for (const tool of extractHudTools(usage, 20, "today", now * 1000)) {
+    if (tool.id === "gemini") continue;
     for (const window of tool.windows) {
       if (window.stale) continue;
       const key = quotaKey(tool.id, window.id);
       if (window.reset != null) quotaResets[key] = window.reset;
-      if (tool.id === "claude" || key === "codex:codex-week" ||
-          (tool.id === "gemini" && window.id in antigravityRemaining)) continue;
+      if (tool.id === "claude" || key === "codex:codex-week") continue;
       otherRemaining[key] = window.remainingPct;
     }
   }
@@ -452,7 +468,7 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
     codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale || expiredObservation(quotaObservedAt(usage, "codex"), now * 1000), codex?.rw, now),
     claudeModelTotals,
     codexModelTotals,
-    antigravityRemaining: decodeWindows(antigravityRemaining),
+    antigravityRemaining: ag.antigravityRemaining,
   };
 }
 
@@ -469,10 +485,24 @@ export function recordQuotaHistory(usage: Usage): Promise<void> {
     console.error("Tokei quota history capture failed:", err);
     return queue;
   }
+  return enqueueRecord(current => record(current, capture, at));
+}
+
+// A successful targeted retry may fall in a new minute. Never resample the
+// other tools or advance their token baselines from a partial response.
+export function recordAntigravityRetry(quota: ProviderQuotaStat): Promise<void> {
+  const now = Date.now() / 1000;
+  const capture = antigravityCapture(quota, now);
+  if (!capture.antigravityRemaining && !capture.otherRemaining) return queue;
+  const point = { ...capture, timestamp: Math.floor(now / 60) * 60, claudeActivity: [], codexActivity: [] };
+  return enqueueRecord(current => appendPoint(current, point));
+}
+
+function enqueueRecord(update: (current: QuotaHistoryState) => boolean): Promise<void> {
   queue = queue
     .then(async () => {
       const current = await ensureLoaded();
-      if (record(current, capture, at)) {
+      if (update(current)) {
         publish();
         await save(current);
       }
