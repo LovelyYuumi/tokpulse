@@ -19,6 +19,7 @@ import { extractPopoverTools, orderedQuotaWindows, quotaResetElapsed, quotaWindo
 import { formatQuotaWindowLabel } from "../lib/quotaLabel";
 import { formatShortcutLabel, guessIsMac } from "../lib/shortcutFormat";
 import { rangeLabel, useUsageStore } from "../lib/store";
+import { expiredObservation, popoverReading } from "../lib/usageSnapshot";
 import { hidePopover, openMainWindow, openSettingsWindow } from "../lib/surface";
 import { collapsedTools, setToolsOpen } from "../lib/toolDisplay";
 import type { RangeKey } from "../lib/types";
@@ -265,7 +266,7 @@ function EmptyState({ range, loading, error, refresh }: { range: RangeKey; loadi
 
 export function PopoverApp() {
   const prefVersion = usePrefsVersion();
-  const { usage, error, refreshing, previewing, lastUpdated, refresh, live, updatedAt, quotaDaily } = useUsageStore();
+  const { usage, error, refreshing, previewing, lastUpdated, refresh, source, updatedAt, quotaDaily } = useUsageStore();
   const detail = useQuotaDetail();
   const { surfaceVisible, level, lite, theme, motion, reduced } = useAppearance();
   const home = startView(getPref(START_VIEW, null));
@@ -289,7 +290,9 @@ export function PopoverApp() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const requestedHeight = useRef(BASE_HEIGHT);
   const offerMotion = lite && theme.id !== "classic" && !reduced && motion !== "still";
-  const previousReading = !live || (updatedAt != null && nowMs - updatedAt > 300_000);
+  const readingMode = popoverReading(source, updatedAt, error, nowMs);
+  const live = readingMode === "live";
+  const previousReading = !live;
   const readingMotionEnabled = level !== "still" && !lite && !previousReading && view === "tools";
   const readingMotion = useMemo(() => ({ enabled: readingMotionEnabled, range }), [readingMotionEnabled, range]);
 
@@ -437,6 +440,7 @@ export function PopoverApp() {
 
   const threshold = hudAlertThreshold();
   const quotaReading = useMemo(() => ({ threshold, nowMs, previousReading }), [threshold, nowMs, previousReading]);
+  const oldReading = useMemo(() => ({ threshold, nowMs, previousReading: true }), [threshold, nowMs]);
   const tools = useMemo(() => extractPopoverTools(usage, threshold, range), [usage, threshold, range]);
   useEffect(() => {
     if (!surfaceVisible) return;
@@ -465,9 +469,10 @@ export function PopoverApp() {
       extractPopoverTools(usage, threshold, "today").filter(({ id }) => visibleIds.has(id));
     setActivity((last) => trackActivity(last, today, updatedAt));
   }, [live, updatedAt, usage, range, activeTools, threshold, visibleIds]);
-  const limits = useMemo(() => !previousReading && view !== "tools" ? quotaOverview(activeTools, quotaDaily?.paces, nowMs) : [],
-    [activeTools, view, previousReading, quotaDaily, nowMs]);
-  // After sleep, keep the enabled slots while waiting for a live snapshot, never the old percentages.
+  const limits = useMemo(() => readingMode !== "unavailable" && view !== "tools"
+    ? quotaOverview(activeTools, quotaDaily?.paces, nowMs, live ? null : updatedAt) : [],
+    [activeTools, view, readingMode, live, updatedAt, quotaDaily, nowMs]);
+  const showingPrevious = previousReading && limits.length > 0;
   const recovery = visibleIds.has("gemini") ? antigravityRecovery(usage?.antigravity, nowMs) : null;
   const showSpotlight = view === "brief" && (recovery != null || limits.length > 0 || (usage != null && pinnedValues(preference).length > 0));
   const stale = activeTools.some((tool) => tool.stale || tool.windows.some((quota) => quotaWindowIsStale(quota, nowMs)));
@@ -551,7 +556,7 @@ export function PopoverApp() {
           </TipWrap>
         </div>
         <div className="popover-scroll" ref={scrollRef} data-view={view}>
-          {previousReading && usage && <div className="pop-message" role="status">
+          {previousReading && usage && (!showingPrevious || error) && <div className="pop-message" role="status">
             {error ? L("刷新失败，仍在显示上次数据。") : refreshing ? L("额度更新中…") : L("额度数据已过期")}
           </div>}
           {!previousReading && view === "history" && recovery && <div className="pop-message" role="status">
@@ -583,14 +588,15 @@ export function PopoverApp() {
               </div>
               {ctx && cards.length > 0 ? (
                 <CompactReadingMotion.Provider value={readingMotion}>
-                  <CompactQuotaReading.Provider value={quotaReading}>
-                    <ToolGrid cardIds={orderedIds}>
-                      {cards.map(({ spec, tokens, account, metric, cny }) => {
-                        const open = !collapsedCards.includes(spec.id);
-                        return <ToolCard key={spec.id} spec={spec} ctx={ctx} metric={metric} tokens={tokens} cny={cny} account={account} nowMs={nowMs} previousReading={previousReading} open={open} onToggle={() => changeOpen([spec.id], !open)} />;
-                      })}
-                    </ToolGrid>
-                  </CompactQuotaReading.Provider>
+                  <ToolGrid cardIds={orderedIds}>
+                    {cards.map(({ spec, tokens, account, metric, cny }) => {
+                      const open = !collapsedCards.includes(spec.id);
+                      const status = expiredObservation(metric?.observedAt, nowMs) ? oldReading : quotaReading;
+                      return <CompactQuotaReading.Provider key={spec.id} value={status}>
+                        <ToolCard spec={spec} ctx={ctx} metric={metric} tokens={tokens} cny={cny} account={account} nowMs={nowMs} previousReading={status.previousReading} open={open} onToggle={() => changeOpen([spec.id], !open)} />
+                      </CompactQuotaReading.Provider>;
+                    })}
+                  </ToolGrid>
                 </CompactReadingMotion.Provider>
               ) : <EmptyState range={range} loading={!usage && !error} error={error} refresh={refresh} />}
             </>}

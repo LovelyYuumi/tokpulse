@@ -40,7 +40,13 @@ function duration(seconds: number) {
   return minutes % 60 ? L("%@ 小时 %@ 分钟", hours, minutes % 60) : L("%@ 小时", hours);
 }
 
-function estimateText({ estimate }: Limit) {
+function resetText(reset: number, nowMs: number) {
+  const seconds = reset - nowMs / 1000;
+  return seconds >= 86400 ? L("%@ 重置", Fmt.reset(reset)) : L("%@ 后重置", duration(seconds));
+}
+
+function estimateText({ estimate, previousAt }: Limit) {
+  if (previousAt != null) return L("上次读数 %@", timeLabel(previousAt / 1000));
   switch (estimate?.kind) {
     case "empty": return L("已用尽");
     case "depletion": return L("预计 %@ 后耗尽", duration(estimate.seconds));
@@ -56,7 +62,7 @@ function Trend({ limit }: { limit: Limit }) {
   if (!points || points.length < 2) {
     return (
       <div className="brief-scale">
-        <span>{L("当前剩余额度")}</span>
+        <span>{limit.previousAt == null ? L("当前剩余额度") : L("上次读到的额度，尚未刷新")}</span>
         <span className="quota-gauge"><i style={{ width: limit.window.remainingPct + "%" }} /></span>
         <div><span>0%</span><span>100%</span></div>
       </div>
@@ -113,7 +119,7 @@ function PinnedLimit({ limit, nowMs, onSelect }: { limit: Limit; nowMs: number; 
       <span className="live-meter"><i key={quotaPercent(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
       <span className="pinned-timing">
         <span className="brief-estimate" data-estimate={limit.estimate?.kind}>{estimateText(limit)}</span>
-        {quota.reset != null && <span className="brief-reset">{L("%@ 后重置", duration(quota.reset - nowMs / 1000))}</span>}
+        {quota.reset != null && <span className="brief-reset">{resetText(quota.reset, nowMs)}</span>}
       </span>
     </button>
   );
@@ -184,6 +190,7 @@ function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activ
       keepOpen: true,
       group: index === 0 ? L("固定在速览 · 可多选，再点取消") : undefined,
       label: title(item),
+      hint: item.previousAt != null ? estimateText(item) : undefined,
       trailing: (
         <span className="attention-level" data-health={item.window.health}>
           <span><i style={{ width: item.window.remainingPct + "%" }} /></span>
@@ -210,6 +217,7 @@ function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activ
   const previous = recovery?.windows.get(missing[0]);
   const reason = !preferred && previous ? unavailableTitle(missing[0]) + " · " + lastReadingText(previous) :
     !preferred ? (fixed ? L("%@ 暂不可用，恢复后自动显示", unavailableTitle(missing[0])) : L("等待新的用量变化，暂按风险排序")) :
+    current?.previousAt != null ? L("上次读数不参与耗尽预测") :
     current?.estimate?.kind === "empty" ? L("可以切换到其他工具") :
     current?.pace?.perHour ? L("按近期每小时消耗 %@ 个百分点估算", +current.pace.perHour.toFixed(1)) :
     L("连续读数不足，暂不预测耗尽时间");
@@ -231,7 +239,7 @@ function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activ
         {!grid && <>
           <div className="brief-remaining"><strong key={quotaPercent(quota.remainingPct)}>{quotaPercent(quota.remainingPct)}</strong><span>{L("剩余")}</span></div>
           <div className="brief-estimate">{estimateText(current)}</div>
-          {quota.reset != null && <span className="brief-reset">{L("%@ 后重置", duration(quota.reset - nowMs / 1000))}</span>}
+          {quota.reset != null && <span className="brief-reset">{resetText(quota.reset, nowMs)}</span>}
         </>}
       </div>
       {grid ? (
@@ -271,7 +279,7 @@ export function LiveLimits({ limits, nowMs, onSelect }: {
   return (
     <section className="live-limits">
       <header>
-        <strong><HelpLabel label={L("实时额度")}
+        <strong><HelpLabel label={limits[0]?.previousAt != null ? L("上次额度读数") : L("实时额度")}
           help={L("每行代表一个额度周期。剩余比例来自最新读数，耗尽时间按近期下降速度估算。读数不足时暂不预测。")} /></strong>
         <span>{L("点击查看近期走势")}</span>
       </header>
@@ -283,7 +291,7 @@ export function LiveLimits({ limits, nowMs, onSelect }: {
             <span className="live-meter"><i key={quotaPercent(quota.remainingPct)} style={{ width: quota.remainingPct + "%" }} /></span>
             <strong>{L("剩余 %@", quotaPercent(quota.remainingPct))}</strong>
             <span>{estimateText(limit)}</span>
-            <span>{quota.reset ? L("%@ 后重置", duration(quota.reset - nowMs / 1000)) : "—"}</span>
+            <span>{quota.reset ? resetText(quota.reset, nowMs) : "—"}</span>
             <Icon name="chevron.right" size={13} />
           </button>
         );

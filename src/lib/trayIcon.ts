@@ -140,10 +140,9 @@ export function drawTrayIcon(
       ctx.stroke();
       ctx.restore();
 
-      const pct = opts.remainingPct != null && Number.isFinite(opts.remainingPct)
-        ? Math.min(100, Math.max(0, opts.remainingPct))
-        : 72;
-      const sweep = (Math.max(4, pct) / 100) * Math.PI * 2;
+      if (opts.remainingPct == null || !Number.isFinite(opts.remainingPct)) break;
+      const pct = Math.min(100, Math.max(0, opts.remainingPct));
+      const sweep = (pct / 100) * Math.PI * 2;
       ctx.save();
       ctx.strokeStyle = paint;
       ctx.lineWidth = lw;

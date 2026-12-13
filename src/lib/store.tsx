@@ -5,11 +5,12 @@ import { GEMINI_WINDOW_PREF, geminiReading, type AppQuota, type GeminiWindow } f
 import { trayQuotaTooltip } from "./trayQuota";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { getPref, usePrefsVersion } from "./prefs";
-import { newerSnapshot, shouldRefreshOnPopoverOpen, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
+import { newerSnapshot, quotaRefreshBaseline, shouldRefreshOnPopoverOpen, shouldSyncPopoverSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
 import { loadQuotaHistory, quotaHistoryPoints, subscribeQuotaHistory } from "./quotaHistory";
 import { buildQuotaDailySummary, type QuotaDailySummary } from "../pages/quotaHistory/projection";
 import { readTokeiFile, writeTokeiFile } from "./native";
 import { withShortcutTooltip } from "./shortcutFormat";
+import { isPopoverSurface } from "./surface";
 import { decodeUsagePreview, encodeUsagePreview, initialUsage, USAGE_PREVIEW_FILE } from "./usagePreview";
 import type { RangeKey, Usage } from "./types";
 
@@ -23,6 +24,7 @@ export interface UsageStore {
   refreshing: boolean;
   previewing: boolean;
   live: boolean;
+  source: SharedUsageState["source"];
   lastUpdated: string;
   updatedAt: number | null;
   /** 每日额度消耗摘要：Leader 本地计算，Follower 从快照接收。 */
@@ -73,13 +75,14 @@ export function UsageProvider({
   const snapshot = useRef<UsageSnapshot | null>(null);
   const lastGeminiQuota = useRef<AppQuota | undefined>(undefined);
   const lastFullRefresh = useRef<number | null>(null);
+  const lastQuotaRequest = useRef(0);
   const inFlight = useRef(false);
   const pending = useRef(false);
   const firstRefresh = useRef(true);
   const onUsageRef = useRef(onUsage);
   onUsageRef.current = onUsage;
 
-  const refresh = useCallback(() => {
+  const runRefresh = useCallback((interactive: boolean) => {
     if (follower) {
       setRefreshing(true);
       void call("request_usage_refresh").catch((err) => {
@@ -96,18 +99,21 @@ export function UsageProvider({
     setRefreshing(true);
     const first = firstRefresh.current;
     firstRefresh.current = false;
+    if (interactive) lastQuotaRequest.current = Date.now();
+    const args = ["--json", "--no-sync-snapshot"];
+    if (interactive) args.push("--fresh-quotas");
     const operation = first
       ? initialUsage(
           collectorReady,
           async () => decodeUsagePreview(await readTokeiFile(USAGE_PREVIEW_FILE)),
-          collectJSON<Usage>,
+          (flags) => collectJSON<Usage>(flags.includes("--local-only") ? flags : args),
           (value, nextSource) => {
             setUsage(value.usage);
             setUpdatedAt(value.updatedAt);
             setSource(nextSource);
           },
         )
-      : collectorReady.then(() => collectJSON<Usage>(["--json", "--no-sync-snapshot"]));
+      : collectorReady.then(() => collectJSON<Usage>(args));
 
     operation
       .then(async (next) => {
@@ -123,7 +129,7 @@ export function UsageProvider({
         setUsage(next);
         setError(null);
         const now = Date.now();
-        lastFullRefresh.current = now;
+        lastFullRefresh.current = quotaRefreshBaseline(next, now, lastQuotaRequest.current);
         setUpdatedAt(now);
         setSource("live");
         const preview = encodeUsagePreview(next, now);
@@ -142,10 +148,11 @@ export function UsageProvider({
         setRefreshing(false);
         if (pending.current) {
           pending.current = false;
-          refresh();
+          runRefresh(true);
         }
       });
   }, [follower, collectorReady]);
+  const refresh = useCallback(() => runRefresh(true), [runRefresh]);
 
   // Only the leader retries. A newer full result or a settings change wins the race.
   useEffect(() => {
@@ -210,8 +217,20 @@ export function UsageProvider({
             return;
           }
           unlisten = off;
-          const initial = await call<UsageSnapshot>("get_usage_snapshot");
-          if (initial) apply(initial);
+          const syncSnapshot = async () => {
+            const next = await call<UsageSnapshot>("get_usage_snapshot");
+            if (next) apply(next);
+          };
+          await syncSnapshot();
+          if (disposed || !isPopoverSurface) return;
+          // A suspended popover may have missed the leader's most recent broadcast.
+          const offShown = await listen("tokpulse://popover-shown", () => {
+            if (!disposed && shouldSyncPopoverSnapshot(snapshot.current?.state, Date.now())) {
+              void syncSnapshot().catch(() => { /* Keep the event subscription and the last reading. */ });
+            }
+          });
+          if (disposed) return offShown();
+          unlisten = () => { offShown(); off(); };
         })
         .catch((err) => {
           if (!disposed) setError(String(err));
@@ -226,9 +245,11 @@ export function UsageProvider({
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
+      // The native watcher owns the idle cadence, even when the WebView is suspended.
+      if (inTauri && document.visibilityState !== "visible") return;
       const interval = document.visibilityState === "visible" ? VISIBLE_INTERVAL : IDLE_INTERVAL;
       timer = window.setTimeout(() => {
-        if (!inFlight.current) refresh();
+        if (!inFlight.current) runRefresh(false);
         schedule();
       }, interval);
     };
@@ -245,12 +266,13 @@ export function UsageProvider({
         .then(async ({ listen }) => {
           const offs = await Promise.all([
             listen("tokpulse://refresh", ({ payload }) => {
-              if (payload !== "popover-open" || shouldRefreshOnPopoverOpen(lastFullRefresh.current, inFlight.current, Date.now())) {
-                refresh();
+              const automatic = payload === "popover-open" || payload === "wake" || payload === "periodic";
+              if (!automatic || shouldRefreshOnPopoverOpen(lastFullRefresh.current, inFlight.current, Date.now())) {
+                runRefresh(payload !== "periodic");
               }
             }),
             listen("tokpulse://fs-activity", () => {
-              if (!inFlight.current) refresh();
+              if (!inFlight.current) runRefresh(false);
             }),
             listen("tokpulse://panel-shown", () => {
               if (!inFlight.current) refresh();
@@ -271,7 +293,7 @@ export function UsageProvider({
       document.removeEventListener("visibilitychange", onVisibility);
       unlisten?.();
     };
-  }, [refresh, follower]);
+  }, [refresh, runRefresh, follower]);
 
   return (
     <UsageContext.Provider
@@ -281,6 +303,7 @@ export function UsageProvider({
         refreshing,
         previewing: source !== "live" && refreshing,
         live: source === "live" && !error,
+        source,
         lastUpdated,
         updatedAt,
         quotaDaily,
@@ -292,7 +315,7 @@ export function UsageProvider({
   );
 }
 
-export function pushTrayTooltip(usage: Usage, detail?: QuotaDetailPayload | null, shortcutLabel?: string) {
+export function pushTrayTooltip(usage: Usage | null, detail?: QuotaDetailPayload | null, shortcutLabel?: string) {
   void call("set_tray_tooltip", { text: withShortcutTooltip(trayQuotaTooltip(usage, detail), shortcutLabel) });
 }
 

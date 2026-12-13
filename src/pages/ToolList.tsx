@@ -47,7 +47,7 @@ export function ToolList({ cards, summary, previous, renderCard }: {
         const total = account ? summary.accountTokens : summary.localTokens;
         const share = total > 0 ? tokens / total * 100 : 0;
         const quota = metric && orderedQuotaWindows(metric, now)[0];
-        const stale = quota && (previous || quotaWindowIsStale(quota, now));
+        const stale = quota && (previous || quotaWindowIsStale(quota, now, metric?.observedAt));
         const cost = metric?.todayCost ?? 0;
         return (
           <div className="tool-entry" key={spec.id} ref={expanded ? active : undefined}

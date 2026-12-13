@@ -3,6 +3,7 @@
 // 文件格式与 Mac 版逐字段一致（version 1，键名同 Swift 属性名，可选值缺省就不写），两边拷来拷去都能直接读。
 import { extractHudTools } from "../hud/hudMetrics";
 import { quotaKey } from "./quotaForecast";
+import { expiredObservation, quotaObservedAt } from "./usageSnapshot";
 import { useEffect, useSyncExternalStore } from "react";
 import { readTokeiFile, writeTokeiFile } from "./native";
 import type { Usage } from "./types";
@@ -409,7 +410,7 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
   const codex = usage.codex;
   const quota = usage.antigravity as ProviderQuotaStat | undefined;
   const antigravityRemaining: Record<string, number> = {};
-  if (quota?.available && !quota.stale) {
+  if (quota?.available && !quota.stale && !expiredObservation(quotaObservedAt(usage, "gemini"), now * 1000)) {
     for (const window of quota.windows ?? []) {
       const used = finite(window.used_pct);
       const reset = finite(window.reset);
@@ -448,7 +449,7 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
     claudeFiveHourRemaining: remaining(claude?.q5, claude?.q5_stale, claude?.q5_reset, now),
     claudeWeekRemaining: remaining(claude?.q7, claude?.q7_stale, claude?.q7_reset, now),
     claudeFableWeekRemaining: remaining(claude?.qf, claude?.qf_stale, claude?.qf_reset, now),
-    codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale, codex?.rw, now),
+    codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale || expiredObservation(quotaObservedAt(usage, "codex"), now * 1000), codex?.rw, now),
     claudeModelTotals,
     codexModelTotals,
     antigravityRemaining: decodeWindows(antigravityRemaining),

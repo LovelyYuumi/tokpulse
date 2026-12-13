@@ -1,13 +1,12 @@
 import { quotaPercent } from "./quotaPercent";
 // 托盘的额度来源（Mac 版 MenuBarQuotaSource）：偏好键、默认值、名称与读数和 Mac 版一致。
 // Windows 通过托盘悬停提示展示数值；额度模式下由这些开关选择窗口。
-import { clampRemainingPct, orderTrayQuotaItems, readAntigravityQuotaWindow } from "./antigravityQuota";
+import { currentTrayValue, orderTrayQuotaItems, readAntigravityQuotaWindow } from "./antigravityQuota";
 import { L } from "./i18n";
-import * as Fmt from "./fmt";
-import { summarizeTelemetry } from "../hud/hudMetrics";
+import { reset as localTime } from "./fmt";
+import { QUOTA_MAX_AGE_MS, quotaObservedAt } from "./usageSnapshot";
 import { getPref } from "./prefs";
 import type { Usage } from "./types";
-import { hasResetSinceReading } from "../ui/kit";
 import { Theme, type RGB } from "../ui/theme";
 import type { QuotaDetailPayload } from "./quotaDetail";
 import { trayDensity } from "./trayIcon";
@@ -63,26 +62,48 @@ export interface TrayQuotaMetric {
   stale: boolean;
 }
 
-/** MenuBarQuotaSource.metrics：勾选中、且账号有这个窗口的项，已用换成剩余。 */
-export function trayQuotaMetrics(usage: Usage): TrayQuotaMetric[] {
+function observedAt(usage: Usage, id: string) {
+  if (id.startsWith("codex")) return quotaObservedAt(usage, "codex");
+  if (id.startsWith("antigravity")) return quotaObservedAt(usage, "gemini");
+  return null;
+}
+
+// Re-evaluate at the next reset or expiry even if a collector call is still pending.
+export function nextTrayDeadline(usage: Usage, updatedAt: number, now: number): number | null {
+  let next = updatedAt + QUOTA_MAX_AGE_MS;
+  if (next <= now) return null;
+  for (const source of TRAY_QUOTA_SOURCES) {
+    if (!trayQuotaEnabled(source)) continue;
+    const { value, reset, stale } = source.reading(usage);
+    if (value == null || stale) continue;
+    const at = observedAt(usage, source.id);
+    if (at != null && at + QUOTA_MAX_AGE_MS > now) next = Math.min(next, at + QUOTA_MAX_AGE_MS);
+    if (reset != null && reset * 1000 > now) next = Math.min(next, reset * 1000);
+  }
+  return next;
+}
+
+export function trayQuotaMetrics(usage: Usage, now = Date.now()): TrayQuotaMetric[] {
   const metrics: TrayQuotaMetric[] = [];
   for (const source of TRAY_QUOTA_SOURCES) {
     if (!trayQuotaEnabled(source)) continue;
     const reading = source.reading(usage);
     if (reading.value == null || !Number.isFinite(reading.value)) continue;
-    if (hasResetSinceReading(reading.stale, reading.reset)) {
-      metrics.push({ source, value: null, stale: true });
-    } else {
-      metrics.push({ source, value: clampRemainingPct(reading.value), stale: reading.stale });
-    }
+    const value = currentTrayValue(reading, observedAt(usage, source.id), now);
+    metrics.push({ source, value, stale: value == null });
   }
   return metrics;
 }
 
 /** 托盘悬停提示：「TokPulse · Antigravity 周 38% · Codex 周 39%」，全关或都没有时只写 TokPulse。 */
-export function trayQuotaTooltip(usage: Usage, detail?: QuotaDetailPayload | null): string {
+export function trayQuotaTooltip(usage: Usage | null, detail?: QuotaDetailPayload | null): string {
+  if (!usage) return "TokPulse · " + L("暂无可用额度读数");
   if (trayContent() === "tokens") return trayTokenTooltip(usage, detail);
-  const parts = orderTrayQuotaItems(trayQuotaMetrics(usage)).map(({ source, value }) => `${source.label()} ${quotaPercent(value)}`);
+  const parts = orderTrayQuotaItems(trayQuotaMetrics(usage)).map(({ source, value }) => {
+    const at = observedAt(usage, source.id);
+    const time = value != null && at != null ? ` (${localTime(at / 1000).slice(-5)})` : "";
+    return `${source.label()} ${quotaPercent(value)}${time}`;
+  });
   return parts.length ? `TokPulse · ${parts.join(" · ")}` : "TokPulse";
 }
 
@@ -94,30 +115,27 @@ export function primaryTrayRemainingPct(usage: Usage | null | undefined): number
     if (m.value != null) values.push(m.value);
   }
   if (values.length) return Math.min(...values);
-  return summarizeTelemetry(usage, 20, "today").lowestQuota?.remainingPct ?? null;
+  return null;
 }
 
 /** macOS 菜单栏文字：与 tooltip 共用设置，按密度（双项 / 单项 / 仅图标）紧凑显示，优先展示剩余比例最低的窗口。 */
-export function trayMenuBarTitle(usage: Usage, detail?: QuotaDetailPayload | null): string {
+export function trayMenuBarTitle(usage: Usage | null, detail?: QuotaDetailPayload | null): string {
   const density = trayDensity();
   if (density === "icon") return "";
   const limit = density === "single" ? 1 : 2;
-  if (trayContent() === "tokens") {
+  if (usage && trayContent() === "tokens") {
     return trayTokenMetrics(usage, detail)
       .map(({ value }) => value)
       .filter((value) => value !== "—")
       .slice(0, limit)
       .join(" · ");
   }
-  const metrics = orderTrayQuotaItems(trayQuotaMetrics(usage));
+  const metrics = usage ? orderTrayQuotaItems(trayQuotaMetrics(usage)) : [];
   if (metrics.length) {
     return metrics
       .map(({ value }) => quotaPercent(value))
       .slice(0, limit)
       .join(" · ");
   }
-  // 至少开启一项额度来源但暂无读数时，回退显示今日总 Token；全部关闭时仅保留图标。
-  if (!TRAY_QUOTA_SOURCES.some((source) => trayQuotaEnabled(source))) return "";
-  const totalToday = summarizeTelemetry(usage, 20, "today").totalTodayTokens;
-  return totalToday > 0 ? Fmt.human(totalToday) : "";
+  return TRAY_QUOTA_SOURCES.some(trayQuotaEnabled) ? "—" : "";
 }

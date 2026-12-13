@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.4 release notes](releases/v0.3.4.md)
+[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 release notes](releases/v0.3.5.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -61,6 +61,7 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
   - `2` **Tools**  Compare six date ranges and expand individual tools for model, speed, cache and quota details. Starring a tool in the main window also moves it up here. Pin quotas separately in At a glance.
   - `3` **Quota trends**  Review live limits and seven days of usage. Select a limit to see its recent trend or open the main panel for full charts.
   - Tools and Quota trends adjust the popover height to fit the content and available screen space. Scroll to see any remaining rows.
+- **How fresh are quotas?**  While your computer is awake and TokPulse is running, a background check runs every minute. Opening the popover or waking your computer can trigger an earlier refresh. The menu bar hides Codex and Antigravity percentages after two minutes, a reset or an invalid reading. At a glance can show a timestamped previous reading for up to an hour within the same cycle. Press `R` to refresh manually.
 - **When Antigravity readings are unavailable**  At a glance keeps your pinned windows and TokPulse retries the quota query separately after a temporary interruption. It shows a previous reading with its age only if the account matches, the window has not reset and the reading is at most an hour old. These readings are excluded from depletion forecasts.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 
@@ -199,6 +200,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
 - **[v0.3.2](releases/v0.3.2.md)**  The pulse logo in the main window and popover follows the theme and color scheme. The system tray icon keeps its separate color setting.
 - **[v0.3.4](releases/v0.3.4.md)**  View Gemini App message counts and optional quota readings on macOS. Antigravity recovery and source labels are more reliable.
+- **[v0.3.5](releases/v0.3.5.md)**  Background quota checks continue with the panel hidden. The tray drops expired percentages, and the popover labels previous readings and shows precise reset times.
 - **[v0.3.3](releases/v0.3.3.md)**  The HUD tracks recent speed per tool and model pool. Antigravity recovery, popover layout and Codex refresh performance have improved.
 - **Future directions**
   - macOS Developer ID code signing & notarization;

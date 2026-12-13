@@ -1,3 +1,5 @@
+import { expiredObservation } from "./usageSnapshot.ts";
+
 export interface QuotaWindowReading {
   value: number | null | undefined;
   stale: boolean;
@@ -17,6 +19,13 @@ interface AntigravityLike {
 
 export function clampRemainingPct(usedPct: number): number {
   return Math.max(0, Math.min(100, 100 - usedPct));
+}
+
+export function currentTrayValue(reading: QuotaWindowReading, observedAt: number | null, now: number): number | null {
+  const { value, reset, stale } = reading;
+  if (value == null || !Number.isFinite(value) || stale || expiredObservation(observedAt, now)) return null;
+  if (reset != null && (!Number.isFinite(reset) || reset * 1000 <= now)) return null;
+  return clampRemainingPct(value);
 }
 
 export function orderTrayQuotaItems<T extends { value: number | null }>(items: T[]): T[] {

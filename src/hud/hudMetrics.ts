@@ -1,5 +1,6 @@
 // Pure telemetry & HUD extraction helpers (zero DOM/React dependencies).
 import type { PerfModelStat, PerfStat, RangeKey, TokenUsageRange, Usage } from "../lib/types.ts";
+import { expiredObservation, quotaObservedAt } from "../lib/usageSnapshot.ts";
 
 export type HealthLevel = "healthy" | "warn" | "critical" | "neutral";
 
@@ -33,6 +34,7 @@ export interface HudQuotaWindow extends HudSpeed {
 
 export interface HudToolEntry extends HudSpeed {
   id: string;
+  observedAt?: number | null;
   name: string;
   remainingPct: number | null;
   reset: number | null;
@@ -328,11 +330,14 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       if (x.p5 != null) candidates.push({ id: "codex-5h", label: "5h", used: x.p5, reset: x.r5 ?? null, stale: x.p5_stale === true });
       if (x.pw != null) candidates.push({ id: "codex-week", label: "week", used: x.pw, reset: x.rw ?? null, stale: x.pw_stale === true });
 
+      const observedAt = quotaObservedAt(usage, "codex");
+      if (expiredObservation(observedAt, nowMs)) candidates.forEach(c => { c.stale = true; });
       const q = buildQuotaSummary(candidates, threshold, nowMs, () => speed);
       if (todayTokens === 0 && q.remainingPct == null) return null;
       return {
         id: "codex",
         name: "Codex",
+        observedAt,
         ...q,
         todayTokens,
         todayCost,
@@ -353,6 +358,8 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
 
       const ag = usage.antigravity as ProviderQuotaLike | undefined;
       const agCandidates = providerQuotaCandidates(ag, nowMs);
+      const observedAt = quotaObservedAt(usage, "gemini");
+      if (expiredObservation(observedAt, nowMs)) agCandidates.forEach(c => { c.stale = true; });
       const hasArgonWindow = agCandidates.some((c) => `${c.id} ${c.label}`.toLowerCase().includes("argon"));
       const q = buildQuotaSummary(agCandidates, threshold, nowMs, (c) =>
         antigravityWindowPerf(r?.perf, c.id, c.label, hasArgonWindow),
@@ -360,6 +367,7 @@ const QUOTA_EXTRACTORS: ExtractorSpec[] = [
       if (todayTokens === 0 && q.remainingPct == null && !(r?.sessions > 0)) return null;
       return {
         id: "gemini",
+        observedAt,
         name: q.windows.length > 0 ? "Gemini / Antigravity" :
           r?.origins?.length === 1 ? (r.origins[0] === "antigravity" ? "Antigravity" : "Gemini CLI") : "AG / Gemini CLI",
         ...q,

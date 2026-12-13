@@ -18,7 +18,7 @@ pub struct WatcherStatus {
 pub struct FsWatcherState {
     _watcher: Mutex<Option<RecommendedWatcher>>,
     status: Mutex<WatcherStatus>,
-    stop: Arc<AtomicBool>,
+    stop: AtomicBool,
 }
 
 impl Default for FsWatcherState {
@@ -26,7 +26,7 @@ impl Default for FsWatcherState {
         Self {
             _watcher: Mutex::new(None),
             status: Mutex::new(WatcherStatus::default()),
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: AtomicBool::new(false),
         }
     }
 }
@@ -85,13 +85,50 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
 }
 
 pub fn start(app: &AppHandle, state: &FsWatcherState) {
+    let pending_at = Arc::new(Mutex::new(None::<Instant>));
+    watch_dirs(state, Arc::clone(&pending_at));
+    // The hidden WebView can suspend its JS timers. Keep one native clock even
+    // when there are no log directories, without starting another collector.
+    let mut tick = Instant::now();
+    let debounce = Duration::from_millis(1800);
+    let period = Duration::from_secs(60);
+    let sleep = if state.status().active {
+        Duration::from_millis(400)
+    } else {
+        period
+    };
+    while !state.stop.load(Ordering::Relaxed) {
+        std::thread::sleep(sleep);
+        if state.stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let now = Instant::now();
+        let fire = {
+            let mut guard = pending_at.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_some_and(|t| now.saturating_duration_since(t) >= debounce) {
+                *guard = None;
+                true
+            } else {
+                false
+            }
+        };
+        if fire {
+            let _ = app.emit_to(crate::panel::LABEL, "tokpulse://fs-activity", ());
+        }
+        if now.duration_since(tick) >= period {
+            tick = now;
+            if !fire {
+                let _ = app.emit_to(crate::panel::LABEL, "tokpulse://refresh", "periodic");
+            }
+        }
+    }
+}
+
+fn watch_dirs(state: &FsWatcherState, signal_at: Arc<Mutex<Option<Instant>>>) {
     let dirs = candidate_log_dirs();
     if dirs.is_empty() {
         return;
     }
-
-    let pending_at = Arc::new(Mutex::new(None::<Instant>));
-    let signal_at = Arc::clone(&pending_at);
 
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
@@ -137,29 +174,4 @@ pub fn start(app: &AppHandle, state: &FsWatcherState) {
         st.active = watched_count > 0;
         st.watched_dirs = watched_count;
     }
-
-    if watched_count == 0 {
-        return;
-    }
-
-    let emit_app = app.clone();
-    let stop_flag = Arc::clone(&state.stop);
-    std::thread::spawn(move || {
-        let debounce = Duration::from_millis(1800);
-        while !stop_flag.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(400));
-            let fire = {
-                let mut guard = pending_at.lock().unwrap_or_else(|e| e.into_inner());
-                if guard.is_some_and(|t| t.elapsed() >= debounce) {
-                    *guard = None;
-                    true
-                } else {
-                    false
-                }
-            };
-            if fire {
-                let _ = emit_app.emit_to(crate::panel::LABEL, "tokpulse://fs-activity", ());
-            }
-        }
-    });
 }

@@ -11,6 +11,26 @@ class QuotaCycleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = _load_collector_module()
 
+    def test_interactive_quota_check_shortens_only_desktop_cache(self):
+        for flags, expected in (([], 300), (["--no-sync-snapshot"], 50),
+                                (["--no-sync-snapshot", "--fresh-quotas"], 15)):
+            with patch.object(self.mod.sys, "argv", ["collector", "--json", *flags]):
+                self.assertEqual(self.mod._desktop_quota_ttl(300), expected)
+
+    def test_codex_and_antigravity_recheck_across_reset_and_clock_changes(self):
+        now = 1_800_000_000
+        for age, reset, used, valid in [
+            (9, now + 90, 40, True), (9, now, 40, False),
+            (51, now + 90, 40, False), (51, now + 90, 100, False),
+            (-1, now + 90, 40, False),
+        ]:
+            codex = {"fetched_at": now - age, "limits": {"primary": {"resets_at": reset, "used_percent": used}}}
+            ag = {"providers": {"antigravity": {"marker": "test", "fetched_at": now - age,
+                  "quota": {"windows": [{"used_pct": used, "reset": reset}]}}}}
+            with self.subTest(age=age, reset=reset, used=used), patch.object(self.mod, "_load_json", side_effect=[codex, ag]):
+                self.assertEqual(bool(self.mod._cached_codex_live_limits(50, now_epoch=now)), valid)
+                self.assertEqual(bool(self.mod._cached_provider_quota("antigravity", "test", 50, now_epoch=now)), valid)
+
     def test_newer_log_from_old_week_cannot_override_a_fresh_early_reset(self):
         now = 1800000000
 

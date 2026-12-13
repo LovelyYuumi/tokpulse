@@ -54,7 +54,7 @@ export function trackActivity(previous: Activity | null, tools: HudToolEntry[], 
     let usedAt = before?.usedAt ?? 0;
     if (before && tool.todayTokens > before.tokens) usedAt = at;
     for (const window of tool.windows) {
-      if (quotaWindowIsStale(window, at)) continue;
+      if (quotaWindowIsStale(window, at, tool.observedAt)) continue;
       const prior = before?.windows.get(window.id);
       const sameCycle = prior && (prior.reset === window.reset ||
         (prior.reset != null && window.reset != null && !differentReset(prior.reset, window.reset)));
@@ -76,6 +76,7 @@ export function recentLimit(limits: Limit[], activity: Activity | null) {
   let best: Limit | undefined;
   let lastUse = 0, lastChange = 0;
   for (const item of limits) {
+    if (item.previousAt != null) continue;
     const sample = activity.tools.get(item.tool.id);
     if (!sample?.usedAt) continue;
     const changed = sample.windows.get(item.window.id)?.changedAt ?? 0;

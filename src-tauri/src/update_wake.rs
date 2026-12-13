@@ -1,5 +1,4 @@
-//! Forward system resume to the one window that owns the update deadline.
-//! The popover and HUD never check for updates themselves.
+//! The main window coalesces resume with pending usage and version checks.
 
 use tauri::AppHandle;
 #[cfg(any(target_os = "macos", windows))]
@@ -8,6 +7,7 @@ use tauri::Emitter;
 #[cfg(any(target_os = "macos", windows))]
 fn notify(app: &AppHandle) {
     let _ = app.emit_to(crate::panel::LABEL, "tokpulse://update-action", "wake");
+    let _ = app.emit_to(crate::panel::LABEL, "tokpulse://refresh", "wake");
 }
 
 #[cfg(target_os = "macos")]

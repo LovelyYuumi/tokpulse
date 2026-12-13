@@ -1,5 +1,6 @@
 import { extractHudTools, type HudQuotaWindow, type HudToolEntry } from "../hud/hudMetrics.ts";
 import type { RangeKey, Usage } from "./types.ts";
+import { expiredObservation } from "./usageSnapshot.ts";
 
 export function extractPopoverTools(usage: Usage | null, threshold: number, range: RangeKey): HudToolEntry[] {
   // Keep window labels and source stale flags; unlike the HUD, the popover shows
@@ -11,8 +12,9 @@ export function quotaResetElapsed(reset: number | null | undefined, nowMs: numbe
   return reset != null && Number.isFinite(reset) && reset * 1000 <= nowMs;
 }
 
-export function quotaWindowIsStale(window: HudQuotaWindow, nowMs: number): boolean {
-  return window.stale || (window.expiresAt != null && nowMs > window.expiresAt) || quotaResetElapsed(window.reset, nowMs);
+export function quotaWindowIsStale(window: HudQuotaWindow, nowMs: number, observedAt?: number | null): boolean {
+  return window.stale || expiredObservation(observedAt, nowMs) ||
+    (window.expiresAt != null && nowMs > window.expiresAt) || quotaResetElapsed(window.reset, nowMs);
 }
 
 export function orderedQuotaWindows(tool: HudToolEntry, nowMs: number): HudQuotaWindow[] {
@@ -32,7 +34,7 @@ export function selectQuotaFocus(tools: HudToolEntry[], nowMs: number) {
     if (tool.windows.length === 0 && tool.stale) staleCount++;
     for (const window of tool.windows) {
       if (!Number.isFinite(window.remainingPct)) continue;
-      if (quotaWindowIsStale(window, nowMs)) {
+      if (quotaWindowIsStale(window, nowMs, tool.observedAt)) {
         staleCount++;
         continue;
       }

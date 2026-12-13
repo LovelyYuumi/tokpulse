@@ -3376,8 +3376,7 @@ def _claude_usage(line, want_dt=False):
 
 
 # ---------- Codex ----------
-# TTL 曾等于 App 的 30s 刷新间隔,缓存每轮刚好过期 —— 等于每次刷新都真打一次官方
-# 接口(约 2880 次/天)。额度对应的是周窗口,变化很慢,拉长到 5 分钟没有感知差别。
+# Keep the reconciliation window independent of the desktop polling cadence.
 _CODEX_QUOTA_TTL = 300
 _CODEX_QUOTA_FALLBACK_TTL = 300
 # 额度耗尽、还没到重置时刻时放慢到每小时查一次。不直接睡到重置：
@@ -3495,12 +3494,20 @@ def _codex_limits_exhausted_reset_at(limits, now_epoch=None):
     return min(exhausted_resets) if exhausted_resets else None
 
 
+def _desktop_quota_ttl(default):
+    # Only the desktop's usage pass has a minute cadence. Dashboard/detail
+    # queries and unrelated providers keep their normal cache and backoff.
+    if "--no-sync-snapshot" not in sys.argv:
+        return default
+    return 15 if "--fresh-quotas" in sys.argv else 50
+
+
 def _cached_codex_live_limits(max_age, allow_active_window=False, account_key=None,
                               auth_key=None, now_epoch=None):
     cached = _load_json(CODEX_QUOTA_CACHE, {})
     fetched_at = cached.get("fetched_at")
     limits = cached.get("limits")
-    if not fetched_at or not limits:
+    if not fetched_at or not isinstance(limits, dict) or not limits:
         return None
     cached_account_key = cached.get("account_key")
     if account_key and cached_account_key and cached_account_key != account_key:
@@ -3514,7 +3521,13 @@ def _cached_codex_live_limits(max_age, allow_active_window=False, account_key=No
     except (TypeError, ValueError, OverflowError):
         return None
     age = now - fetched_at
-    if _codex_limits_exhausted_reset_at(limits, now_epoch=now) is not None:
+    if not math.isfinite(age) or age < 0:
+        return None
+    if not allow_active_window and any(
+            isinstance(w, dict) and isinstance(w.get("resets_at"), (int, float)) and fetched_at < w["resets_at"] <= now
+            for w in (limits.get("primary"), limits.get("secondary"))):
+        return None
+    if max_age >= _CODEX_QUOTA_TTL and _codex_limits_exhausted_reset_at(limits, now_epoch=now) is not None:
         max_age = max(max_age, _QUOTA_EXHAUSTED_RECHECK_TTL)
     if age > max_age and not (
             allow_active_window and _codex_limits_have_active_window(limits, now_epoch=now)):
@@ -3663,7 +3676,7 @@ def fetch_codex_live_limits():
     if not access_token or not account_key:
         return None
     cached = _cached_codex_live_limits(
-        _CODEX_QUOTA_TTL, account_key=account_key, auth_key=auth_key)
+        _desktop_quota_ttl(_CODEX_QUOTA_TTL), account_key=account_key, auth_key=auth_key)
     if cached:
         return cached
     cache_state = _load_json(CODEX_QUOTA_CACHE, {})
@@ -7787,11 +7800,15 @@ def _cached_provider_quota(provider, marker, max_age, now_epoch=None, stale=Fals
     if fetched_at is None or not isinstance(quota, dict):
         return None
     age = now_epoch - int(fetched_at)
-    if age < -300:
+    if age < (-300 if provider != "antigravity" else 0):
+        return None
+    if provider == "antigravity" and not stale and any(
+            isinstance(w, dict) and isinstance(w.get("reset"), (int, float)) and fetched_at < w["reset"] <= now_epoch
+            for w in quota.get("windows") or []):
         return None
     exhausted_until = _provider_quota_exhausted_reset_at(quota, now_epoch=now_epoch)
     # Exhaustion slows polling, but recheck at least hourly for changed limits.
-    if max_age is not None and exhausted_until is not None and age < 3600:
+    if provider != "antigravity" and max_age is not None and exhausted_until is not None and age < 3600:
         max_age = max(max_age, 3600)
     if max_age is not None and age > max_age:
         return None
@@ -10313,7 +10330,7 @@ def fetch_antigravity_quota():
         marker = _provider_credential_marker(
             "antigravity", "quota-summary-v4", process.get("pid"),
             process.get("csrf_token"), endpoints)
-        cached = _cached_provider_quota("antigravity", marker, _PROVIDER_QUOTA_TTL)
+        cached = _cached_provider_quota("antigravity", marker, _desktop_quota_ttl(_PROVIDER_QUOTA_TTL))
         if _antigravity_has_reading(cached):
             return cached
         process_error = None
