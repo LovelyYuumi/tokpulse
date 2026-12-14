@@ -31,7 +31,7 @@ import {
   type TrayIconColor,
   type TrayIconStyle,
 } from "../lib/trayIcon";
-import { primaryTrayRemainingPct, TRAY_QUOTA_SOURCES, trayMenuBarTitle, trayQuotaEnabled } from "../lib/trayQuota";
+import { TRAY_QUOTA_SOURCES, trayPresentation, trayQuotaEnabled } from "../lib/trayQuota";
 import { MENU_BAR_CONTENT_KEY, TOKEN_PERIOD_KEY, tokenPeriod, TRAY_TOKEN_SOURCES, trayContent, trayTokenEnabled } from "../lib/trayTokens";
 import { Icon } from "../ui/Icon";
 import { TipWrap } from "../ui/Tooltip";
@@ -263,7 +263,7 @@ const TRAY_COLOR_OPTIONS: { id: TrayIconColor; label: () => string; swatch: stri
 ];
 
 export function TrayQuotaSection() {
-  const { usage } = useUsageStore();
+  const store = useUsageStore();
   const detail = useQuotaDetail();
   const content = trayContent();
   const iconStyle = trayIconStyle();
@@ -275,7 +275,7 @@ export function TrayQuotaSection() {
   }, []);
 
   const isLightUi = resolvedTheme() === "light";
-  const remainingPct = primaryTrayRemainingPct(usage);
+  const { title: liveTitle, remainingPct } = trayPresentation(store, detail.payload);
   const health = classifyHealth(remainingPct, false, hudAlertThreshold());
   const autoPreview =
     iconColor === "auto"
@@ -289,20 +289,12 @@ export function TrayQuotaSection() {
   const liveIconUrl = renderTrayIconDataUrl({
     style: iconStyle,
     color: iconColor,
-    remainingPct: remainingPct ?? 62,
+    remainingPct,
     health,
     isLightOs: isLightUi,
     isMac: mac,
     previewColors: autoPreview,
   });
-  const liveTitle = usage
-    ? trayMenuBarTitle(usage, detail.payload)
-    : density === "icon"
-      ? ""
-      : density === "single"
-        ? "47%"
-        : "47% · 52%";
-
   return (
     <SettingsSection icon="menubar.rectangle" title={mac ? L("菜单栏") : L("托盘提示")}>
       <div className="st-tray-preview" aria-label={L("实时预览")}>

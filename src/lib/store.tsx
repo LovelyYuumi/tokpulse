@@ -2,8 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { call, collectJSON, inTauri } from "./collector";
 import { L } from "./i18n";
 import { GEMINI_WINDOW_PREF, geminiReading, type AppQuota, type GeminiWindow } from "./geminiApp";
-import { trayQuotaTooltip } from "./trayQuota";
-import type { QuotaDetailPayload } from "./quotaDetail";
 import { getPref, usePrefsVersion } from "./prefs";
 import { newerSnapshot, quotaRefreshBaseline, shouldRefreshOnPopoverOpen, shouldSyncPopoverSnapshot, type SharedUsageState, type UsageSnapshot } from "./usageSnapshot";
 import { loadQuotaHistory, quotaHistoryPoints, recordAntigravityRetry, subscribeQuotaHistory } from "./quotaHistory";
@@ -316,8 +314,8 @@ export function UsageProvider({
   );
 }
 
-export function pushTrayTooltip(usage: Usage | null, detail?: QuotaDetailPayload | null, shortcutLabel?: string) {
-  void call("set_tray_tooltip", { text: withShortcutTooltip(trayQuotaTooltip(usage, detail), shortcutLabel) });
+export function pushTrayTooltip(tooltip: string, shortcutLabel?: string) {
+  void call("set_tray_tooltip", { text: withShortcutTooltip(tooltip, shortcutLabel) });
 }
 
 const RANGE_LABELS: Record<RangeKey, () => string> = {

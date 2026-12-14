@@ -31,9 +31,8 @@ import { formatToolQuotaHeading } from "./lib/quotaLabel";
 import { formatShortcutLabel, guessIsMac } from "./lib/shortcutFormat";
 import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
 import { renderTrayIconPng, trayIconColor, trayIconSignature, trayIconStyle } from "./lib/trayIcon";
-import { nextTrayDeadline, primaryTrayRemainingPct, trayMenuBarTitle } from "./lib/trayQuota";
-import { needsTrayCycleData, trayContent } from "./lib/trayTokens";
-import { popoverReading } from "./lib/usageSnapshot";
+import { trayPresentation } from "./lib/trayQuota";
+import { needsTrayCycleData } from "./lib/trayTokens";
 import { UpdateProvider, useUpdater } from "./lib/updater";
 import { DISPLAY_RANGES, type RangeKey, type Usage } from "./lib/types";
 import { WRAPPED_PERIODS, wrappedPeriodLabel, type WrappedPeriod } from "./pages/dashboard/types";
@@ -585,12 +584,12 @@ function onUsage(usage: Usage) {
 }
 
 function TrayStatus() {
-  const { usage, refreshing, previewing, updatedAt, source, error } = useUsageStore();
+  const store = useUsageStore();
+  const { usage, refreshing, previewing } = store;
   const [clock, setClock] = useState(Date.now);
-  const current = popoverReading(source, updatedAt, error, Date.now()) === "live" ? usage : null;
-  const display = trayContent() === "tokens" ? usage : current;
   const detail = useQuotaDetail();
   const prefsVersion = usePrefsVersion();
+  const { title, tooltip, remainingPct, deadline } = trayPresentation(store, detail.payload);
   const [menuBarTitle, setMenuBarTitle] = useState(guessIsMac);
   const [popoverShortcut, setPopoverShortcut] = useState(DEFAULT_HUD_CONFIG.global_shortcut);
   const [osLight, setOsLight] = useState(() =>
@@ -599,12 +598,10 @@ function TrayStatus() {
   const lastIconSigRef = useRef("");
 
   useEffect(() => {
-    if (!inTauri || !current || updatedAt == null) return;
-    const next = nextTrayDeadline(current, updatedAt, Date.now());
-    if (next == null) return;
-    const timer = window.setTimeout(() => setClock(Date.now()), Math.max(1, next - Date.now() + 1));
+    if (!inTauri || deadline == null) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.max(1, deadline - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [current, updatedAt, prefsVersion, clock]);
+  }, [deadline, clock]);
 
   useEffect(() => {
     void fetchPlatformInfo().then(([os]) => setMenuBarTitle(os === "macos"));
@@ -646,15 +643,14 @@ function TrayStatus() {
   useEffect(() => {
     if (!inTauri) return;
     const shortcutLabel = formatShortcutLabel(popoverShortcut, menuBarTitle);
-    void pushTrayTooltip(display, detail.payload, shortcutLabel);
-    if (menuBarTitle) void pushTrayTitle(trayMenuBarTitle(display, detail.payload));
-  }, [display, detail.payload, prefsVersion, menuBarTitle, popoverShortcut, clock]);
+    void pushTrayTooltip(tooltip, shortcutLabel);
+    if (menuBarTitle) void pushTrayTitle(title);
+  }, [title, tooltip, menuBarTitle, popoverShortcut]);
 
   useEffect(() => {
     if (!inTauri) return;
     const style = trayIconStyle();
     const color = trayIconColor();
-    const remainingPct = primaryTrayRemainingPct(current);
     const health = classifyHealth(remainingPct, false, hudAlertThreshold());
     const sig = trayIconSignature(style, color, remainingPct, health, osLight, menuBarTitle);
     if (sig === lastIconSigRef.current) return;
@@ -677,7 +673,7 @@ function TrayStatus() {
     return () => {
       cancelled = true;
     };
-  }, [current, prefsVersion, menuBarTitle, osLight, clock]);
+  }, [remainingPct, prefsVersion, menuBarTitle, osLight]);
 
   return null;
 }

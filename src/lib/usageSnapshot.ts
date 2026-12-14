@@ -18,6 +18,7 @@ export interface UsageSnapshot {
 
 const POPOVER_FRESH_MS = 20_000;
 export const QUOTA_MAX_AGE_MS = 120_000;
+export const QUOTA_REFERENCE_MS = 3_600_000;
 
 // Collector timestamps are seconds. A successful scan can contain an older quota.
 export function quotaObservedAt(usage: Usage, tool: string): number | null {
@@ -39,8 +40,18 @@ export function quotaRefreshBaseline(usage: Usage, completed: number, lastReques
 export function popoverReading(source: SharedUsageState["source"], updatedAt: number | null, error: string | null, now: number) {
   if (source !== "live" || updatedAt == null || !Number.isFinite(updatedAt)) return "unavailable";
   const age = now - updatedAt;
-  if (age < 0 || age > 3_600_000) return "unavailable";
+  if (age < 0 || age > QUOTA_REFERENCE_MS) return "unavailable";
   return error || age >= QUOTA_MAX_AGE_MS ? "previous" : "live";
+}
+
+// A fresh scan may still contain an old provider reading. References require a known, active cycle.
+export function quotaReadingMode(observedAt: number | null | undefined, reset: number | null | undefined,
+  now: number, previousSnapshot: number | null) {
+  if (reset != null && (!Number.isFinite(reset) || reset * 1000 <= now)) return "unavailable";
+  if (previousSnapshot == null && !expiredObservation(observedAt, now)) return "live";
+  const at = observedAt ?? previousSnapshot;
+  if (at == null || !Number.isFinite(at) || at > now || now - at > QUOTA_REFERENCE_MS || reset == null) return "unavailable";
+  return "previous";
 }
 
 export function shouldRefreshOnPopoverOpen(lastFullRefresh: number | null, alreadyRefreshing: boolean, now: number): boolean {

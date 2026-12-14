@@ -28,9 +28,9 @@ export function currentTrayValue(reading: QuotaWindowReading, observedAt: number
   return clampRemainingPct(value);
 }
 
-export function orderTrayQuotaItems<T extends { value: number | null }>(items: T[]): T[] {
-  const rank = (item: T) => item.value != null && Number.isFinite(item.value) ? item.value : Infinity;
-  return [...items].sort((a, b) => rank(a) - rank(b));
+export function orderTrayQuotaItems<T extends { value: number | null; previous?: boolean }>(items: T[]): T[] {
+  const priority = (item: T) => item.value == null || !Number.isFinite(item.value) ? 2 : item.previous ? 1 : 0;
+  return [...items].sort((a, b) => priority(a) - priority(b) || (a.value ?? 0) - (b.value ?? 0));
 }
 
 export function readAntigravityQuotaWindow(

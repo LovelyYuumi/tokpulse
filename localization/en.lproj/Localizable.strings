@@ -627,7 +627,7 @@
 "上次读数不参与耗尽预测" = "Previous readings are excluded from forecasts";
 "上次额度读数" = "Last quota readings";
 "暂无可用额度读数" = "No current quota reading";
-"电脑清醒时，TokPulse 每分钟检查是否需要刷新。菜单栏隐藏已满两分钟的 Codex 和 Antigravity 额度。速览可保留同一周期内一小时以内的上次读数，按 R 可手动刷新。" = "While your computer is awake, TokPulse checks every minute for a needed refresh. The menu bar hides Codex and Antigravity quotas after two minutes. At a glance can show a previous reading from the same cycle for up to an hour. Press R to refresh.";
+"电脑清醒时，TokPulse 每分钟检查是否需要刷新。菜单栏百分比后的 * 表示上次读数，悬停可看采集时间。它和速览一样只保留同一周期内一小时以内的读数。按 R 可手动刷新。" = "While your computer is awake, TokPulse checks every minute for a needed refresh. An asterisk after a menu bar percentage marks a previous reading. Hover to see when it was collected. Like At a glance, the menu bar keeps readings for up to an hour within the same cycle. Press R to refresh.";
 
 "平均输出速度（含等待）" = "Avg output speed (incl. wait)";
 "平均速度（含等待）" = "Avg speed (incl. wait)";

@@ -2,7 +2,7 @@ import type { HudToolEntry } from "../hud/hudMetrics.ts";
 import type { CardSummary } from "../lib/cardSummary.ts";
 import { forecastQuota, matchingPace, quotaKey, type QuotaPaces } from "../lib/quotaForecast.ts";
 import { quotaWindowIsStale } from "../lib/quotaFocus.ts";
-import { expiredObservation } from "../lib/usageSnapshot.ts";
+import { quotaReadingMode } from "../lib/usageSnapshot.ts";
 
 export const VIEWS = ["brief", "tools", "history"] as const;
 export type View = (typeof VIEWS)[number];
@@ -23,10 +23,9 @@ export function quotaOverview(tools: HudToolEntry[], paces: QuotaPaces | undefin
   const now = nowMs / 1000;
   const windows = tools.flatMap((tool) => tool.windows.flatMap((window) => {
     if (!Number.isFinite(window.remainingPct) || quotaWindowIsStale(window, nowMs)) return [];
-    const observedAt = tool.observedAt ?? previousSnapshot;
-    const previousAt = previousSnapshot != null || expiredObservation(observedAt, nowMs) ? observedAt : null;
-    // Reference readings require a known, unexpired cycle and cannot raise alerts, even at 0%.
-    if (previousAt != null && (!Number.isFinite(window.reset) || previousAt > nowMs || nowMs - previousAt > 3_600_000)) return [];
+    const mode = quotaReadingMode(tool.observedAt, window.reset, nowMs, previousSnapshot);
+    if (mode === "unavailable") return [];
+    const previousAt = mode === "previous" ? tool.observedAt ?? previousSnapshot : null;
     const estimate = previousAt == null ? forecastQuota(tool.id, window, paces, now) : null;
     const pace = previousAt == null ? matchingPace(tool.id, window, paces, now) : null;
     const deadline = estimate?.kind === "empty" ? 0 : estimate?.kind === "depletion" ? estimate.seconds : Infinity;
