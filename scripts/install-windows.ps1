@@ -38,7 +38,17 @@ try {
     $installer = Join-Path $tempDir $name
     Write-Host "Downloading $name..."
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer
-    if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expected) {
+    # Get-FileHash may be unavailable in Windows PowerShell 5.1 sessions.
+    $stream = [IO.File]::OpenRead($installer)
+    $sha256 = $null
+    try {
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+    } finally {
+        $stream.Dispose()
+        if ($sha256) { $sha256.Dispose() }
+    }
+    if ($actual -ne $expected) {
         throw 'SHA-256 mismatch. The installer was not started.'
     }
 
