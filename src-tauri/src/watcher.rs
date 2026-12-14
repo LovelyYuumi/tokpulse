@@ -51,9 +51,13 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
     };
+    let codex_home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".codex"));
     let mut dirs = vec![
         home.join(".claude/projects"),
-        home.join(".codex/sessions"),
+        codex_home.join("sessions"),
         home.join(".gemini/antigravity-cli/conversations"),
         home.join(".gemini/antigravity/daemon"),
         home.join(".gemini/antigravity-ide/daemon"),

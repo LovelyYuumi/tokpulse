@@ -28,6 +28,7 @@ def _load_collector_module():
 class CollectorDaemonTests(unittest.TestCase):
     def _spawn(self, home_dir: Path) -> subprocess.Popen[str]:
         env = os.environ.copy()
+        env.pop("CODEX_HOME", None)
         env["HOME"] = str(home_dir)
         env["USERPROFILE"] = str(home_dir)
         env["APPDATA"] = str(home_dir / "AppData" / "Roaming")
@@ -145,6 +146,7 @@ class CollectorDaemonTests(unittest.TestCase):
             shutil.copy2(COLLECTOR_PATH, tmp_collector / "usage.30s.py")
 
             env = os.environ.copy()
+            env.pop("CODEX_HOME", None)
             env.pop("PYTHONDONTWRITEBYTECODE", None)
             env["HOME"] = str(tmp_root)
             env["TOKEI_WINDOWS_STATE_DIR"] = str(tmp_root / ".tokei")

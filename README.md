@@ -19,7 +19,7 @@
 
 ---
 
-[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.6 更新说明](releases/v0.3.6.md)
+[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.7 更新说明](releases/v0.3.7.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -98,6 +98,7 @@ curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/i
 - **菜单栏的星号是什么意思？**　例如 `90%*` 表示上次读到的剩余额度，悬停可查看采集时间。Codex 或 Antigravity 的读数满两分钟，或整次刷新失败时，菜单栏和速览可保留同一周期内最多一小时的上次读数。实时额度优先显示，旧读数不影响环形图标。已重置、来源失效或无法确认旧读数所在周期时，显示 `—` 或隐藏该项。
 - **Antigravity 暂时读不到额度时**　速览会保留已固定的周期。短暂中断后，TokPulse 会尝试单独重读额度。只有确认账号一致、周期未重置且读数在一小时内，才会显示带时间的上次余量。这些旧读数不参与速览的耗尽预测。
 - **主动桌面系统通知（macOS & Windows）**：在工具额度跨过低额阈值或重置恢复满额（`>=95%`）时发送原生系统通知提醒。
+- **Codex 额度暂时读不到怎么办？**　查看速览中固定的 Codex 卡片。网络超时后，首次可在 15 秒后按 `R` 重试。连续失败会逐步延长等待时间。若提示登录失效，请在 Codex 中确认 ChatGPT 登录。Pi 等其他工具使用的 API Key 不影响 Codex 订阅额度。若使用自定义目录，请确保 TokPulse 启动时也能读取绝对路径环境变量 `CODEX_HOME`。
 
 ### Gemini App（macOS）
 
@@ -220,6 +221,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **[v0.3.4](releases/v0.3.4.md)**　在 macOS 单独查看 Gemini App 的消息统计和可选额度读数，改进 Antigravity 的恢复检测和来源标注。
 - **[v0.3.5](releases/v0.3.5.md)**　后台按分钟检查额度，改进唤醒和快捷键补刷。菜单栏隐藏失效百分比，速览标明上次读数和具体重置时间。
 - **[v0.3.6](releases/v0.3.6.md)**　菜单栏与速览统一上次额度读数的显示规则，悬停查看采集时间。新增 Windows 一行安装。
+- **[v0.3.7](releases/v0.3.7.md)**　修复 Codex 会话缓存损坏时用量和额度一起消失的问题。速览会提示额度读取失败的原因，网络超时后可更快重试。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

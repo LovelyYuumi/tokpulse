@@ -226,10 +226,13 @@ def _existing_dirs(paths):
 
 
 CLAUDE_DIR = os.path.join(HOME, ".claude", "projects")
-CODEX_DIR = os.path.join(HOME, ".codex", "sessions")
-CODEX_ARCHIVED_DIR = os.path.join(HOME, ".codex", "archived_sessions")
-CODEX_AUTH = os.path.join(HOME, ".codex", "auth.json")
-CODEX_CONFIG = os.path.join(HOME, ".codex", "config.toml")
+CODEX_HOME = os.environ.get("CODEX_HOME", "")
+if not os.path.isabs(CODEX_HOME):
+    CODEX_HOME = os.path.join(HOME, ".codex")
+CODEX_DIR = os.path.join(CODEX_HOME, "sessions")
+CODEX_ARCHIVED_DIR = os.path.join(CODEX_HOME, "archived_sessions")
+CODEX_AUTH = os.path.join(CODEX_HOME, "auth.json")
+CODEX_CONFIG = os.path.join(CODEX_HOME, "config.toml")
 GEMINI_DIR = os.path.join(HOME, ".gemini", "tmp")
 ANTIGRAVITY_DIR = os.path.join(HOME, ".gemini", "antigravity-cli", "conversations")
 GEMINI_DIRS = _path_candidates(
@@ -3406,22 +3409,34 @@ def _atomic_write_json(path, data):
         raise
 
 
+_MAX_CODEX_RESET_EPOCH = 253402300799  # Last second of year 9999, in Unix seconds.
+
+
+def _valid_codex_slot(slot):
+    if not isinstance(slot, dict):
+        return False
+    used, reset = slot.get("used_percent"), slot.get("resets_at")
+    return (type(used) in (int, float) and 0 <= used <= 100
+            and (reset is None or (type(reset) in (int, float) and 0 < reset <= _MAX_CODEX_RESET_EPOCH)))
+
+
 def _window_from_codex_live(window):
     if not isinstance(window, dict):
         return None
     used = window.get("used_percent")
-    reset_at = window.get("reset_at")
-    reset_after = window.get("reset_after_seconds")
-    if reset_at is None and reset_after is not None:
-        reset_at = int(datetime.now().timestamp() + float(reset_after))
-    out = {}
-    if used is not None:
-        out["used_percent"] = float(used)
-    if window.get("limit_window_seconds") is not None:
-        out["window_minutes"] = int(round(float(window["limit_window_seconds"]) / 60))
-    if reset_at is not None:
-        out["resets_at"] = int(reset_at)
-    return out or None
+    if used is None or isinstance(used, bool):
+        return None
+    try:
+        out = {"used_percent": float(used)}
+        if window.get("limit_window_seconds") is not None:
+            out["window_minutes"] = int(round(float(window["limit_window_seconds"]) / 60))
+        if window.get("reset_at") is not None:
+            out["resets_at"] = int(window["reset_at"])
+        elif window.get("reset_after_seconds") is not None:
+            out["resets_at"] = int(datetime.now().timestamp() + float(window["reset_after_seconds"]))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return out if _valid_codex_slot(out) else None
 
 
 def _codex_live_to_limits(data):
@@ -3505,12 +3520,17 @@ def _desktop_quota_ttl(default):
 def _cached_codex_live_limits(max_age, allow_active_window=False, account_key=None,
                               auth_key=None, now_epoch=None):
     cached = _load_json(CODEX_QUOTA_CACHE, {})
+    if not isinstance(cached, dict):
+        return None
     fetched_at = cached.get("fetched_at")
     limits = cached.get("limits")
     if not fetched_at or not isinstance(limits, dict) or not limits:
         return None
+    slots = [limits.get(name) for name in ("primary", "secondary") if limits.get(name) is not None]
+    if not slots or not all(_valid_codex_slot(slot) for slot in slots):
+        return None
     cached_account_key = cached.get("account_key")
-    if account_key and cached_account_key and cached_account_key != account_key:
+    if account_key and cached_account_key != account_key:
         return None
     cached_auth_key = cached.get("auth_key")
     if auth_key and cached_auth_key and cached_auth_key != auth_key:
@@ -3576,7 +3596,7 @@ def _decode_jwt_claims(token):
 
 
 def _codex_config():
-    """→ {"model_provider": str|None, "model_providers": [名字]};读不到返回空。
+    """→ {"model_provider": str|None};读不到返回空。
 
     tomllib 是 3.11+ 才有的,而没装 Homebrew Python 的机器会落到 /usr/bin/python3
     (macOS 自带 3.9),模块级 import 会让整个脚本崩掉 —— 所以惰性导入 + 最小回退。
@@ -3589,14 +3609,12 @@ def _codex_config():
     try:
         import tomllib
     except ImportError:
-        # 3.9 回退:只认顶层 model_provider = "x" 和 [model_providers.x] 段名。
+        # On Python < 3.11 a provider inside an inactive profile must not
+        # suppress the subscription or cause deletion of its cache.
         text = raw.decode("utf-8", errors="ignore")
-        hit = re.search(r'^\s*model_provider\s*=\s*["\']([^"\']+)["\']', text, re.M)
-        return {
-            "model_provider": hit.group(1) if hit else None,
-            "model_providers": re.findall(
-                r'^\s*\[\s*model_providers\.([^\]\s.]+)', text, re.M),
-        }
+        top = re.split(r"(?m)^[ \t]*\[", text, maxsplit=1)[0]
+        hit = re.search(r"""^\s*model_provider\s*=\s*["']([^"']+)["']""", top, re.M)
+        return {"model_provider": hit.group(1) if hit else None}
     try:
         data = tomllib.loads(raw.decode("utf-8", errors="ignore")) or {}
     except Exception:
@@ -3604,7 +3622,6 @@ def _codex_config():
     provider = data.get("model_provider")
     return {
         "model_provider": provider if isinstance(provider, str) else None,
-        "model_providers": list((data.get("model_providers") or {}).keys()),
     }
 
 
@@ -3654,50 +3671,78 @@ def _codex_auth_context(auth):
     }
 
 
-def fetch_codex_live_limits():
-    if os.environ.get("TOKEI_CODEX_LIVE_QUOTA") == "0":
-        return None
-    # When the user has switched to a third-party provider (cc Switch, etc.),
-    # the official OpenAI quota endpoint is no longer relevant. Skip it and
-    # clear any stale cached official quota so the dashboard falls back to
-    # showing only token usage/cost.
-    if _codex_is_custom_provider():
-        try:
-            if os.path.exists(CODEX_QUOTA_CACHE):
-                os.remove(CODEX_QUOTA_CACHE)
-        except Exception:
-            pass
-        return None
+def _codex_subscription_auth():
+    # Only inspect the Codex session. API keys in the environment or other tools
+    # say nothing about which ChatGPT account (if any) is signed in here.
     auth = _load_json(CODEX_AUTH, {})
-    auth_context = _codex_auth_context(auth)
-    access_token = auth_context.get("access_token")
-    account_key = auth_context.get("account_key")
-    auth_key = auth_context.get("auth_key")
-    if not access_token or not account_key:
-        return None
+    if not isinstance(auth, dict):
+        return {}, "no_auth"
+    if str(auth.get("auth_mode") or "").lower() in ("apikey", "api_key"):
+        return {}, "api_key"
+    context = _codex_auth_context(auth)
+    if context:
+        return context, None
+    return {}, "api_key" if auth.get("OPENAI_API_KEY") else "no_auth"
+
+
+def _codex_failure_kind(error):
+    import ssl
+    import urllib.error
+    if isinstance(error, urllib.error.HTTPError):
+        return {401: "auth_rejected", 403: "forbidden", 429: "rate_limited"}.get(error.code, "http")
+    cause = getattr(error, "reason", error)
+    if isinstance(cause, ssl.SSLError):
+        return "tls"
+    if isinstance(cause, OSError) or isinstance(error, urllib.error.URLError):
+        return "network"
+    return "response"
+
+
+def _codex_retry_delay(reason, failures):
+    # Opening the popover also requests fresh quotas. Never bypass a service
+    # rejection just because the user toggled it repeatedly.
+    if reason not in ("network", "http", "response") or "--no-sync-snapshot" not in sys.argv:
+        return 300
+    if "--fresh-quotas" in sys.argv and failures <= 2:
+        return 15
+    return (45, 90, 180, 300)[min(max(failures - 1, 0), 3)]
+
+
+def fetch_codex_live_limits():
+    """Return (reading, failure code). Never pass response bodies or exception text to the UI."""
+    if _codex_is_custom_provider():
+        return None, "custom_provider"
+    if os.environ.get("TOKEI_CODEX_LIVE_QUOTA") == "0":
+        return None, "disabled"
+    auth_context, failure = _codex_subscription_auth()
+    if failure:
+        return None, failure
+    access_token = auth_context["access_token"]
+    account_key = auth_context["account_key"]
+    auth_key = auth_context["auth_key"]
     cached = _cached_codex_live_limits(
         _desktop_quota_ttl(_CODEX_QUOTA_TTL), account_key=account_key, auth_key=auth_key)
     if cached:
-        return cached
-    cache_state = _load_json(CODEX_QUOTA_CACHE, {})
-    # 失败退避:网络不可达(如公司代理拦截)时 5 分钟内不再联网重试,
-    # 否则每轮 30s 刷新都会白等约 6s 超时
-    last_failure = cache_state.get("last_failure_at", 0)
-    if cache_state.get("account_key") not in (None, account_key):
-        last_failure = 0
-    if cache_state.get("account_key") == account_key \
-            and cache_state.get("auth_key") not in (None, auth_key):
-        last_failure = 0
+        return cached, None
+    state = _load_json(CODEX_QUOTA_CACHE, {})
+    if not isinstance(state, dict) or state.get("account_key") != account_key:
+        state = {}
+    same_login = state.get("auth_key") == auth_key
+    reason = state.get("failure") if same_login else None
+    if reason not in ("auth_rejected", "forbidden", "rate_limited", "network", "tls", "http", "response"):
+        reason = None
     try:
-        failure_is_recent = (
-            bool(last_failure)
-            and datetime.now().timestamp() - float(last_failure) < 300)
+        failures = int(state.get("failures", 0)) if same_login else 0
+        age = datetime.now().timestamp() - float(state.get("last_failure_at", 0))
     except (TypeError, ValueError, OverflowError):
-        failure_is_recent = False
-    if failure_is_recent:
+        failures, age = 0, -1
+
+    def fallback():
         return _cached_codex_live_limits(
-            _CODEX_QUOTA_FALLBACK_TTL, allow_active_window=True,
-            account_key=account_key)
+            _CODEX_QUOTA_FALLBACK_TTL, allow_active_window=True, account_key=account_key)
+
+    if same_login and 0 <= age < _codex_retry_delay(reason, failures):
+        return fallback(), reason or "waiting"
     try:
         import urllib.request
         from urllib.parse import urlparse
@@ -3721,29 +3766,25 @@ def fetch_codex_live_limits():
             raise ValueError("invalid Codex usage response")
         plan = data.get("plan_type")
         fetched_at = datetime.now().timestamp()
-        _atomic_write_json(CODEX_QUOTA_CACHE, {
-            "fetched_at": fetched_at,
-            "limits": limits,
-            "plan": plan,
-            "account_key": account_key,
-            "auth_key": auth_key,
-            "source": "live",
-        })
-        return limits, plan, fetched_at
-    except Exception:
+    except Exception as error:
+        reason = _codex_failure_kind(error)
+        state.update(last_failure_at=datetime.now().timestamp(), failure=reason, failures=failures + 1,
+                     account_key=account_key, auth_key=auth_key)
         try:
-            state = _load_json(CODEX_QUOTA_CACHE, {})
-            if state.get("account_key") not in (None, account_key):
-                state = {}
-            state["last_failure_at"] = datetime.now().timestamp()
-            state["account_key"] = account_key
-            state["auth_key"] = auth_key
             _atomic_write_json(CODEX_QUOTA_CACHE, state)
-        except Exception:
+        except OSError:
             pass
-        return _cached_codex_live_limits(
-            _CODEX_QUOTA_FALLBACK_TTL, allow_active_window=True,
-            account_key=account_key)
+        return fallback(), reason
+
+    # A read-only cache must not discard a successful remote reading.
+    try:
+        _atomic_write_json(CODEX_QUOTA_CACHE, {
+            "fetched_at": fetched_at, "limits": limits, "plan": plan,
+            "account_key": account_key, "auth_key": auth_key, "source": "live",
+        })
+    except OSError:
+        pass
+    return (limits, plan, fetched_at), None
 
 
 def _normalize_codex_reset_cards(data, now_epoch):
@@ -3817,8 +3858,7 @@ def fetch_codex_reset_cards(now_epoch=None):
     # 重置卡是 OpenAI 账号级资产,不随 CLI 当前指向的 provider 变化 —— 临时切到
     # 第三方中转的人手上那几张卡还在,切回来就要用,所以这里不按 provider 屏蔽。
     now_epoch = int(datetime.now().timestamp()) if now_epoch is None else int(now_epoch)
-    auth = _load_json(CODEX_AUTH, {})
-    auth_context = _codex_auth_context(auth)
+    auth_context, _ = _codex_subscription_auth()
     access_token = auth_context.get("access_token")
     account_key = auth_context.get("account_key")
     auth_key = auth_context.get("auth_key")
@@ -4035,28 +4075,28 @@ def _codex_remove_event_cache(file_path):
         pass
 
 
-def _codex_clear_event_cache(file_cache):
-    for file_path in list(file_cache):
-        _codex_remove_event_cache(file_path)
-    file_cache.clear()
+class _CodexCacheReadError(OSError):
+    def __init__(self, rollout):
+        super().__init__("Unable to read Codex event cache")
+        self.rollout = rollout
 
 
 def _iter_codex_cached_events(file_path, start_index=0, limit=None):
     emitted = 0
-    with open(_codex_event_cache_path(file_path), "r", encoding="utf-8") as handle:
-        for index, line in enumerate(handle):
-            if index < start_index:
-                continue
-            if limit is not None and emitted >= limit:
-                break
-            try:
+    try:
+        with open(_codex_event_cache_path(file_path), "r", encoding="utf-8") as handle:
+            for index, line in enumerate(handle):
+                if index < start_index:
+                    continue
+                if limit is not None and emitted >= limit:
+                    break
                 event = json.loads(line)
-            except (TypeError, ValueError):
-                raise OSError("Codex event cache contains invalid JSON")
-            if not isinstance(event, list):
-                raise OSError("Codex event cache contains an invalid event")
-            emitted += 1
-            yield event
+                if not isinstance(event, list):
+                    raise ValueError("Invalid event type")
+                emitted += 1
+                yield event
+    except (ValueError, OSError) as error:
+        raise _CodexCacheReadError(file_path) from error
 
 
 def _codex_event_metadata(events):
@@ -5415,7 +5455,44 @@ def _codex_accounting_ranges(canonical_fc, bounds, reusable):
     return B, RB
 
 
-def scan_codex(bounds, cache, local_only=False):
+def scan_codex(bounds, cache, local_only=False, errors=None):
+    # A damaged rollout or local ledger should not take down the account query.
+    if errors is None:
+        result = _scan_codex_local(bounds, cache)
+    else:
+        result = _safe_scan("codex", lambda: _scan_codex_local(bounds, cache), _empty_codex, errors)
+    live = failure = None
+    if local_only:
+        failure = "custom_provider" if _codex_is_custom_provider() else None
+    else:
+        try:
+            live, failure = fetch_codex_live_limits() or (None, None)
+        except Exception:
+            failure = "response"
+
+    if failure in ("api_key", "custom_provider"):
+        result.update(limits=None, limits_ts=None, reserve_quota=None, plan=None, limits_updated=None)
+    if live:
+        limits, plan, fetched_at = live
+        if _codex_prefer_live_limits(limits, fetched_at, result["limits"], result.get("limits_ts")):
+            result.update(limits=limits, plan=plan or limits.get("plan_type") or result["plan"],
+                          limits_updated=int(fetched_at))
+    result["quota_failure"] = failure
+    return result
+
+
+def _scan_codex_local(bounds, cache):
+    # A bad sidecar can belong to a parent session. Reparse that rollout
+    # once and rebuild any pending dedupe groups, not the entire history.
+    try:
+        return _scan_codex_sessions(bounds, cache)
+    except _CodexCacheReadError as error:
+        cache["codex"].pop(error.rollout, None)
+        cache["_dirty"] = True
+        return _scan_codex_sessions(bounds, cache)
+
+
+def _scan_codex_sessions(bounds, cache):
     ledger_touch("codex")
     fc = cache.setdefault("codex", {})
     if _codex_migrate_event_cache(fc):
@@ -5789,15 +5866,10 @@ def scan_codex(bounds, cache, local_only=False):
         entry = canonical_fc.get(f)
         if entry is None:
             continue
-        try:
-            drop_count, dedupe_open = _codex_cached_drop_count(f, entry, canonical_fc)
-            deduped_days = _codex_days_from_cached_events(
-                f, start_index=drop_count, event_count=entry.get("event_count"),
-                seen_responses=shared_seen.get(f))
-        except OSError:
-            _codex_clear_event_cache(fc)
-            cache["_dirty"] = True
-            raise
+        drop_count, dedupe_open = _codex_cached_drop_count(f, entry, canonical_fc)
+        deduped_days = _codex_days_from_cached_events(
+            f, start_index=drop_count, event_count=entry.get("event_count"),
+            seen_responses=shared_seen.get(f))
         if (entry.get("drop_count") != drop_count or
                 entry.get("dedupe_open") != dedupe_open or
                 entry.get("deduped_days") != deduped_days):
@@ -5842,24 +5914,6 @@ def scan_codex(bounds, cache, local_only=False):
         plan_type = (g_limits or {}).get("plan_type")
         selected_limits_ts = g_ts
 
-    # 读数时间:live 真正胜出时用抓取时刻,否则用日志里那条记录的时间。
-    # live_updated 只在 if live 分支内有定义,先在外面兜底。
-    limits_updated = _iso_to_epoch(selected_limits_ts)
-    live = None if local_only else fetch_codex_live_limits()
-    if live:
-        live_limits, live_plan, live_updated = live
-        if _codex_prefer_live_limits(live_limits, live_updated, latest_limits, selected_limits_ts):
-            latest_limits = live_limits
-            plan_type = live_plan or (live_limits or {}).get("plan_type") or plan_type
-            limits_updated = int(live_updated)
-
-    # For third-party providers the official OpenAI quota is not meaningful,
-    # and stale limits from older sessions must not be shown.
-    if _codex_is_custom_provider():
-        latest_limits = None
-        reserve_limits = None
-        plan_type = None
-
     cur_total = None
     if cur_file:
         entry = fc.get(cur_file)
@@ -5888,7 +5942,8 @@ def scan_codex(bounds, cache, local_only=False):
         "cur_total": cur_total,
         "limits": latest_limits,
         "plan": plan_type,
-        "limits_updated": limits_updated,
+        "limits_ts": selected_limits_ts,
+        "limits_updated": _iso_to_epoch(selected_limits_ts),
     }
 
 
@@ -5896,9 +5951,11 @@ def _codex_quota_values(limits, now_epoch=None):
     """Map Codex slots by duration and keep expired account readings visibly stale."""
     values = {"p5": None, "pw": None, "r5": None, "rw": None,
               "p5_stale": False, "pw_stale": False}
+    if not isinstance(limits, dict):
+        return values
     for slot_name in ("primary", "secondary"):
-        slot = (limits or {}).get(slot_name) or {}
-        if not slot:
+        slot = limits.get(slot_name)
+        if not _valid_codex_slot(slot):
             continue
         minutes = slot.get("window_minutes")
         # Older logs use primary=5h and secondary=7d. Newer plans may expose
@@ -18125,7 +18182,8 @@ def compute(local_only=False, detail_index=None):
     cache = _load_scan_cache()
     errors = {}
     cc = _safe_scan("claude", lambda: scan_claude(bounds, cache), _empty_claude, errors)
-    cx = _safe_scan("codex", lambda: scan_codex(bounds, cache, local_only=local_only), _empty_codex, errors)
+    cx = _safe_scan("codex", lambda: scan_codex(bounds, cache, local_only=local_only, errors=errors),
+                    _empty_codex, errors)
     gm = _safe_scan("gemini", lambda: scan_gemini(bounds, cache), _empty_gemini, errors)
     gemini_app = _safe_scan("gemini_app", lambda: scan_gemini_app(bounds), dict, errors)
     gk = _safe_scan("grok", lambda: scan_grok(bounds, cache), _empty_grok, errors)
@@ -18394,6 +18452,7 @@ def compute(local_only=False, detail_index=None):
             "reserve_quota": cx.get("reserve_quota"),
             "p5": p5, "pw": pw, "r5": r5, "rw": rw,
             "q_updated": cx.get("limits_updated"),
+            **({"quota_failure": cx["quota_failure"]} if cx.get("quota_failure") else {}),
             "p5_stale": quota["p5_stale"], "pw_stale": quota["pw_stale"],
             "plan": cx["plan"],
             "reset_cards": codex_reset_cards if codex_reset_cards.get("count", 0) > 0 else None,
@@ -18685,6 +18744,9 @@ def _sync_safe_usage_payload(payload):
     # contain an email/login label. Keep them in the local cache only.
     for key in ("cursor", "zed", "sub2api", "zai", "antigravity", "gemini_app"):
         snapshot.pop(key, None)
+    if isinstance(snapshot.get("codex"), dict):
+        snapshot["codex"] = dict(snapshot["codex"])
+        snapshot["codex"].pop("quota_failure", None)
     errors = snapshot.get("_errors")
     if isinstance(errors, dict) and "antigravity_quota" in errors:
         # Readout errors can include local connection or header details.

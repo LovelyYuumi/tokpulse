@@ -133,6 +133,8 @@ export interface CodexReserveQuota {
 }
 
 export interface CodexStat {
+  quota_failure?: "api_key" | "custom_provider" | "disabled" | "no_auth" | "auth_rejected" | "forbidden" |
+    "rate_limited" | "tls" | "network" | "http" | "response" | "waiting";
   ranges: Ranges<CodexRange>;
   reserve_ranges?: Ranges<CodexRange> | null;
   reserve_quota?: CodexReserveQuota | null;

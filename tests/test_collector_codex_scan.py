@@ -311,6 +311,23 @@ class CodexScanTests(unittest.TestCase):
         self.assertEqual(sorted(event[2] for event in self.mod._quota_codex_events(spans, self.cache)), [41, 44])
 
 
+    def test_corrupt_sidecar_is_rebuilt_without_losing_another_session_or_its_quota(self):
+        first = self.active / "rollout-good.jsonl"
+        second = self.active / "rollout-bad.jsonl"
+        self.write_rollout(first, token_record(self.stamp, 25), session="good")
+        self.write_rollout(second, token_record(self.stamp + timedelta(seconds=1), 50, used=48), session="bad")
+        self.scan()
+        key = str(second.resolve())
+        path = Path(self.mod._codex_event_cache_path(key))
+        path.write_bytes(b"!" * (path.stat().st_size - 1) + b"\n")
+        self.cache["codex"][key]["dedupe_pending"] = True
+        with patch.object(self.mod, "_iter_codex_usage_records", wraps=self.mod._iter_codex_usage_records) as parse:
+            refreshed = self.scan()
+        self.assertEqual([c.args[0] for c in parse.call_args_list], [key])
+        self.assertEqual(self.main_totals(refreshed), (75, 4, 60, 2))
+        self.assertEqual(refreshed["limits"]["primary"]["used_percent"], 48)
+        self.assertEqual(self.main_totals(self.scan()), (75, 4, 60, 2))
+
     def test_cached_ranges_are_isolated_and_new_usage_invalidates_them(self):
         path = self.active / "rollout-warm.jsonl"
         self.write_rollout(path, token_record(self.stamp, 50))

@@ -1,3 +1,4 @@
+import { codexQuotaHint } from "../lib/codexQuota";
 import { quotaPercent } from "../lib/quotaPercent";
 import { useId, useState } from "react";
 import type { CardSummary } from "../lib/cardSummary";
@@ -154,6 +155,7 @@ function MissingLimit({ pin, recovery }: { pin: string; recovery: Recovery | nul
   const { refresh, refreshing, usage } = useUsageStore();
   const ag = pin.startsWith("fixed:gemini:antigravity-");
   const reason = refreshing ? L("额度更新中…")
+    : pin.startsWith("fixed:codex:") ? codexQuotaHint(usage?.codex, pin) ?? L("暂时无法读取")
     : pin.startsWith("fixed:gemini_app:") ? L("请打开 Gemini 用量限额页")
     : ag && usage?.antigravity?.failure === "no_service" ? L("未检测到 Antigravity 服务")
     : ag && usage?.antigravity?.failure === "timeout" ? L("Antigravity 响应超时")
@@ -171,7 +173,7 @@ function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activ
   recovery: Recovery | null; preference: AttentionChoice;
   limits: Limit[]; nowMs: number; initialKey: string; activity: Activity | null; onQuotas: () => void;
 }) {
-  const { refreshing } = useUsageStore();
+  const { refreshing, usage } = useUsageStore();
   const [preview, setPreview] = useState(initialKey);
   const { current, preferred, temporary, fixed, others, slots, missing, multiple } = resolveAttention(limits, preference, activity, preview);
   const grid = multiple || !current;
@@ -215,7 +217,9 @@ function QuotaSpotlight({ recovery, preference, limits, nowMs, initialKey, activ
   const alertValue = alert && alert.window.health !== "critical" && alert.deadline > 0
     ? L("预计 %@ 后耗尽", duration(alert.deadline)) : alert && quotaPercent(alert.window.remainingPct);
   const previous = recovery?.windows.get(missing[0]);
-  const reason = !preferred && previous ? unavailableTitle(missing[0]) + " · " + lastReadingText(previous) :
+  const codexHint = missing[0]?.startsWith("fixed:codex:") ? codexQuotaHint(usage?.codex, missing[0]) : null;
+  const reason = !preferred && codexHint ? codexHint :
+    !preferred && previous ? unavailableTitle(missing[0]) + " · " + lastReadingText(previous) :
     !preferred ? (fixed ? L("%@ 暂不可用，恢复后自动显示", unavailableTitle(missing[0])) : L("等待新的用量变化，暂按风险排序")) :
     current?.previousAt != null ? L("上次读数不参与耗尽预测") :
     current?.estimate?.kind === "empty" ? L("可以切换到其他工具") :
