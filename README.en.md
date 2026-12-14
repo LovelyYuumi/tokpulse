@@ -19,7 +19,7 @@
 
 ---
 
-[One-line macOS install](#one-line-macos-install) · [Windows setup](#windows-setup) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 release notes](releases/v0.3.5.md)
+[One-line macOS install](#one-line-macos-install) · [One-line Windows install](#one-line-windows-install) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 release notes](releases/v0.3.5.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -46,9 +46,17 @@ The script downloads the latest DMG for your architecture, checks the app signat
 
 **Manual installation**  Download the `.dmg` from the [latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest). Choose `aarch64` for Apple silicon or `x64` for Intel. Open the disk image, drag `TokPulse.app` to Applications and launch it. Updater signatures are separate from Apple notarization. If macOS warns that it can't verify the app, check the download source and keep system protections enabled.
 
-### Windows setup
+### One-line Windows install
 
-On Windows 10 or 11 (x64), download and run `TokPulse_*_x64-setup.exe` from the [latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest). The wizard supports English and Simplified Chinese and installs for the current user by default. It includes Python 3.12, `zstandard` and `cryptography`. After launch, press `Ctrl+P` to open the tray popover.
+For Windows 10 or 11 (x64). Review the [installer script](scripts/install-windows.ps1) and quit TokPulse from the tray if it's running. Open **Windows PowerShell 5.1 or PowerShell 7** as a regular user and run this command.
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-windows.ps1)))
+```
+
+The script downloads the latest installer, checks its SHA-256 hash, then installs TokPulse for the current user and launches it. Press `Ctrl+P` to open the tray popover. The installer includes Python 3.12, `zstandard` and `cryptography`.
+
+**Manual installation**  Download and run `TokPulse_*_x64-setup.exe` from the [latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest). The setup wizard supports English and Simplified Chinese.
 
 [Older releases](https://github.com/LovelyYuumi/tokpulse/releases) · [CI builds](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)
 

@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import subprocess
 import sys
@@ -79,6 +80,10 @@ class StrictUpdaterManifestTests(unittest.TestCase):
             {"windows-x86_64": self.WINDOWS, "darwin-aarch64": self.MAC_ARM, "darwin-x86_64": self.MAC_X64},
         )
         self.assertTrue(all(entry["signature"] == "signature" for entry in manifest["platforms"].values()))
+        self.assertEqual(
+            manifest["platforms"]["windows-x86_64"]["sha256"],
+            hashlib.sha256(self.asset(self.WINDOWS).read_bytes()).hexdigest(),
+        )
 
     def test_rejects_missing_and_orphaned_assets(self):
         for name in [f"{self.WINDOWS}.sig", self.MAC_ARM, f"{self.MAC_X64}.sig", self.DMG_ARM, self.DMG_X64]:

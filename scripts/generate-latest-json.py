@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -94,6 +95,9 @@ def build_manifest(
             "signature": signature,
             "url": f"{base_url}/{quote(asset.name)}",
         }
+        if target == "windows-x86_64":
+            with asset.open("rb") as installer:
+                platforms[target]["sha256"] = hashlib.file_digest(installer, "sha256").hexdigest()
 
     if not platforms:
         return None

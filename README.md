@@ -19,7 +19,7 @@
 
 ---
 
-[macOS 一行安装](#macos-一行安装) · [Windows 安装](#windows-安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 更新说明](releases/v0.3.5.md)
+[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 更新说明](releases/v0.3.5.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -46,9 +46,17 @@ curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/i
 
 **手动安装**　从[最新发布页](https://github.com/LovelyYuumi/tokpulse/releases/latest)下载 `.dmg`，Apple 芯片选 `aarch64`，Intel 选 `x64`。打开镜像，将 `TokPulse.app` 拖入「应用程序」后启动。应用内更新签名与 Apple 公证相互独立。若 macOS 提示无法验证应用，请先确认下载来源，保留系统安全检查。
 
-### Windows 安装
+### Windows 一行安装
 
-在 Windows 10 / 11（x64）上，从[最新发布页](https://github.com/LovelyYuumi/tokpulse/releases/latest)下载并运行 `TokPulse_*_x64-setup.exe`。安装向导支持简体中文和英文，默认安装到当前用户目录。安装包已内置 Python 3.12、`zstandard` 和 `cryptography`，无需另装 Python。启动后按 `Ctrl+P` 打开托盘弹窗。
+适用于 Windows 10 / 11（x64）。请先查看[安装脚本](scripts/install-windows.ps1)，确认信任后，在普通用户的 **Windows PowerShell 5.1 或 PowerShell 7** 中运行。若 TokPulse 正在运行，请先从托盘退出。
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-windows.ps1)))
+```
+
+脚本会下载最新版安装包，核对 SHA-256，通过后自动为当前用户安装并启动 TokPulse。按 `Ctrl+P` 打开托盘弹窗。安装包已内置 Python 3.12、`zstandard` 和 `cryptography`，无需另装 Python。
+
+**手动安装**　从[最新发布页](https://github.com/LovelyYuumi/tokpulse/releases/latest)下载并运行 `TokPulse_*_x64-setup.exe`，按中文或英文向导完成安装。
 
 [历史版本](https://github.com/LovelyYuumi/tokpulse/releases) · [测试构建](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)
 
