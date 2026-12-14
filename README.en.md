@@ -19,7 +19,7 @@
 
 ---
 
-[Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 release notes](releases/v0.3.5.md)
+[One-line macOS install](#one-line-macos-install) · [Windows setup](#windows-setup) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 release notes](releases/v0.3.5.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -27,6 +27,30 @@ TokPulse shows remaining quotas, reset times and token usage for your AI coding 
   <img src="assets/readme/popover-en.png" width="700" alt="Obsidian Prism popover with Codex and Gemini weekly quotas above today's usage and top contributors" /><br>
   <sub>Obsidian Prism · Sample data</sub>
 </p>
+
+## Download & Installation
+
+### One-line macOS install
+
+For Apple silicon and Intel Macs running macOS 13 or later. The collector needs Python 3 on your Mac. Run `python3 --version` in Terminal to check that it's available.
+
+Review the [installer script](scripts/install-macos.sh) before running this command in Terminal.
+
+> The script quits and replaces any existing installation. It tries to remove the app's quarantine attribute and may ask for an administrator password to write to Applications.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
+```
+
+The script downloads the latest DMG for your architecture, checks the app signature, installs TokPulse at `/Applications/TokPulse.app` and launches it. Press `⌘P` to open the menu bar popover.
+
+**Manual installation**  Download the `.dmg` from the [latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest). Choose `aarch64` for Apple silicon or `x64` for Intel. Open the disk image, drag `TokPulse.app` to Applications and launch it. Updater signatures are separate from Apple notarization. If macOS warns that it can't verify the app, check the download source and keep system protections enabled.
+
+### Windows setup
+
+On Windows 10 or 11 (x64), download and run `TokPulse_*_x64-setup.exe` from the [latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest). The wizard supports English and Simplified Chinese and installs for the current user by default. It includes Python 3.12, `zstandard` and `cryptography`. After launch, press `Ctrl+P` to open the tray popover.
+
+[Older releases](https://github.com/LovelyYuumi/tokpulse/releases) · [CI builds](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)
 
 ## Get started
 
@@ -119,25 +143,6 @@ Available updates appear in the main window and the menu bar or tray popover. A 
 
 ---
 
-## Download & Installation
-
-### macOS (13.0+, Apple silicon / Intel)
-
-1. Make sure Python 3 is available. The macOS collector uses the system Python 3 runtime.
-2. Download the matching `.dmg` from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases): `aarch64` for Apple silicon or `x64` for Intel.
-3. Open the disk image and drag `TokPulse.app` to Applications. After launching, use the menu-bar icon or `⌘P` to open the popover.
-
-Updater signatures are separate from Apple notarization. macOS may warn about unnotarized builds; verify the download source first and keep system protections enabled.
-
-### Windows (Windows 10 / 11 x64)
-
-1. Download `TokPulse_*_x64-setup.exe` from [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases) (NSIS installer with Simplified Chinese & English setup wizard, per-user install by default).
-2. Release builds bundle an embedded Python 3.12 runtime (`zstandard` + `cryptography`), so no system Python installation is required.
-
-> Looking for older versions or preview CI builds? Visit [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases) or [Actions Workflow Runs](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml).
-
----
-
 ## Quick Usage Reference
 
 | Action | Behavior |
@@ -190,7 +195,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **v0.1.0 (Released)**: Cross-platform Tauri 2 desktop app, edge-docking auto-peek HUD capsule, warm persistent collector + native FS watcher, 33 tool cards, Precision Telemetry Studio UI, dual-track signed auto-updater, zero telemetry & OS keyring integration.
 - **v0.2.0 (Released)**: Three-window architecture (`468×680` single-column progressive-disclosure popover via tray click or `Cmd/Ctrl+P`), true cross-desktop & fullscreen HUD/popover (`NSPanel` on macOS, `WS_EX_TOOLWINDOW` on Windows), dual-mode Minimal/Detailed HUD + native right-click menu, starred tools auto-expanding in popover, Antigravity menu bar quota switches, proactive OS notifications, 4-tab Settings, Rust CORS-free updater fallback, and visual icon-driven Guide.
 - **v0.2.1 (Released)**: macOS ad-hoc bundle signing & CI `codesign --verify` gate, native PNG share-image clipboard fix, customizable menu bar/tray icons (6 styles / 6 colors / 3 macOS densities), macOS Dock-aware HUD edge docking & native cursor-bounds auto-peek watchdog, flicker-free opaque popover surface, inline `⌘P`/`Ctrl+P` popover shortcut hint, and macOS Python TLS CA auto-bootstrap fixing pricing table verification.
-- **v0.2.2 (Released)**: Prevent Python `__pycache__` writes inside signed `.app` bundles (`-B` + `PYTHONDONTWRITEBYTECODE=1`), add a zero-Gatekeeper macOS one-line installer (`scripts/install-macos.sh`), and ship custom macOS DMGs containing `安装说明.txt`.
+- **v0.2.2 (Released)**: Prevent Python `__pycache__` writes inside signed `.app` bundles (`-B` + `PYTHONDONTWRITEBYTECODE=1`), add a one-line macOS installer (`scripts/install-macos.sh`), and ship custom macOS DMGs containing `安装说明.txt`.
 - **v0.2.3 (Released)**: Always-visible TPS pill in minimal HUD mode (preserved on hover and docked auto-peek at unified 408px width) and cyan-teal (`#2DD4BF → #38BDF8`) default tray/menu-bar icon including zero-flash startup icon.
 - **v0.2.4 (Released)**: Remove the noisy "No local data found" tool list from both the Popover and Main Panel; enable Antigravity weekly quota by default with lowest-remaining-first ordering in the menu bar and tooltip, and unify percentage clamping/rounding and expired-window staleness checks across all surfaces.
 - **v0.2.5 (Released)**: Decouple cold-start update checks from the 4-hour periodic cooldown so launching the app always performs one silent check after 3s while keeping the 4-hour background interval.
@@ -199,9 +204,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.0](releases/v0.3.0.md)**  Pin multiple quotas, get corrected Codex estimates across resets, explore cost trends and yearly reports, choose from 12 themes, read inline hints and update from the popover.
 - **[v0.3.1](releases/v0.3.1.md)**  Hourly checks, catch-up on wake, 15-minute retries and persistent update notices across both windows.
 - **[v0.3.2](releases/v0.3.2.md)**  The pulse logo in the main window and popover follows the theme and color scheme. The system tray icon keeps its separate color setting.
+- **[v0.3.3](releases/v0.3.3.md)**  The HUD tracks recent speed per tool and model pool. Antigravity recovery, popover layout and Codex refresh performance have improved.
 - **[v0.3.4](releases/v0.3.4.md)**  View Gemini App message counts and optional quota readings on macOS. Antigravity recovery and source labels are more reliable.
 - **[v0.3.5](releases/v0.3.5.md)**  Background quota checks continue with the panel hidden. The tray drops expired percentages, and the popover labels previous readings and shows precise reset times.
-- **[v0.3.3](releases/v0.3.3.md)**  The HUD tracks recent speed per tool and model pool. Antigravity recovery, popover layout and Codex refresh performance have improved.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);

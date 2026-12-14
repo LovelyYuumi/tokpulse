@@ -19,7 +19,7 @@
 
 ---
 
-[下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 更新说明](releases/v0.3.5.md)
+[macOS 一行安装](#macos-一行安装) · [Windows 安装](#windows-安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.5 更新说明](releases/v0.3.5.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -27,6 +27,30 @@ TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、�
   <img src="assets/readme/popover-zh.png" width="700" alt="黑曜棱镜主题的速览，Codex 和 Gemini 两项周额度并排显示，下方是今日用量与来源" /><br>
   <sub>黑曜棱镜主题 · 示例数据</sub>
 </p>
+
+## 下载与安装
+
+### macOS 一行安装
+
+适用于 macOS 13 及以上的 Apple 芯片和 Intel Mac。采集器需要本机的 Python 3，先在终端运行 `python3 --version` 确认可用。
+
+请先查看[安装脚本](scripts/install-macos.sh)，确认信任后在终端执行下面的命令。
+
+> 脚本会关闭正在运行的 TokPulse，替换已有版本，并尝试移除该应用的下载隔离标记。写入「应用程序」文件夹时可能需要管理员密码。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/tokpulse/main/scripts/install-macos.sh | bash
+```
+
+脚本会自动选择对应架构的最新版 DMG，检查应用签名，安装到 `/Applications/TokPulse.app` 并启动。按 `⌘P` 打开菜单栏弹窗。
+
+**手动安装**　从[最新发布页](https://github.com/LovelyYuumi/tokpulse/releases/latest)下载 `.dmg`，Apple 芯片选 `aarch64`，Intel 选 `x64`。打开镜像，将 `TokPulse.app` 拖入「应用程序」后启动。应用内更新签名与 Apple 公证相互独立。若 macOS 提示无法验证应用，请先确认下载来源，保留系统安全检查。
+
+### Windows 安装
+
+在 Windows 10 / 11（x64）上，从[最新发布页](https://github.com/LovelyYuumi/tokpulse/releases/latest)下载并运行 `TokPulse_*_x64-setup.exe`。安装向导支持简体中文和英文，默认安装到当前用户目录。安装包已内置 Python 3.12、`zstandard` 和 `cryptography`，无需另装 Python。启动后按 `Ctrl+P` 打开托盘弹窗。
+
+[历史版本](https://github.com/LovelyYuumi/tokpulse/releases) · [测试构建](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)
 
 ## 第一次使用
 
@@ -120,25 +144,6 @@ TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、�
 
 ---
 
-## 下载与安装
-
-### macOS（13.0+，Apple 芯片 / Intel）
-
-1. 确认本机可用 Python 3。macOS 安装包使用系统的 Python 3 运行采集器。
-2. 前往 [GitHub Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载对应的 `.dmg`：Apple 芯片选 `aarch64`，Intel 选 `x64`。
-3. 打开镜像，把 `TokPulse.app` 拖入「应用程序」。应用启动后从菜单栏图标或 `⌘P` 打开弹层。
-
-应用内更新签名与 Apple 公证是两回事。未公证的构建可能触发 macOS 安全提示；请先确认下载来源，不要关闭系统级安全检查。
-
-### Windows（Windows 10 / 11 x64）
-
-1. 前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 下载 `TokPulse_*_x64-setup.exe`（NSIS 安装包，支持中文 / 英文安装向导，默认当前用户目录安装）。
-2. 双击安装运行；安装版已内置嵌入式 Python 3.12 运行时与 `zstandard`、`cryptography` 依赖，无需手动配置 Python 环境。
-
-> 如需查看历史版本或测试版构建产物，可前往 [Releases](https://github.com/LovelyYuumi/tokpulse/releases) 或 [GitHub Actions 构建记录](https://github.com/LovelyYuumi/tokpulse/actions/workflows/release.yml)。
-
----
-
 ## 日常使用与交互速查
 
 | 操作 / 入口 | 说明 |
@@ -193,7 +198,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **v0.1.0（已发布）**：跨平台 Tauri 2 双窗口桌面应用、贴边半隐悬浮胶囊、常驻热采集 Daemon + 原生文件监听、33 款工具支持、精密脉动仪界面、双轨应用内签名自动更新、零遥测与系统凭据库集成。
 - **v0.2.0（已发布）**：三窗口协同（`468×680` 单列渐进披露状态栏弹层 + `Cmd/Ctrl+P` 唤出）、macOS `NSPanel` / Windows `WS_EX_TOOLWINDOW` 跨桌面全屏常驻、双形态极简/双行 HUD + 原生右键菜单、星标置顶直接展开详情、Antigravity 菜单栏/托盘额度开关、主动低额与满血恢复系统通知、4 分组设置页、Rust 零 CORS 更新兜底与全图标化「使用指南」。
 - **v0.2.1（已发布）**：macOS Ad-hoc 完整 Bundle 签名与 CI `codesign --verify` 门禁、分享图原生 PNG 剪贴板写入修复、菜单栏/托盘图标自定义（6 种样式 / 6 种配色 / macOS 三档显示密度）、macOS Dock 避让贴边与原生鼠标坐标自动半隐看门狗、纯不透明无闪烁状态栏弹层、状态栏内嵌 `⌘P`/`Ctrl+P` 快捷提示，以及 macOS Python TLS CA 自动回退修复模型价格表核对。
-- **v0.2.2（已发布）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端零弹窗安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
+- **v0.2.2（已发布）**：修复 Python 采集器写入 `__pycache__` 破坏 `.app` 签名完整性问题（全链路 `-B` / `PYTHONDONTWRITEBYTECODE=1`）、新增 macOS 一行终端安装脚本（`scripts/install-macos.sh`），以及定制 DMG 镜像内附 `安装说明.txt`。
 - **v0.2.3（已发布）**：悬浮胶囊极简单行模式常驻显示 TPS 速率（悬停与贴边自动半隐不再遮挡，宽度统一为 408px），默认菜单栏/托盘图标配色升级为青碧信号（`#2DD4BF → #38BDF8`，含启动首帧无闪白图标）。
 - **v0.2.4（已发布）**：移除弹层与主面板底部的「未检测到本地数据」冗长列表；默认启用 Antigravity 周额度并按剩余百分比升序展示菜单栏读数与提示，全端统一取整钳位与过期窗口判定以消除菜单栏与弹窗百分比偏差。
 - **v0.2.5（已发布）**：修复「启动时自动检查更新」被 4 小时后台巡检冷却拦截的问题，每次冷启动延迟 3 秒稳定执行一次静默检查，后台运行仍保持 4 小时周期巡检。
@@ -202,9 +207,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **[v0.3.0](releases/v0.3.0.md)**　速览支持多额度固定，修复 Codex 跨周期消耗误算，新增成本趋势、年度报告、12 套主题、问号说明和弹窗一键更新。
 - **[v0.3.1](releases/v0.3.1.md)**　自动检查改为每小时一次，支持休眠唤醒补查、失败后 15 分钟重试和双窗口更新提醒。
 - **[v0.3.2](releases/v0.3.2.md)**　主窗口和弹窗左上角的脉冲图标随主题与深浅模式变色，系统托盘图标仍可独立配色。
+- **[v0.3.3](releases/v0.3.3.md)**　悬浮胶囊按工具和模型池展示近期速度，改善 Antigravity 额度恢复、弹窗布局与 Codex 刷新性能。
 - **[v0.3.4](releases/v0.3.4.md)**　在 macOS 单独查看 Gemini App 的消息统计和可选额度读数，改进 Antigravity 的恢复检测和来源标注。
 - **[v0.3.5](releases/v0.3.5.md)**　后台按分钟检查额度，改进唤醒和快捷键补刷。菜单栏隐藏失效百分比，速览标明上次读数和具体重置时间。
-- **[v0.3.3](releases/v0.3.3.md)**　悬浮胶囊按工具和模型池展示近期速度，改善 Antigravity 额度恢复、弹窗布局与 Codex 刷新性能。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；
