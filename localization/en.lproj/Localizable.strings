@@ -1201,7 +1201,7 @@
 "输出速度" = "Output speed";
 "胶囊速度曲线" = "HUD speed chart";
 "数字是当前工具或模型池的今日均速。双行仪表在最近 15 分钟内有至少 3 个有效区间且速度变化明显时显示曲线。悬停查看最低、平均和最高速度。" = "The number shows today’s average for the selected tool or model pool. The Detailed Gauge shows a chart when speed varies noticeably across at least 3 valid intervals in the last 15 minutes. Hover for the minimum, average and maximum.";
-"Antigravity 额度暂时不可用时，速览会保留已固定的周期并尝试自动重读。标有时间的上次余量不参与耗尽预测。" = "If Antigravity is temporarily unavailable, At a glance keeps pinned windows and TokPulse retries automatically. Previous readings marked with their age are excluded from depletion forecasts.";
+"如果 Antigravity 额度暂时不可用，请确认已启动并登录 Antigravity，然后在弹窗中按 R。服务重启后无需重新固定额度。标有时间的上次余量不参与耗尽预测。" = "If Antigravity quotas are unavailable, make sure Antigravity is running and signed in, then press R in the popover. Your pins survive service restarts. Previous readings are timestamped and excluded from forecasts.";
 "TPS 是每秒输出的 Token 数，TTFT 是收到第一个 Token 前的等待时间。" = "TPS measures output tokens per second. TTFT measures how long you waited for the first token.";
 "缓存命中率" = "Cache hit rate";
 "输入中复用了缓存的比例。不同工具记录缓存的方式可能不同。" = "The share of input reused from cache. Tools may count cache usage differently.";

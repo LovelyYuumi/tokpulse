@@ -19,7 +19,7 @@
 
 ---
 
-[One-line macOS install](#one-line-macos-install) · [One-line Windows install](#one-line-windows-install) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.7 release notes](releases/v0.3.7.md)
+[One-line macOS install](#one-line-macos-install) · [One-line Windows install](#one-line-windows-install) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.8 release notes](releases/v0.3.8.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -95,7 +95,7 @@ Remaining quota applies to the current cycle. Daily usage adds up observed drops
   - Tools and Quota trends adjust the popover height to fit the content and available screen space. Scroll to see any remaining rows.
 - **How fresh are quotas?**  While your computer is awake and TokPulse is running, a background check runs every minute. Opening the popover or waking your computer can trigger an earlier refresh. Press `R` to refresh manually.
 - **What does the asterisk mean?**  A menu bar value such as `90%*` marks a previous reading. Hover to see the collection time. If a Codex or Antigravity reading is at least two minutes old or a full refresh fails, the menu bar and At a glance can retain the previous reading for up to an hour within the same cycle. Live readings come first and only live values drive the ring. Readings that have reset, are invalid or cannot be tied to the current cycle are omitted or shown as `—`.
-- **When Antigravity readings are unavailable**  At a glance keeps your pinned windows and TokPulse retries the quota query separately after a temporary interruption. It shows a previous reading with its age only if the account matches, the window has not reset and the reading is at most an hour old. These readings are excluded from depletion forecasts.
+- **When Antigravity readings are unavailable**  Make sure Antigravity is running and signed in, then press `R` in the popover. TokPulse keeps your pins and retries on the next scan when the local service registers again. At a glance can show a previous reading with its age only if the account matches, the window has not reset and the reading is at most an hour old. Previous readings do not affect depletion forecasts.
 - **Proactive Desktop Notifications (macOS & Windows)**: Native OS alerts trigger once per reset window when remaining quota drops below threshold or resets back to full (`>=95%`).
 - **Missing Codex quota?**  Check the pinned Codex card in At a glance. After a network timeout, wait 15 seconds and press `R` to retry. Repeated failures increase the delay. If sign-in fails, check your ChatGPT session in Codex. API keys used by other tools such as Pi do not affect this quota. If you use a custom Codex directory, make sure TokPulse receives an absolute `CODEX_HOME` path at startup.
 
@@ -219,6 +219,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.5](releases/v0.3.5.md)**  Background quota checks continue with the panel hidden. The tray drops expired percentages, and the popover labels previous readings and shows precise reset times.
 - **[v0.3.6](releases/v0.3.6.md)**  The menu bar and At a glance now agree on previous quota readings. Hover for collection times. Windows also gains a one-line installer.
 - **[v0.3.7](releases/v0.3.7.md)**  Codex quota checks continue if a session cache fails. At a glance explains missing readings and allows faster retries after a network timeout.
+- **[v0.3.8](releases/v0.3.8.md)**  Restores quota readings on affected Antigravity 2.42.0 installations. TokPulse can reconnect on the next scan after detecting a local service restart.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);

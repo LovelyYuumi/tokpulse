@@ -82,7 +82,7 @@ export default function GuidePage({ navigate, openSettings }: {
       <p>{L("电脑清醒时，TokPulse 每分钟检查是否需要刷新。菜单栏百分比后的 * 表示上次读数，悬停可看采集时间。它和速览一样只保留同一周期内一小时以内的读数。按 R 可手动刷新。")}</p>
       <p>{L("Codex 额度不可用时，先查看速览中固定的额度卡片。首次网络超时后，等 15 秒再按 R 刷新。如果提示登录验证失败，请在 Codex 中重新登录 ChatGPT。")}</p>
       <p>{L("Gemini App 单独统计 Mac 消息缓存。在工具明细启用窗口读取后，打开 Gemini 的「设置 → 用量限额」并刷新，可查看官方额度。Antigravity 和 Gemini CLI 的 Token 单独汇总。")}</p>
-      <p>{L("Antigravity 额度暂时不可用时，速览会保留已固定的周期并尝试自动重读。标有时间的上次余量不参与耗尽预测。")}</p>
+      <p>{L("如果 Antigravity 额度暂时不可用，请确认已启动并登录 Antigravity，然后在弹窗中按 R。服务重启后无需重新固定额度。标有时间的上次余量不参与耗尽预测。")}</p>
       <p>{L("如果主窗口有动画而弹窗没有，在「设置 → 特效主题」关闭「弹窗轻量模式」。系统减少动态效果或静态档仍然优先。")}</p>
       <div className="guide-shortcuts">
         {shortcuts.map(([key, label]) => key && <span key={label}><kbd>{key}</kbd>{label}</span>)}

@@ -9683,6 +9683,7 @@ _ANTIGRAVITY_SCAN_MISS_TTL = 90
 _ANTIGRAVITY_DIAGNOSTICS = _writable_path("antigravity_diagnostics.json")
 _ag_failures = 0
 _ag_retry_at = 0
+_ag_failed_revision = None
 
 
 def _antigravity_extract_flag(command, flag):
@@ -10166,16 +10167,17 @@ def _antigravity_running_processes(now_epoch=None):
     if processes:
         legacy_processes = []
         for proc in processes:
-            if proc.get("hub_https_port") is None:
-                # Hub daemon credentials, like Hub environment credentials, stay in memory.
-                if not proc.get("daemon_hub_endpoints"):
-                    legacy_processes.append(proc)
+            # A verified Hub registration pairs its protocol with its own
+            # session. Some HTTP-only Hubs still advertise a dynamic HTTPS port.
+            if proc.get("daemon_hub_endpoints"):
                 continue
-            # 新版 Hub 只读取该 LS 的环境变量。凭据留在内存，不进入旧版缓存。
+            if proc.get("hub_https_port") is None:
+                legacy_processes.append(proc)
+                continue
+            # Older Hubs without a registration use the process-local HTTPS settings.
             env = _antigravity_proc_env(proc["pid"])
             if token := env.get("ANTIGRAVITY_SERVER_CSRF_TOKEN"):
                 proc["csrf_token"] = token
-                proc.pop("daemon_hub_endpoints", None)
         credentials_to_save = {}
         if legacy_processes:
             discovered = _discover_antigravity_credentials(legacy_processes)
@@ -10476,13 +10478,24 @@ def _ag_backoff():
     return (4, 30, 60, 90)[min(_ag_failures - 1, 3)]
 
 
+def _reset_ag_backoff():
+    global _ag_failures, _ag_retry_at, _ag_failed_revision
+    _ag_failures = _ag_retry_at = 0
+    _ag_failed_revision = None
+
+
 def scan_antigravity_quota():
-    global _ag_failures, _ag_retry_at
+    global _ag_failures, _ag_retry_at, _ag_failed_revision
     if not _provider_quota_enabled("antigravity"):
-        _ag_failures = _ag_retry_at = 0
+        _reset_ag_backoff()
         return {}
     start = _time.monotonic()
-    if start < _ag_retry_at and not _antigravity_service_changed(_load_json(ANTIGRAVITY_SCAN_CACHE, {})):
+    # Capture before I/O: if the Hub is replaced during the request, the
+    # failure belongs to the old registration, even after a successful scan.
+    revision = _ag_daemon_revision()
+    if _ag_failed_revision is not None and _ag_failed_revision != revision:
+        _reset_ag_backoff()
+    if start < _ag_retry_at:
         waiting = _ag_unavailable(_latest_cached_provider_quota(
             "antigravity", _PROVIDER_QUOTA_FALLBACK_TTL), "waiting")
         if _ag_failures == 1:
@@ -10497,17 +10510,18 @@ def scan_antigravity_quota():
     if quota.get("available") and not quota.get("stale"):
         if _ag_failures:
             _ag_diagnostic("recovered", elapsed)
-        _ag_failures = _ag_retry_at = 0
+        _reset_ag_backoff()
         return quota
     if not quota.get("available"):
         previous = _latest_cached_provider_quota("antigravity", _PROVIDER_QUOTA_FALLBACK_TTL)
         if not previous and kind in ("unavailable", "no_service"):
-            _ag_failures = _ag_retry_at = 0
+            _reset_ag_backoff()
             if kind == "no_service" and _latest_cached_provider_quota("antigravity"):
                 return {"available": False, "failure": kind}
             return {}
         quota = _ag_unavailable(previous, kind)
     _ag_failures += 1
+    _ag_failed_revision = revision
     _ag_diagnostic(kind, elapsed)
     delay = _ag_backoff()
     _ag_retry_at = _time.monotonic() + delay

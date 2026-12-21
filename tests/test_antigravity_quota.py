@@ -20,7 +20,7 @@ class AntigravityQuotaTests(unittest.TestCase):
         cls.mod = _load_collector_module()
 
     def setUp(self):
-        self.mod._ag_failures = self.mod._ag_retry_at = 0
+        self.mod._reset_ag_backoff()
         self.directory = self.enterContext(tempfile.TemporaryDirectory())
         self.log = Path(self.directory) / "diagnostics.json"
         self.enterContext(patch.object(self.mod, "_ANTIGRAVITY_DIAGNOSTICS", str(self.log)))
@@ -139,10 +139,39 @@ class AntigravityQuotaTests(unittest.TestCase):
              patch.object(self.mod, "fetch_antigravity_quota", return_value=fresh):
             self.mod._record_antigravity_scan(False, now_epoch=100)
             self.assertTrue(self.mod._antigravity_scan_recently_empty(102))
+            self.mod._ag_failed_revision = self.mod._ag_daemon_revision()
             daemon.mkdir()
             self.assertFalse(self.mod._antigravity_scan_recently_empty(102))
             self.mod._ag_retry_at = self.mod._time.monotonic() + 90
             self.assertEqual(self.mod.scan_antigravity_quota(), fresh)
+
+    def test_replacing_a_running_hub_cancels_request_backoff_without_a_miss_file(self):
+        fresh = self.mod._normalize_antigravity_quota_summary(summary(0.75))
+        with patch.object(self.mod, "_ag_daemon_revision", return_value=[1]) as revision, \
+             patch.object(self.mod, "_latest_cached_provider_quota", return_value=None), \
+             patch.object(self.mod, "_load_json", return_value={}), \
+             patch.object(self.mod, "fetch_antigravity_quota", side_effect=[OSError(), fresh]) as fetch:
+            self.assertEqual(self.mod.scan_antigravity_quota()["failure"], "request")
+            self.assertEqual(self.mod.scan_antigravity_quota()["failure"], "waiting")
+            fetch.assert_called_once()
+            revision.return_value = [2]
+            self.assertEqual(self.mod.scan_antigravity_quota(), fresh)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertIsNone(self.mod._ag_failed_revision)
+
+    def test_hub_replaced_during_failed_request_retries_on_next_scan(self):
+        fresh = self.mod._normalize_antigravity_quota_summary(summary(0.75))
+        with patch.object(self.mod, "_ag_daemon_revision", return_value=[1]) as revision, \
+             patch.object(self.mod, "_latest_cached_provider_quota", return_value=None):
+            def replace_hub():
+                revision.return_value = [2]
+                raise TimeoutError()
+
+            with patch.object(self.mod, "fetch_antigravity_quota", side_effect=replace_hub):
+                self.assertEqual(self.mod.scan_antigravity_quota()["failure"], "timeout")
+            with patch.object(self.mod, "fetch_antigravity_quota", return_value=fresh):
+                self.assertEqual(self.mod.scan_antigravity_quota(), fresh)
+            self.assertEqual(self.mod._ag_failures, 0)
 
     def test_only_targeted_summary_has_extended_timeout(self):
         with patch.object(self.mod, "_provider_json_request") as request:
@@ -171,3 +200,43 @@ class AntigravityQuotaTests(unittest.TestCase):
         self.processes.assert_not_called()
         self.cache.assert_not_called()
         self.request.assert_not_called()
+
+
+class AntigravityHubTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = _load_collector_module()
+        self.enterContext(patch.object(self.mod, "_IS_WINDOWS", False))
+        self.enterContext(patch.object(self.mod, "_antigravity_scan_recently_empty", return_value=False))
+        self.enterContext(patch.object(self.mod, "_record_antigravity_scan"))
+        self.enterContext(patch.object(self.mod, "_antigravity_pid_alive", return_value=True))
+        self.enterContext(patch.object(self.mod, "_antigravity_listening_ports", return_value=[7011, 7012]))
+        ps = self.enterContext(patch.object(self.mod.subprocess, "run"))
+        ps.return_value.stdout = ("42 /Applications/Antigravity.app/Contents/MacOS/language_server "
+                                  "--standalone --subclient_type hub --https_server_port 0")
+        self.env = self.enterContext(patch.object(self.mod, "_antigravity_proc_env",
+                                                return_value={"ANTIGRAVITY_SERVER_CSRF_TOKEN": "fixture-env"}))
+        self.save = self.enterContext(patch.object(self.mod, "_atomic_write_json"))
+        self.daemons = self.enterContext(patch.object(self.mod, "_antigravity_daemon_credentials"))
+
+    def endpoints(self, pairs):
+        self.daemons.return_value = [{"pid": 42, "ports": [port for _, port in pairs],
+                                      "hub_endpoints": pairs, "token": "fixture-registration"}] if pairs else []
+        process, = self.mod._antigravity_running_processes()
+        self.assertEqual(self.save.call_args.args[1]["credentials"], {})
+        return self.mod._antigravity_endpoints(process)
+
+    def test_http_only_hub_keeps_registered_protocol_despite_dynamic_https_flag(self):
+        self.assertEqual(self.endpoints([("http", 7012)]), [("http", 7012, "fixture-registration", True)])
+        self.env.assert_not_called()
+
+    def test_dual_protocol_hub_keeps_only_registered_listeners_in_order(self):
+        self.assertEqual(self.endpoints([("https", 7011), ("http", 7012), ("http", 7999)]),
+                         [("https", 7011, "fixture-registration", True),
+                          ("http", 7012, "fixture-registration", True)])
+        self.env.assert_not_called()
+
+    def test_unregistered_and_stale_hubs_retain_legacy_https_behavior(self):
+        for pairs in ([], [("http", 7999)]):
+            self.assertEqual(self.endpoints(pairs), [("https", 7011, "fixture-env", True),
+                                                     ("https", 7012, "fixture-env", True)])
+        self.assertEqual(self.env.call_count, 2)
