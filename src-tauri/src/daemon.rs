@@ -430,6 +430,9 @@ fn can_replay(args: &[String]) -> bool {
         "--update-prices",
         "--update-unknown",
         "--write-sync",
+        "--clear-antigravity-history",
+        "--remove-antigravity-account",
+        "--import-grok-bot-usage",
     ]
     .into_iter()
     .any(has)
@@ -443,6 +446,8 @@ fn can_replay(args: &[String]) -> bool {
         "--quota-detail",
         "--daily-costs",
         "--projects",
+        "--date-range",
+        "--antigravity-only",
     ]
     .into_iter()
     .any(has)
@@ -980,10 +985,13 @@ if sys.stdin.readline():
         let replay =
             |args: &[&str]| can_replay(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert!(replay(&["--json", "--no-sync-snapshot", "--local-only"]));
-        assert!(replay(&["--dashboard", "--period", "7d"]));
-        assert!(replay(&["--projects"]));
+        assert!(replay(&["--json", "--no-sync-snapshot", "--fresh-quotas"]));
+        assert!(replay(&["--dashboard", "--period", "2026", "--separate-cursor"]));
+        assert!(replay(&["--projects", "--prefer-cache"]));
         assert!(replay(&["--quota-detail"]));
         assert!(replay(&["--daily-costs"]));
+        assert!(replay(&["--date-range", "2026-01-01", "2026-01-31"]));
+        assert!(replay(&["--antigravity-only"]));
         assert!(!replay(&["--json"]));
         assert!(!replay(&["--unknown-mode"]));
         for flag in [
@@ -991,6 +999,9 @@ if sys.stdin.readline():
             "--update-prices",
             "--update-unknown",
             "--write-sync",
+            "--clear-antigravity-history",
+            "--remove-antigravity-account",
+            "--import-grok-bot-usage",
         ] {
             assert!(!replay(&[flag]));
             assert!(!replay(&["--json", "--no-sync-snapshot", flag]));

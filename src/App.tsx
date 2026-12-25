@@ -15,8 +15,11 @@ import { inTauri } from "./lib/collector";
 import { DEFAULT_HUD_CONFIG, fetchHudState, hudAlertThreshold } from "./lib/hudPrefs";
 import { currentLanguage, L } from "./lib/i18n";
 import * as Fmt from "./lib/fmt";
-import { fetchPlatformInfo, pushTrayIcon, pushTrayMenu, pushTrayTitle } from "./lib/native";
+import { fetchPlatformInfo, fetchOnboardingStatus, completeOnboarding, pushTrayIcon, pushTrayMenu, pushTrayTitle } from "./lib/native";
+import { OnboardingModal } from "./onboarding/OnboardingModal";
+import { readBrowserOnboardingDone, writeBrowserOnboardingDone } from "./onboarding/onboardingState";
 import { getPref, setPref, usePrefsVersion } from "./lib/prefs";
+import { maskAccountLabel, privacyMaskEnabled } from "./lib/privacyMask";
 import {
   createEmptyQuotaAlertTracker,
   evaluateQuotaAlerts,
@@ -29,7 +32,7 @@ import { recordQuotaHistory } from "./lib/quotaHistory";
 import { extractPopoverTools } from "./lib/quotaFocus";
 import { formatToolQuotaHeading } from "./lib/quotaLabel";
 import { formatShortcutLabel, guessIsMac } from "./lib/shortcutFormat";
-import { pushTrayTooltip, rangeLabel, UsageProvider, useUsageStore } from "./lib/store";
+import { pushTrayTooltip, rangeLabel, UsageProvider, useRefreshUsage, useUsageStore } from "./lib/store";
 import { renderTrayIconPng, trayIconColor, trayIconSignature, trayIconStyle } from "./lib/trayIcon";
 import { trayPresentation } from "./lib/trayQuota";
 import { needsTrayCycleData } from "./lib/trayTokens";
@@ -458,11 +461,32 @@ function Panel({ ready }: { ready: boolean }) {
     const value = new URLSearchParams(window.location.search).get("range") as RangeKey;
     return DISPLAY_RANGES.includes(value) ? value : "today";
   });
-  const { refresh } = useUsageStore();
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const refresh = useRefreshUsage();
   const copy = useCopyFeedback();
   const scroll = useRef<HTMLElement>(null);
   usePrefsVersion();
   const language = currentLanguage();
+
+  useEffect(() => {
+    let disposed = false;
+    if (!inTauri) {
+      if (!readBrowserOnboardingDone(window.localStorage)) setShowOnboarding(true);
+      return;
+    }
+    void fetchOnboardingStatus().then((status) => {
+      if (!disposed && status?.should_show) setShowOnboarding(true);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  const finishOnboarding = () => {
+    setShowOnboarding(false);
+    writeBrowserOnboardingDone(window.localStorage);
+    if (inTauri) void completeOnboarding().catch(console.error);
+  };
 
   useEffect(() => {
     scroll.current?.scrollTo({ top: 0 });
@@ -536,7 +560,14 @@ function Panel({ ready }: { ready: boolean }) {
     if (!ready && mode !== "cards") return <Loading />;
     switch (mode) {
       case "settings":
-        return <SettingsPage onClose={() => setMode("cards")} tab={settingsTab} onTabChange={setSettingsTab} />;
+        return (
+          <SettingsPage
+            onClose={() => setMode("cards")}
+            tab={settingsTab}
+            onTabChange={setSettingsTab}
+            onOpenOnboarding={() => setShowOnboarding(true)}
+          />
+        );
       case "costs":
         return <CostsPage period={period} />;
       case "annual":
@@ -548,7 +579,7 @@ function Panel({ ready }: { ready: boolean }) {
       case "quotaHistory":
         return <QuotaHistoryPage />;
       case "guide":
-        return <GuidePage navigate={setMode} openSettings={openSettings} />;
+        return <GuidePage navigate={setMode} openSettings={openSettings} onOpenOnboarding={() => setShowOnboarding(true)} />;
       default:
         return (
           <CardsPage
@@ -575,6 +606,7 @@ function Panel({ ready }: { ready: boolean }) {
           </div>
         </main>
       </div>
+      {showOnboarding && <OnboardingModal onComplete={finishOnboarding} />}
     </div>
   );
 }
@@ -690,6 +722,77 @@ function QuotaAlertWatcher() {
     const resetEnabled = notifyQuotaResetEnabled();
     const tools = summarizeTelemetry(usage, threshold, "today").tools;
     const items = buildHudCycleItems(tools, false);
+    const nowMs = Date.now();
+    const mask = privacyMaskEnabled();
+    const agAccounts = usage.antigravity?.accounts;
+    if (Array.isArray(agAccounts) && agAccounts.length > 1) {
+      for (const acct of agAccounts) {
+        if (!acct.available || acct.stale || !acct.account_id) continue;
+        for (const w of acct.windows ?? []) {
+          if (typeof w.used_pct !== "number" || !Number.isFinite(w.used_pct) || w.usage_known === false) continue;
+          const reset = typeof w.reset === "number" ? w.reset : null;
+          if (reset != null && reset * 1000 <= nowMs) continue;
+          const remainingPct = Math.max(0, Math.min(100, 100 - w.used_pct));
+          const label = (w.title || w.id || "").trim();
+          if (!label || !w.id) continue;
+          const name = maskAccountLabel(acct.account || acct.account_id, mask);
+          items.push({
+            key: `gemini:${acct.account_id}:${w.id}`,
+            toolId: "gemini",
+            toolName: `Antigravity (${name})`,
+            windowLabel: label,
+            remainingPct,
+            reset,
+            stale: false,
+            todayTokens: 0,
+            todayCost: 0,
+            tps: null,
+            modelTps: [],
+            health: classifyHealth(remainingPct, false, threshold),
+          });
+        }
+      }
+    }
+    const agOthers = usage.antigravity?.other_accounts;
+    if (Array.isArray(agOthers) && agOthers.length > 0) {
+      for (const acct of agOthers) {
+        const rawAccount = acct.account?.trim();
+        if (!rawAccount) continue;
+        const name = maskAccountLabel(rawAccount, mask);
+        const accountKey = rawAccount.toLowerCase();
+        for (const w of acct.windows ?? []) {
+          if (typeof w.used_pct !== "number" || !Number.isFinite(w.used_pct) || w.usage_known === false) continue;
+          const label = (w.title || w.id || "").trim();
+          if (!label || !w.id) continue;
+          const reset = typeof w.reset === "number" ? w.reset : null;
+          let remainingPct: number;
+          let nextReset: number | null;
+          if (reset != null && reset * 1000 > nowMs) {
+            remainingPct = Math.max(0, Math.min(100, 100 - w.used_pct));
+            nextReset = reset;
+          } else if (reset != null && reset * 1000 <= nowMs && nowMs - reset * 1000 <= 24 * 3600 * 1000) {
+            remainingPct = 100;
+            nextReset = null;
+          } else {
+            continue;
+          }
+          items.push({
+            key: `gemini-offline:${accountKey}:${w.id}`,
+            toolId: "gemini",
+            toolName: `Antigravity (${name})`,
+            windowLabel: label,
+            remainingPct,
+            reset: nextReset,
+            stale: false,
+            todayTokens: 0,
+            todayCost: 0,
+            tps: null,
+            modelTps: [],
+            health: classifyHealth(remainingPct, false, threshold),
+          });
+        }
+      }
+    }
     const { next, events } = evaluateQuotaAlerts(trackerRef.current, items, {
       lowEnabled,
       resetEnabled,

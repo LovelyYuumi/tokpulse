@@ -31,11 +31,18 @@ export interface UsageStore {
 }
 
 const UsageContext = createContext<UsageStore | null>(null);
+const RefreshUsageContext = createContext<(() => void) | null>(null);
 
 export function useUsageStore(): UsageStore {
   const store = useContext(UsageContext);
   if (!store) throw new Error("UsageProvider missing");
   return store;
+}
+
+export function useRefreshUsage(): () => void {
+  const refresh = useContext(RefreshUsageContext);
+  if (!refresh) throw new Error("UsageProvider missing");
+  return refresh;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -295,22 +302,24 @@ export function UsageProvider({
   }, [refresh, runRefresh, follower]);
 
   return (
-    <UsageContext.Provider
-      value={{
-        usage,
-        error,
-        refreshing,
-        previewing: source !== "live" && refreshing,
-        live: source === "live" && !error,
-        source,
-        lastUpdated,
-        updatedAt,
-        quotaDaily,
-        refresh,
-      }}
-    >
-      {children}
-    </UsageContext.Provider>
+    <RefreshUsageContext.Provider value={refresh}>
+      <UsageContext.Provider
+        value={{
+          usage,
+          error,
+          refreshing,
+          previewing: source !== "live" && refreshing,
+          live: source === "live" && !error,
+          source,
+          lastUpdated,
+          updatedAt,
+          quotaDaily,
+          refresh,
+        }}
+      >
+        {children}
+      </UsageContext.Provider>
+    </RefreshUsageContext.Provider>
   );
 }
 

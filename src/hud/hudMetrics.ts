@@ -275,7 +275,7 @@ const TOKEN_TOOLS: { id: string; key: string; name: string }[] = [
   { id: "workbuddy-ai", key: "workbuddy_ai", name: "WorkBuddy Intl." },
   { id: "codebuddy", key: "codebuddy", name: "CodeBuddy" },
   { id: "deepseek_harness", key: "deepseek_harness", name: "DeepSeek" },
-  { id: "opencode", key: "opencode", name: "OpenCode" },
+  { id: "deveco", key: "deveco", name: "DevEco Code" },
   { id: "qwencode", key: "qwencode", name: "Qwen Code" },
   { id: "musecode", key: "musecode", name: "Muse Code" },
   { id: "cmdcode", key: "cmdcode", name: "Command Code" },
@@ -446,6 +446,7 @@ const PROVIDER_QUOTA_ONLY: { id: string; key: string; name: string }[] = [
 const TOKEN_AND_QUOTA_TOOLS: { id: string; key: string; name: string }[] = [
   { id: "devin", key: "devin", name: "Devin" },
   { id: "minimax", key: "minimax", name: "MiniMax Code" },
+  { id: "opencode", key: "opencode", name: "OpenCode" },
 ];
 
 export function extractHudTools(

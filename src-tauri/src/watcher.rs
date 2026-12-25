@@ -75,6 +75,7 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
         home.join(".codebuddy/projects"),
         home.join(".dsh/sessions"),
         home.join(".local/share/opencode"),
+        home.join(".local/share/deveco"),
         home.join(".local/share/muse/sessions"),
         home.join(".commandcode/projects"),
         home.join(".zcode/cli/db"),
@@ -84,6 +85,10 @@ fn candidate_log_dirs() -> Vec<PathBuf> {
     dirs.push(home.join("Library/Caches/com.google.GeminiMacOS/Gemini"));
     if let Some(data_local) = dirs::data_local_dir() {
         dirs.push(data_local.join("opencode"));
+        dirs.push(data_local.join("deveco"));
+    }
+    if let Some(data_dir) = dirs::data_dir() {
+        dirs.push(data_dir.join("deveco"));
     }
     dirs.into_iter().filter(|d| d.is_dir()).collect()
 }

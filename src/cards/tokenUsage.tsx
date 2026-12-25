@@ -170,6 +170,14 @@ function tokenCard(config: TokenUsageCardConfig): CardSpec {
 }
 
 export const zcodeCard = tokenCard({ id: "zcode", key: "zcode", name: "ZCode", title: "ZCode", visibleKey: "showZcode", tint: Theme.zcode });
+export const devecoCard = tokenCard({
+  id: "deveco",
+  key: "deveco",
+  name: "DevEco Code",
+  title: "DevEco Code",
+  visibleKey: "showDevEco",
+  tint: Theme.deveco,
+});
 export const mimocodeCard = tokenCard({
   id: "mimocode",
   key: "mimocode",

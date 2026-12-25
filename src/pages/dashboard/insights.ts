@@ -37,7 +37,7 @@ export function costInsights({ daily, wrapped, models }: DashboardPayload, curre
 }
 
 const costTools = [
-  "claude", "codex", "codex_reserve", "gemini", "grok", "hermes", "openclaw", "zcode", "mimocode",
+  "claude", "codex", "codex_reserve", "gemini", "grok", "hermes", "openclaw", "zcode", "mimocode", "deveco",
   "devin", "minimax", "pi", "prime_agent", "workbuddy", "workbuddy_ai", "codebuddy", "deepseek_harness",
   "opencode", "qwencode", "kimicode", "musecode", "cmdcode", "copilot",
 ] as const;
@@ -85,3 +85,37 @@ export function annualStats(year: number, days: number[]) {
 }
 
 export type AnnualStats = ReturnType<typeof annualStats>;
+
+export interface AnnualToolShare {
+  id: string;
+  tokens: number;
+  share: number;
+}
+
+export function annualToolRanking(payload: DashboardPayload | null | undefined, limit = 6): AnnualToolShare[] {
+  const counts = payload?.tool_tokens ?? {};
+  const entries = Object.entries(counts)
+    .filter(([, tokens]) => typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((sum, [, tokens]) => sum + tokens, 0);
+  if (total <= 0) return [];
+  return entries.slice(0, limit).map(([id, tokens]) => ({
+    id,
+    tokens,
+    share: Math.round((tokens / total) * 1000) / 10,
+  }));
+}
+
+export function annualYoYDelta(
+  currentTokens: number,
+  previousYear?: { year: number; tokens: number; tokens_to_date?: number } | null,
+  isCurrentYear = false,
+): { year: number; percent: number } | null {
+  if (!previousYear || currentTokens <= 0) return null;
+  const baseline = isCurrentYear && (previousYear.tokens_to_date ?? 0) > 0
+    ? previousYear.tokens_to_date!
+    : previousYear.tokens;
+  if (!Number.isFinite(baseline) || baseline <= 0) return null;
+  const percent = Math.round(((currentTokens - baseline) / baseline) * 100);
+  return { year: previousYear.year, percent };
+}

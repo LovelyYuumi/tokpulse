@@ -56,6 +56,27 @@ def _dispatch(module, args: list[str]) -> int:
         code = int(module.update_unknown() or 0)
         _load_collector(force_reload=True)
         return code
+    if "--import-grok-bot-usage" in args:
+        return int(module.import_grok_bot_export() or 0)
+    if "--clear-antigravity-history" in args:
+        def _clear_ag_history(path):
+            if os.path.exists(path):
+                os.unlink(path)
+            return True
+        return 0 if module._with_antigravity_accounts_lock(_clear_ag_history) else 1
+    if "--remove-antigravity-account" in args:
+        import re
+        idx = args.index("--remove-antigravity-account")
+        account = args[idx + 1] if idx + 1 < len(args) else ""
+        removed = bool(re.fullmatch(r"[a-f0-9]{64}", account)) and module.remove_antigravity_account(account, digest=True)
+        print(json.dumps({"ok": removed}))
+        return 0 if removed else 1
+    if "--date-range" in args:
+        idx = args.index("--date-range")
+        if idx + 2 >= len(args):
+            raise ValueError("--date-range YYYY-MM-DD YYYY-MM-DD")
+        print(json.dumps(module.build_date_range(args[idx + 1], args[idx + 2]), ensure_ascii=False))
+        return 0
     if "--dashboard" in args:
         module.dashboard()
         return 0
@@ -71,7 +92,7 @@ def _dispatch(module, args: list[str]) -> int:
     if "--write-sync" in args:
         return int(module.write_sync_snapshot() or 0)
     if "--projects" in args:
-        module.projects()
+        module.projects(prefer_cache="--prefer-cache" in args, stream_ports="--stream-ports" in args)
         return 0
     if "--json" in args:
         module.main_json()

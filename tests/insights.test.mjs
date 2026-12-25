@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { quotaPaces, forecastQuota } from "../src/lib/quotaForecast.ts";
 import { buildQuotaDailySummary } from "../src/pages/quotaHistory/projection.ts";
-import { annualDays, annualStats, costInsights, dayLeaders } from "../src/pages/dashboard/insights.ts";
+import { annualDays, annualStats, annualToolRanking, annualYoYDelta, costInsights, dayLeaders } from "../src/pages/dashboard/insights.ts";
 
 const now = 1_800_000_000;
 const key = "claude:claude-week";
@@ -120,4 +120,23 @@ test("legacy daily data can generate a report and empty years are not invented",
   assert.equal(annualDays(payload, "2026-12-12").size, 0);
   const years = annualDays({ wrapped: {}, daily: [{ date: "2025-01-01", tokens: 2 }] }, "2026-12-12");
   assert.equal(years.get(2025)[0], 2);
+});
+
+test("annualToolRanking sorts descending, limits results, and calculates shares", () => {
+  const ranked = annualToolRanking({
+    tool_tokens: { codex: 500, claude: 300, gemini: 200, deveco: 0, empty: -10 },
+  }, 2);
+  assert.deepEqual(ranked, [
+    { id: "codex", tokens: 500, share: 50 },
+    { id: "claude", tokens: 300, share: 30 },
+  ]);
+  assert.deepEqual(annualToolRanking(null), []);
+});
+
+test("annualYoYDelta compares against previous full year or to-date baseline", () => {
+  const prev = { year: 2025, tokens: 1000, tokens_to_date: 400 };
+  assert.deepEqual(annualYoYDelta(1250, prev, false), { year: 2025, percent: 25 });
+  assert.deepEqual(annualYoYDelta(600, prev, true), { year: 2025, percent: 50 });
+  assert.equal(annualYoYDelta(0, prev, false), null);
+  assert.equal(annualYoYDelta(500, { year: 2025, tokens: 0 }, false), null);
 });

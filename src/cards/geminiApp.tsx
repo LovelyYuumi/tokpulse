@@ -2,7 +2,7 @@ import { GEMINI_WINDOW_PREF, geminiModelSelection } from "../lib/geminiApp";
 import { L } from "../lib/i18n";
 import { usePref } from "../lib/prefs";
 import { quotaPercent } from "../lib/quotaPercent";
-import { useUsageStore } from "../lib/store";
+import { useRefreshUsage } from "../lib/store";
 import { CardHead, HStack, MiniBar, Spacer, ThinDivider, VStack } from "../ui/kit";
 import { fs, gradient, T, Theme } from "../ui/theme";
 import { HelpLabel } from "../ui/Tooltip";
@@ -13,7 +13,7 @@ function clock(stamp: number) {
 }
 
 function GeminiAppCard({ ctx }: { ctx: CardContext }) {
-  const { refresh } = useUsageStore();
+  const refresh = useRefreshUsage();
   const [enabled, setEnabled] = usePref(GEMINI_WINDOW_PREF, false);
   const app = ctx.usage.gemini_app;
   const messages = app?.ranges?.[ctx.range];

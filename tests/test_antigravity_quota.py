@@ -35,51 +35,81 @@ class AntigravityQuotaTests(unittest.TestCase):
         self.original_request = self.mod._antigravity_request
         self.request = replace("_antigravity_request")
         self.cache = replace("_cached_provider_quota", return_value=None)
+        replace("_latest_cached_provider_quota", return_value=None)
         self.save = replace("_save_provider_quota_cache")
 
     def test_unknown_readings_are_not_cached_but_zero_is_valid(self):
-        self.request.side_effect = [summary(None), summary(0), {}]
+        self.request.side_effect = [{}, summary(None), {}, summary(0), {}]
         self.assertEqual(self.mod.fetch_antigravity_quota(), {"failure": "empty"})
-        self.save.assert_not_called()
+        self.assertFalse(any(call.args[1] != self.mod._ANTIGRAVITY_ACCOUNT_CACHE for call in self.save.call_args_list))
         result = self.mod.fetch_antigravity_quota()
         self.assertTrue(result["available"])
         self.assertEqual(result["windows"][0]["used_pct"], 100)
         self.assertFalse(result["windows"][1]["usage_known"])
-        self.save.assert_called_once()
+        self.assertTrue(any(
+            any(e.get("quota", {}).get("windows", [{}])[0].get("used_pct") == 100
+                for e in call.args[2].get("entries", []))
+            for call in self.save.call_args_list
+        ))
 
     def test_placeholder_only_legacy_cache_does_not_block_recovery(self):
         old = self.mod._normalize_antigravity_quota_summary(summary(None))
         self.cache.return_value = {**old, "available": True}
-        self.request.side_effect = [summary(0.25), {}]
+        self.request.side_effect = [{}, summary(0.25), {}]
         result = self.mod.fetch_antigravity_quota()
         self.assertEqual(result["windows"][0]["used_pct"], 75)
-        self.save.assert_called_once()
+        self.assertTrue(any(
+            any(e.get("quota", {}).get("windows", [{}])[0].get("used_pct") == 75
+                for e in call.args[2].get("entries", []))
+            for call in self.save.call_args_list
+        ))
 
     def test_live_instance_precedes_stale_fallback(self):
         self.processes.return_value.append({"pid": 2})
         stale = self.mod._normalize_antigravity_quota_summary(summary(0.2))
-        self.cache.side_effect = [None, {**stale, "account": "one", "stale": True}, None]
-        self.request.side_effect = [TimeoutError(), summary(0.5), {}]
+        stale["updated"] -= 600
+        marker1 = self.mod._provider_credential_marker("antigravity", "quota-summary-v4", 1, None, [1])
+        stale_entry = {"marker": marker1, "endpoint": 0,
+                       "quota": {**stale, "account": "one", "account_id": self.mod._antigravity_account_id({**stale, "account": "one"}, marker1)}}
+        bundle = {"available": True, "entries": [stale_entry]}
+        self.cache.side_effect = lambda provider, marker, *a, **kw: bundle if marker == self.mod._ANTIGRAVITY_ACCOUNT_CACHE else None
+
+        def handle_req(ep, path, body, timeout=2):
+            if ep == 1:
+                if path.endswith("GetUserStatus"):
+                    return {}
+                raise TimeoutError()
+            return summary(0.5) if path.endswith("RetrieveUserQuotaSummary") else {}
+
+        self.request.side_effect = handle_req
         result = self.mod.fetch_antigravity_quota()
         self.assertFalse(result["stale"])
         self.assertEqual(result["windows"][0]["used_pct"], 50)
 
     def test_failure_keeps_stale_status_without_writing_a_new_reading(self):
         stale = self.mod._normalize_antigravity_quota_summary(summary(0.2))
-        self.cache.side_effect = [None, {**stale, "account": "one", "stale": True}]
-        self.request.side_effect = [TimeoutError(), {"email": "one"}]
+        stale["updated"] -= 600
+        marker1 = self.mod._provider_credential_marker("antigravity", "quota-summary-v4", 1, None, [1])
+        acct = {**stale, "account": "one", "account_id": self.mod._antigravity_account_id({**stale, "account": "one"}, marker1)}
+        bundle = {"available": True, "entries": [{"marker": marker1, "endpoint": 0, "quota": acct}]}
+        self.cache.side_effect = lambda provider, marker, *a, **kw: bundle if marker == self.mod._ANTIGRAVITY_ACCOUNT_CACHE else None
+        self.request.side_effect = [{"email": "one"}, TimeoutError(), {"email": "one"}]
         result = self.mod.scan_antigravity_quota()
         self.assertTrue(result["stale"])
         self.assertTrue(result["account_verified"])
         self.assertEqual(result["retry_after"], 4)
-        self.save.assert_not_called()
+        self.assertFalse(any(call.args[1] != self.mod._ANTIGRAVITY_ACCOUNT_CACHE for call in self.save.call_args_list))
 
     def test_account_change_or_unknown_identity_suppresses_old_numbers(self):
         stale = self.mod._normalize_antigravity_quota_summary(summary(0.2))
+        stale["updated"] -= 600
+        marker1 = self.mod._provider_credential_marker("antigravity", "quota-summary-v4", 1, None, [1])
+        acct = {**stale, "account": "one", "account_id": self.mod._antigravity_account_id({**stale, "account": "one"}, marker1)}
+        bundle = {"available": True, "entries": [{"marker": marker1, "endpoint": 0, "quota": acct}]}
         for status in [{"email": "two"}, {}, TimeoutError()]:
             self.mod._ag_retry_at = 0
-            self.cache.side_effect = [None, {**stale, "account": "one", "stale": True}]
-            self.request.side_effect = [TimeoutError("private message"), status]
+            self.cache.side_effect = lambda provider, marker, *a, **kw: bundle if marker == self.mod._ANTIGRAVITY_ACCOUNT_CACHE else None
+            self.request.side_effect = [status, TimeoutError("private message"), status]
             with patch.object(self.mod, "_latest_cached_provider_quota", return_value=stale):
                 result = self.mod.scan_antigravity_quota()
             self.assertEqual(result["known_windows"], ["antigravity-gemini-weekly"])
@@ -163,7 +193,7 @@ class AntigravityQuotaTests(unittest.TestCase):
         fresh = self.mod._normalize_antigravity_quota_summary(summary(0.75))
         with patch.object(self.mod, "_ag_daemon_revision", return_value=[1]) as revision, \
              patch.object(self.mod, "_latest_cached_provider_quota", return_value=None):
-            def replace_hub():
+            def replace_hub(*args, **kwargs):
                 revision.return_value = [2]
                 raise TimeoutError()
 

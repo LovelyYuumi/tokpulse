@@ -24,20 +24,31 @@ export interface PerfModelStat {
   th?: Record<string, number>;
   /** Number of samples whose duration includes first-token wait. */
   en?: number;
+  /** Number of samples based on an estimated generation span. */
+  estimated?: number;
 }
 
 export interface PerfStat extends PerfModelStat {
   models?: Record<string, PerfModelStat> | null;
 }
 
+const perfModelsByKey = new WeakMap<Record<string, PerfModelStat>, Map<string, PerfModelStat>>();
+
 /** 按模型行的显示名找这一行的速度；对不上时只比字母和数字（GLM-5.3 / glm 5.3）。 */
 export function modelPerf(perf: PerfStat | null | undefined, name: string): PerfModelStat | undefined {
   const models = perf?.models;
   if (!models) return undefined;
   if (models[name]) return models[name];
-  const key = matchKey(name);
-  const hit = Object.entries(models).find(([k]) => matchKey(k) === key);
-  return hit?.[1];
+  let index = perfModelsByKey.get(models);
+  if (!index) {
+    index = new Map();
+    for (const [label, value] of Object.entries(models)) {
+      const key = matchKey(label);
+      if (!index.has(key)) index.set(key, value);
+    }
+    perfModelsByKey.set(models, index);
+  }
+  return index.get(matchKey(name));
 }
 
 export function matchKey(name: string): string {
@@ -86,6 +97,26 @@ export interface ClaudeStat {
   qf_stale?: boolean | null;
 }
 
+export interface CodexServiceTier {
+  tier: string;
+  long_context: boolean;
+  requests: number;
+  tokens: number;
+  cost: number;
+  fallback: boolean;
+  pin: number;
+  pout: number;
+  pcr: number;
+  threshold?: number | null;
+}
+
+export interface CodexMonthlyQuota {
+  remaining: number;
+  reset: number;
+  stale: boolean;
+  below_one: boolean;
+}
+
 export interface TokenModelStat {
   model_id?: string | null;
   name: string;
@@ -103,6 +134,7 @@ export interface TokenModelStat {
   pcr?: number;
   /** 没有公开价、按别的模型估算时参照的模型名。 */
   pref?: string | null;
+  service_tiers?: CodexServiceTier[];
 }
 
 export interface CodexRange {
@@ -145,6 +177,7 @@ export interface CodexStat {
   q_updated?: number | null;
   p5_stale?: boolean | null;
   pw_stale?: boolean | null;
+  monthly_quota?: CodexMonthlyQuota | null;
   plan?: string | null;
   reset_cards?: CodexResetCards | null;
 }

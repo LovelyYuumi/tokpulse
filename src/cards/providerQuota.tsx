@@ -46,6 +46,11 @@ export interface ProviderQuotaDetail {
 
 export interface ProviderQuotaStat {
   available?: boolean;
+  account_id?: string;
+  mixed_since?: number;
+  accounts?: ProviderQuotaStat[];
+  other_accounts?: ProviderQuotaStat[];
+  status?: string | null;
   plan?: string | null;
   account?: string | null;
   windows?: ProviderQuotaWindow[];
@@ -55,7 +60,9 @@ export interface ProviderQuotaStat {
     status: "complete" | "partial" | "unavailable";
     reported_events?: number;
     received_events?: number;
+    accepted_events?: number;
     latest_day?: string;
+    latest_usage?: TokenUsageRange;
     complete_from_day?: string;
   };
   source?: string | null;
@@ -93,7 +100,9 @@ function detailValue(detail: ProviderQuotaDetail): string {
 }
 
 /** 套餐 / 账号、各额度窗口、明细与更新时间。 */
-export function ProviderQuotaContent({ quota, tint }: { quota: ProviderQuotaStat; tint: RGB }) {
+export function ProviderQuotaContent({ quota, tint, expiresAtReset = false }: {
+  quota: ProviderQuotaStat; tint: RGB; expiresAtReset?: boolean;
+}) {
   const windows = quota.windows ?? [];
   const details = (quota.details ?? []).slice(0, 12);
   return (
@@ -124,6 +133,7 @@ export function ProviderQuotaContent({ quota, tint }: { quota: ProviderQuotaStat
               reset={w.reset}
               tint={tint}
               stale={quota.stale === true || isExpired}
+              dimWhenStale={!expiresAtReset}
             />
           );
         }
@@ -176,12 +186,14 @@ export function ProviderTokenUsageContent({
   tint,
   ctx,
   periodLabel,
+  note,
   showModels = true,
 }: {
   r: TokenUsageRange;
   tint: RGB;
   ctx: CardContext;
   periodLabel?: string;
+  note?: string;
   showModels?: boolean;
 }) {
   const r = tokenRange(raw);
@@ -199,7 +211,7 @@ export function ProviderTokenUsageContent({
   return (
     <VStack gap={9}>
       <CostHeadline value={Fmt.human(totalTokens(raw))} caption={L("%@ 账号总量", r.coverage ? data(r.coverage) : label)} />
-      <span style={{ fontSize: fs(8.5), color: T.tertiary }}>{L("账号级用量 · 单列统计，避免与本地工具日志重复计算")}</span>
+      <span style={{ fontSize: fs(8.5), color: T.tertiary }}>{note ?? L("账号级用量 · 单列统计，避免与本地工具日志重复计算")}</span>
       {(top.length > 0 || details.length > 0) && <MetricGrid top={top} hit={r.hit} extra={details} tint={tint} />}
       {showModels && r.models.length > 0 && <ModelDisclosure rows={tokenModelRows(r.models)} tint={tint} periodLabel={label} />}
     </VStack>

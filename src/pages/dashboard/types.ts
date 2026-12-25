@@ -53,6 +53,7 @@ export interface DailyCost {
   openclaw?: number | null;
   zcode?: number | null;
   mimocode?: number | null;
+  deveco?: number | null;
   devin?: number | null;
   minimax?: number | null;
   pi?: number | null;
@@ -196,11 +197,29 @@ export interface WrappedData {
   period: string;
 }
 
+export interface DashboardPreviousYear {
+  year: number;
+  tokens: number;
+  active_days?: number;
+  tokens_to_date?: number;
+  active_days_to_date?: number;
+  through?: string;
+  first_day?: string;
+}
+
+export interface DashboardStory {
+  today?: string;
+  previous_year?: DashboardPreviousYear;
+}
+
 export interface DashboardPayload {
   daily: DailyCost[];
   models: ModelCost[];
   provider_models?: ModelCost[] | null;
   wrapped: WrappedData;
+  tool_tokens?: Record<string, number>;
+  wrapped_years?: number[];
+  story?: DashboardStory;
 }
 
 /** 缺字段时补成 Mac 版 WrappedData() 的默认值。 */
@@ -236,5 +255,8 @@ export function normalizePayload(raw: Partial<DashboardPayload>): DashboardPaylo
     models: raw.models ?? [],
     provider_models: raw.provider_models ?? [],
     wrapped: normalizeWrapped(raw.wrapped),
+    ...(raw.tool_tokens ? { tool_tokens: raw.tool_tokens } : {}),
+    ...(raw.wrapped_years ? { wrapped_years: raw.wrapped_years } : {}),
+    ...(raw.story ? { story: raw.story } : {}),
   };
 }

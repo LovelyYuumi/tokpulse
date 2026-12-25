@@ -68,3 +68,27 @@ export function useDashboard(period: WrappedPeriod) {
   useEffect(() => { loadDashboard(period); }, [period, usage]);
   return { base: cachedDashboard(period), failed: dashboardFailed(period), retry: () => loadDashboard(period, true) };
 }
+
+const yearCache = new Map<number, DashboardPayload>();
+const yearLoadedAt = new Map<number, number>();
+const yearInFlight = new Map<number, Promise<DashboardPayload>>();
+
+export function loadYearDashboard(year: number, force = false): Promise<DashboardPayload> {
+  const cached = yearCache.get(year);
+  const loaded = yearLoadedAt.get(year) ?? 0;
+  if (!force && cached && Date.now() - loaded < FRESHNESS) return Promise.resolve(cached);
+  const existing = yearInFlight.get(year);
+  if (existing) return existing;
+  const req = collectJSON<Partial<DashboardPayload>>(["--dashboard", "--period", String(year), "--separate-cursor"])
+    .then((raw) => {
+      const normalized = normalizePayload(raw);
+      yearCache.set(year, normalized);
+      yearLoadedAt.set(year, Date.now());
+      return normalized;
+    })
+    .finally(() => {
+      yearInFlight.delete(year);
+    });
+  yearInFlight.set(year, req);
+  return req;
+}

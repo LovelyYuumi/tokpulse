@@ -9,9 +9,10 @@ import type { PanelMode } from "../App";
 import type { SettingsTab } from "./Settings";
 import "./guide.css";
 
-export default function GuidePage({ navigate, openSettings }: {
+export default function GuidePage({ navigate, openSettings, onOpenOnboarding }: {
   navigate: (mode: PanelMode) => void;
   openSettings: (tab: SettingsTab) => void;
+  onOpenOnboarding?: () => void;
 }) {
   const [hudCfg, setHudCfg] = useState<HudConfig>(DEFAULT_HUD_CONFIG);
   const [isMac, setIsMac] = useState(guessIsMac);
@@ -49,6 +50,9 @@ export default function GuidePage({ navigate, openSettings }: {
     { icon: "panel.top", label: L("在桌面上查看额度"), action: L("胶囊与托盘"), go: () => openSettings("hud") },
     { icon: "palette", label: L("更换主题或关闭动画"), action: L("特效主题"), go: () => openSettings("themes") },
     { icon: "gearshape", label: L("数据一直没有更新"), action: L("更新与诊断"), go: () => openSettings("system") },
+    ...(onOpenOnboarding
+      ? [{ icon: "sparkles", label: L("重新查看主题与入门引导"), action: L("新手引导"), go: onOpenOnboarding }]
+      : []),
   ];
   const shortcuts = [
     [panelShortcut, L("开关弹层")], [hudShortcut, L("悬浮胶囊")],
@@ -83,6 +87,8 @@ export default function GuidePage({ navigate, openSettings }: {
       <p>{L("Codex 额度不可用时，先查看速览中固定的额度卡片。首次网络超时后，等 15 秒再按 R 刷新。如果提示登录验证失败，请在 Codex 中重新登录 ChatGPT。")}</p>
       <p>{L("Gemini App 单独统计 Mac 消息缓存。在工具明细启用窗口读取后，打开 Gemini 的「设置 → 用量限额」并刷新，可查看官方额度。Antigravity 和 Gemini CLI 的 Token 单独汇总。")}</p>
       <p>{L("如果 Antigravity 额度暂时不可用，请确认已启动并登录 Antigravity，然后在弹窗中按 R。服务重启后无需重新固定额度。标有时间的上次余量不参与耗尽预测。")}</p>
+      <p>{L("Antigravity 多账号离线快照、OpenCode Go 自动额度均为按需开启。在「设置 → 常规与外观」中启用后生效，可随时清理本地记录。")}</p>
+      <p>{L("Codex 展开模型明细后可查看 Service Tier 费率档位卡；年度报告支持按自然年展示工具排行与同比变化，并可将海报保存为 PNG。")}</p>
       <p>{L("如果主窗口有动画而弹窗没有，在「设置 → 特效主题」关闭「弹窗轻量模式」。系统减少动态效果或静态档仍然优先。")}</p>
       <div className="guide-shortcuts">
         {shortcuts.map(([key, label]) => key && <span key={label}><kbd>{key}</kbd>{label}</span>)}

@@ -2,8 +2,12 @@ import * as Fmt from "../../lib/fmt";
 import { L } from "../../lib/i18n";
 import type { AnnualStats } from "./insights";
 
-/** Draw from aggregated counts only. The preview itself is the source for the clipboard. */
-export function drawPoster(canvas: HTMLCanvasElement, stats: AnnualStats) {
+/** Draw from aggregated counts only. The preview itself is the source for the clipboard and PNG export. */
+export function drawPoster(
+  canvas: HTMLCanvasElement,
+  stats: AnnualStats,
+  options?: { spendLabel?: string | null },
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const style = getComputedStyle(canvas);
@@ -88,5 +92,9 @@ export function drawPoster(canvas: HTMLCanvasElement, stats: AnnualStats) {
     label(name, cx, 1200, 29, muted, 500, "center", sans, 294);
     label(value, cx, 1272, 49, ink, 700, "center", display, 294);
   });
+  const spendLabel = options?.spendLabel?.trim();
+  if (spendLabel) {
+    label(spendLabel, x, 1320, 22, muted, 500, "center", sans, 920);
+  }
   ctx.restore();
 }

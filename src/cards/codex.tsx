@@ -94,11 +94,16 @@ function ResetCardsRow({ cards }: { cards: CodexResetCards }) {
   );
 }
 
+function hasCodexUsage(range: CodexRange): boolean {
+  return (range.sessions ?? 0) > 0 || range.in > 0 || range.cached > 0 || range.out > 0 || range.reason > 0;
+}
+
 function CodexCard({ ctx }: { ctx: CardContext }) {
   const x = ctx.usage.codex;
   const r = getRange(x.ranges, ctx.range, EMPTY_CODEX_RANGE);
   const sessions = r.sessions ?? 0;
-  const hasQuota = x.p5 != null || x.pw != null || x.reserve_quota != null || (x.reset_cards?.count ?? 0) > 0;
+  const hasUsage = hasCodexUsage(r);
+  const hasQuota = x.p5 != null || x.pw != null || x.monthly_quota != null || x.reserve_quota != null || (x.reset_cards?.count ?? 0) > 0;
   const extra: Metric[] = [
     metric("arrow.down", L("输入"), Fmt.human(r.in)),
     metric("bolt.fill", L("缓存读"), Fmt.human(r.cached)),
@@ -107,24 +112,27 @@ function CodexCard({ ctx }: { ctx: CardContext }) {
   if (r.reason > 0) extra.push(metric("brain", L("推理"), Fmt.human(r.reason)));
   extra.push(...perfMetrics(r.perf));
   const reserve = x.reserve_ranges ? getRange(x.reserve_ranges, ctx.range, EMPTY_CODEX_RANGE) : null;
+  const hasReserveUsage = reserve != null && hasCodexUsage(reserve);
   const reserveQuota = x.reserve_quota;
+  const models = r.models ?? [];
+  const reserveModels = reserve?.models ?? [];
   return (
     <VStack>
       <CardHead title="Codex" tint={Theme.codex} sessions={sessions} />
-      {sessions > 0 ? (
+      {hasUsage ? (
         <>
           <CostHeadline value={Fmt.human(r.in + r.cached + r.out)} caption={L("%@ 总量", ctx.rangeLabel)} />
           <MetricGrid top={[metric("dollarsign.circle", L("≈成本"), Fmt.dollars(r.cost))]} hit={r.hit} extra={extra} tint={Theme.codex} />
-          {(r.models?.length ?? 0) > 0 && (
+          {models.length > 0 && (
             <ModelDisclosure
-              rows={tokenModelRows(r.models ?? [], { reasonIncludedInOutput: true, perf: r.perf })}
+              rows={{ count: models.length, build: () => tokenModelRows(models, { reasonIncludedInOutput: true, perf: r.perf }) }}
               tint={Theme.codex}
               periodLabel={ctx.rangeLabel}
             />
           )}
         </>
       ) : (
-        hasQuota && (
+        hasQuota && !hasReserveUsage && (
           <UsageEmptyHint
             rangeLabel={ctx.rangeLabel}
             refreshing={ctx.refreshing}
@@ -141,6 +149,16 @@ function CodexCard({ ctx }: { ctx: CardContext }) {
         <QuotaRow title={L("周剩余")} pct={100 - x.pw} reset={x.rw} tint={Theme.codex} stale={x.pw_stale === true} />
         <CycleSpendRow payload={ctx.quotaDetail} tool="codex" reset={x.rw} />
       </>}
+      {x.monthly_quota != null && (
+        <QuotaRow
+          title={L("月剩余")}
+          pct={x.monthly_quota.remaining}
+          reset={x.monthly_quota.reset}
+          tint={Theme.codex}
+          stale={x.monthly_quota.stale}
+          belowOne={x.monthly_quota.below_one}
+        />
+      )}
       {reserveQuota?.used_percent != null && (
         <QuotaRow
           title={L("Reserve 剩余")}
@@ -151,15 +169,15 @@ function CodexCard({ ctx }: { ctx: CardContext }) {
           stale={reserveQuota.stale === true}
         />
       )}
-      {reserve && (reserve.sessions ?? 0) > 0 && (
+      {reserve && hasReserveUsage && (
         <ModelDisclosure
-          rows={tokenModelRows(reserve.models ?? [], { reasonIncludedInOutput: true, perf: reserve.perf })}
+          rows={{ count: reserveModels.length, build: () => tokenModelRows(reserveModels, { reasonIncludedInOutput: true, perf: reserve.perf }) }}
           tint={Theme.codex}
           periodLabel={ctx.rangeLabel}
           compactLabel={L("Reserve 模型")}
         />
       )}
-      {(x.p5_stale === true || x.pw_stale === true || reserveQuota?.stale === true) && (
+      {(x.p5_stale === true || x.pw_stale === true || x.monthly_quota?.stale === true || reserveQuota?.stale === true) && (
         <StaleQuotaFootnote
           updated={x.q_updated}
           help={L("窗口重置后本机又用过 Codex，旧读数不再准确；等下一条额度记录更新。")}
@@ -167,7 +185,7 @@ function CodexCard({ ctx }: { ctx: CardContext }) {
       )}
       {x.reset_cards && x.reset_cards.count > 0 && <ResetCardsRow cards={x.reset_cards} />}
       {x.plan && <LabeledBadge label="plan" value={x.plan} tint={Theme.codex} />}
-      {sessions > 0 && !hasQuota && (
+      {hasUsage && !hasQuota && (
         <>
           <ThinDivider />
           {ctx.previewing ? <QuotaLoading /> : (
@@ -194,9 +212,12 @@ export const codexCard: CardSpec = {
   active: ({ usage, range }) => {
     const x = usage.codex;
     return (
-      (getRange(x.ranges, range, EMPTY_CODEX_RANGE).sessions ?? 0) > 0 ||
+      hasCodexUsage(getRange(x.ranges, range, EMPTY_CODEX_RANGE)) ||
+      (x.reserve_ranges != null && hasCodexUsage(getRange(x.reserve_ranges, range, EMPTY_CODEX_RANGE))) ||
       x.p5 != null ||
       x.pw != null ||
+      x.monthly_quota != null ||
+      x.reserve_quota?.used_percent != null ||
       (x.reset_cards?.count ?? 0) > 0
     );
   },

@@ -1,7 +1,8 @@
-import { Fragment, useContext, useId, useState, type ReactNode } from "react";
+import { Fragment, useContext, useId, useMemo, useState, type ReactNode } from "react";
 import * as Fmt from "../lib/fmt";
 import { data, L } from "../lib/i18n";
-import { modelPerf, type PerfModelStat, type PerfStat, type TokenModelStat } from "../lib/types";
+import { modelPerf, type CodexServiceTier, type PerfModelStat, type PerfStat, type TokenModelStat } from "../lib/types";
+import { CodexTierInspector, CodexTierLedger } from "./CodexTierLedger";
 import { Icon } from "./Icon";
 import { CompactCards, Disclosure, HStack, Spacer } from "./kit";
 import { fill, fs, rgba, T, type RGB } from "./theme";
@@ -29,8 +30,11 @@ export interface ModelRow {
   componentsAreSubtotals?: boolean;
   priceRef?: string | null;
   perf?: PerfModelStat;
+  serviceTiers?: CodexServiceTier[];
   hasBreakdown: boolean;
 }
+
+export type LazyModelRows = ModelRow[] | { count: number; build: () => ModelRow[] };
 
 function DetailTag({ value, label, tint }: { value: string; label: string; tint: RGB }) {
   return (
@@ -68,7 +72,7 @@ function WebToolBadge({ label, count, icon, tint }: { label: string; count: numb
   );
 }
 
-export function ModelDetailRow({ row, tint }: { row: ModelRow; tint: RGB }) {
+export function ModelDetailRow({ row, tint, showTiers = true }: { row: ModelRow; tint: RGB; showTiers?: boolean }) {
   const tagValue = { fontSize: fs(10), fontWeight: 600, fontFamily: MONO, color: rgba(tint) } as const;
   const tagLabel = { fontSize: fs(9.5), color: T.secondary } as const;
   const sub = row.componentsAreSubtotals;
@@ -133,6 +137,9 @@ export function ModelDetailRow({ row, tint }: { row: ModelRow; tint: RGB }) {
             )}
           </TintTag>
         )}
+        {showTiers && (row.serviceTiers?.length ?? 0) > 0 && (
+          <CodexTierLedger model={row} tint={tint} />
+        )}
       </div>
     </div>
   );
@@ -181,7 +188,7 @@ function CompactModelTable({ rows, tint, label }: { rows: ModelRow[]; tint: RGB;
                 </tr>
                 {row.hasBreakdown && (
                   <tr id={drawerId} className="pop-model-detail" hidden={!expanded}>
-                    <td colSpan={4}>{expanded && <ModelDetailRow row={row} tint={tint} />}</td>
+                    <td colSpan={4}>{expanded && <ModelDetailRow row={row} tint={tint} showTiers={false} />}</td>
                   </tr>
                 )}
               </Fragment>
@@ -204,7 +211,7 @@ function CompactModelTable({ rows, tint, label }: { rows: ModelRow[]; tint: RGB;
 }
 
 export function ModelDisclosure(props: {
-  rows: ModelRow[];
+  rows: LazyModelRows;
   tint: RGB;
   periodLabel: string;
   defaultOpen?: boolean;
@@ -212,19 +219,24 @@ export function ModelDisclosure(props: {
   compactLabel?: string;
 }) {
   const compact = useContext(CompactCards);
-  return compact && props.rows.length > 0
-    ? <CompactModelTable rows={props.rows} tint={props.tint} label={props.compactLabel} />
+  const count = Array.isArray(props.rows) ? props.rows.length : props.rows.count;
+  const resolved = useMemo(
+    () => (compact && count > 0 ? (Array.isArray(props.rows) ? props.rows : props.rows.build()) : []),
+    [compact, count, props.rows],
+  );
+  return compact && resolved.length > 0
+    ? <CompactModelTable rows={resolved} tint={props.tint} label={props.compactLabel} />
     : compact ? null : <FullModelDisclosure {...props} />;
 }
 
 function FullModelDisclosure({
-  rows,
+  rows: source,
   tint,
   periodLabel,
   defaultOpen = false,
   alwaysShowCost = false,
 }: {
-  rows: ModelRow[];
+  rows: LazyModelRows;
   tint: RGB;
   periodLabel: string;
   defaultOpen?: boolean;
@@ -232,6 +244,11 @@ function FullModelDisclosure({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const count = Array.isArray(source) ? source.length : source.count;
+  const rows = useMemo(
+    () => (open ? (Array.isArray(source) ? source : source.build()) : []),
+    [open, source],
+  );
   const toggle = (id: string) =>
     setExpanded((current) => {
       const next = new Set(current);
@@ -240,8 +257,8 @@ function FullModelDisclosure({
       return next;
     });
   return (
-    <>
-      <Disclosure open={open} onToggle={() => setOpen((v) => !v)} label={L("按模型 (%@)", rows.length)} tint={tint} />
+    <CodexTierInspector rows={rows} open={open} expanded={expanded}>
+      <Disclosure open={open} onToggle={() => setOpen((v) => !v)} label={L("按模型 (%@)", count)} tint={tint} />
       {open && (
         <div style={{ padding: 10, borderRadius: 8, background: fill(0.05), display: "flex", flexDirection: "column", gap: 6 }}>
           <span style={{ fontSize: fs(11), fontWeight: 600, color: T.secondary }}>{L("按模型 · %@", periodLabel)}</span>
@@ -323,7 +340,7 @@ function FullModelDisclosure({
           })}
         </div>
       )}
-    </>
+    </CodexTierInspector>
   );
 }
 
@@ -364,6 +381,7 @@ export function tokenModelRows(
       componentsAreSubtotals: inclusiveIO,
       priceRef: m.pref,
       perf: modelPerf(perf, m.name),
+      serviceTiers: m.service_tiers,
       hasBreakdown:
         m.in + m.out + cr + cw + reason > 0 || (m.cost ?? 0) > 0 || (m.credits ?? 0) > 0 || (m.pin ?? 0) > 0 || (m.pout ?? 0) > 0,
     };

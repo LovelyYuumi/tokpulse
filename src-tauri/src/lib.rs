@@ -1,7 +1,9 @@
+mod annual_export;
 mod daemon;
 mod gemini_window;
 mod grok_auth;
 mod hud;
+mod onboarding;
 mod panel;
 mod placement;
 mod popover;
@@ -263,6 +265,8 @@ pub fn run() {
         .manage(Mutex::new(power::KeepAwake::default()))
         .manage(daemon::DaemonState::default())
         .manage(watcher::FsWatcherState::default())
+        // Must run BEFORE HudState::load() so legacy ~/.tokpulse/hud.json is detected reliably.
+        .manage(onboarding::OnboardingState::load())
         .manage(hud::HudState::load())
         .manage(popover::PopoverState::default())
         .manage(snapshot::SnapshotStore::default())
@@ -282,6 +286,9 @@ pub fn run() {
             get_platform_info,
             send_os_notification,
             copy_png_to_clipboard,
+            annual_export::save_annual_poster,
+            onboarding::get_onboarding_status,
+            onboarding::complete_onboarding,
             grok_auth::grok_bot_authorization_status,
             grok_auth::authorize_grok_bot,
             panel::open_main_window,
@@ -342,6 +349,10 @@ pub fn run() {
                         panel::hide(&handle);
                     }
                 });
+            }
+
+            if app.state::<onboarding::OnboardingState>().should_show() {
+                panel::show(app.handle());
             }
 
             Ok(())

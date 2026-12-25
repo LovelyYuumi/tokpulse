@@ -55,7 +55,7 @@ const LANGUAGE_OPTIONS: { value: LangSetting; label: () => string }[] = [
 
 const SETTINGS_CARD_ORDER = [
   "claude", "codex", "gemini", "gemini_app", "cursor", "zed", "sub2api", "zai", "grok", "grok-bot", "doubaowork",
-  "qoder", "qoderwork", "qodercli", "qodercli_cn", "hermes", "zcode", "mimocode", "openclaw",
+  "qoder", "qoderwork", "qodercli", "qodercli_cn", "hermes", "zcode", "mimocode", "deveco", "openclaw",
   "pi", "prime_agent", "workbuddy", "workbuddy-ai", "codebuddy", "deepseek_harness", "opencode",
   "qwencode", "qwenwork", "kimicode", "musecode", "cmdcode", "copilot", "devin", "minimax",
 ];
@@ -428,7 +428,7 @@ export function TrayQuotaSection() {
   );
 }
 
-function SystemSection() {
+function SystemSection({ onOpenOnboarding }: { onOpenOnboarding?: () => void }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -460,7 +460,12 @@ function SystemSection() {
       <Note>
         {L("TokPulse (脉刻) · MIT License。数据采集引擎基于开源项目 cclank/tokei 构建。")}
       </Note>
-      <div style={{ display: "flex", gap: 10 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        {onOpenOnboarding && (
+          <button type="button" className="st-action" onClick={onOpenOnboarding} style={{ fontSize: fs(10) }}>
+            {L("重新打开新手引导")}
+          </button>
+        )}
         <button type="button" className="plain" onClick={() => void openExternal(GITHUB_URL)} style={{ fontSize: fs(9.5), color: rgba(Theme.cyan) }}>
           TokPulse GitHub ↗
         </button>
@@ -486,10 +491,12 @@ export default function SettingsPage({
   onClose,
   tab,
   onTabChange,
+  onOpenOnboarding,
 }: {
   onClose?: () => void;
   tab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
+  onOpenOnboarding?: () => void;
 }) {
   usePrefsVersion();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -566,7 +573,7 @@ export default function SettingsPage({
           <>
             <UpdateSection />
             <DiagnosticsSection />
-            <SystemSection />
+            <SystemSection onOpenOnboarding={onOpenOnboarding} />
           </>
         )}
       </div>

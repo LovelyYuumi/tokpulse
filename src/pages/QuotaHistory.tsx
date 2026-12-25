@@ -4,7 +4,9 @@ import { Picker } from "../ui/Picker";
 import { useEffect, useMemo, useState } from "react";
 import { isChinese, L } from "../lib/i18n";
 import { usePref, usePrefsVersion } from "../lib/prefs";
-import { quotaHistoryPointsSince, useQuotaHistory, type QuotaHistoryPoint } from "../lib/quotaHistory";
+import { maskAccountLabel, privacyMaskEnabled } from "../lib/privacyMask";
+import { accountHistory, historyAccountID, historyAccountIDs, quotaHistoryPointsSince, useQuotaHistory, type QuotaHistoryPoint } from "../lib/quotaHistory";
+import type { ProviderQuotaStat } from "../cards/providerQuota";
 import { useUsageStore } from "../lib/store";
 import { Card, HStack, VStack } from "../ui/kit";
 import { fs, T } from "../ui/theme";
@@ -108,7 +110,17 @@ function Controls({
   );
 }
 
-function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; span: QuotaHistorySpan; points: QuotaHistoryPoint[] }) {
+function QuotaCurveSection({ tool, span, points: allPoints }: { tool: QuotaHistoryTool; span: QuotaHistorySpan; points: QuotaHistoryPoint[] }) {
+  const { usage } = useUsageStore();
+  const quota = usage?.antigravity as ProviderQuotaStat | undefined;
+  const accounts = useMemo(() => quota?.accounts ?? (quota?.account_id ? [quota] : []), [quota]);
+  const ids = useMemo(() => (tool === "Antigravity" ? historyAccountIDs(allPoints) : []), [tool, allPoints]);
+  const [selectedAccount, setSelectedAccount] = useState<string>("");
+  const account = ids.includes(selectedAccount) ? selectedAccount : (ids[0] ?? "");
+  const points = useMemo(
+    () => (tool === "Antigravity" && ids.length > 1 ? accountHistory(allPoints, account) : allPoints),
+    [tool, allPoints, ids.length, account],
+  );
   const [antigravityWindow, setAntigravityWindow] = useState(ANTIGRAVITY_WINDOWS[0].title);
   const selectedWindow = tool === "Antigravity" ? antigravityWindow : undefined;
   const now = Date.now() / 1000;
@@ -127,8 +139,25 @@ function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; spa
       <Card tint={toolTint(tool)}>
         <VStack gap={12}>
           {tool === "Antigravity" && (
-            <Picker label="Antigravity" className="quota-window-picker" value={antigravityWindow} onChange={setAntigravityWindow}
-              options={ANTIGRAVITY_WINDOWS.map(window => ({ value: window.title, label: L(window.title) }))} />
+            <HStack gap={8} style={{ flexWrap: "wrap" }}>
+              {ids.length > 1 && (
+                <Picker
+                  label={L("切换账号")}
+                  className="quota-window-picker"
+                  value={account}
+                  onChange={setSelectedAccount}
+                  options={ids.map((id) => {
+                    const raw = accounts.find((item) => historyAccountID(item) === id)?.account ?? id.slice(0, 8);
+                    return {
+                      value: id,
+                      label: id ? maskAccountLabel(raw, privacyMaskEnabled()) : L("未归属"),
+                    };
+                  })}
+                />
+              )}
+              <Picker label="Antigravity" className="quota-window-picker" value={antigravityWindow} onChange={setAntigravityWindow}
+                options={ANTIGRAVITY_WINDOWS.map(window => ({ value: window.title, label: L(window.title) }))} />
+            </HStack>
           )}
           <QuotaSummary projection={projection} tool={tool} />
           {projection.lineData.length === 0 ? (
@@ -165,8 +194,22 @@ function QuotaCurveSection({ tool, span, points }: { tool: QuotaHistoryTool; spa
 export default function QuotaHistoryPage() {
   const prefsVersion = usePrefsVersion();
   // 每次刷新后重渲染一次，让横轴的「现在」跟着走
-  useUsageStore();
+  const quota = useUsageStore().usage?.antigravity as ProviderQuotaStat | undefined;
   const detail = useQuotaDetail();
+  const mixed = Boolean(quota?.mixed_since || (quota?.accounts?.length ?? 0) > 1);
+  const visibleDetail = useMemo(
+    () =>
+      !mixed || !detail.payload
+        ? detail
+        : {
+            ...detail,
+            payload: {
+              ...detail.payload,
+              cycles: detail.payload.cycles.filter((cycle) => cycle.tool !== "antigravity" || !cycle.current),
+            },
+          },
+    [mixed, detail],
+  );
   const points = useQuotaHistory();
   const [pickedTool, setPickedTool] = usePref<QuotaHistoryTool | null>(QUOTA_HISTORY_TOOL_KEY, null);
   const [span, setSpan] = useState<QuotaHistorySpan>(24);
@@ -198,10 +241,15 @@ export default function QuotaHistoryPage() {
 
   return (
     <VStack gap={13}>
+      {mixed && (
+        <span style={{ color: T.secondary, fontSize: fs(10) }}>
+          {L("Antigravity 周额度按账号记录。本周期的本机 Token 无法区分账号，暂不预测。")}
+        </span>
+      )}
       <ForecastSection />
       <Controls tool={tool} tools={tools} setTool={setPickedTool} span={span} setSpan={setSpan} />
       {showsDailyTokens(span) ? <DailyTokensSection points={recentDaily} /> : <QuotaCurveSection tool={tool} span={span} points={points} />}
-      <CycleSection detail={detail} />
+      <CycleSection detail={visibleDetail} />
       <details className="quota-more">
         <summary>{L("额度数据如何计算？")}</summary>
         {showsDailyTokens(span)

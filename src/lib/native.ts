@@ -117,3 +117,22 @@ export async function fetchPlatformInfo(): Promise<[string, string]> {
   if (ua.includes("mac")) return ["macos", ua.includes("arm") ? "aarch64" : "x86_64"];
   return ["windows", "x86_64"];
 }
+
+export async function saveAnnualPoster(year: number, pngBytes: Uint8Array): Promise<string | null> {
+  if (!inTauri) return null;
+  return (await call<string>("save_annual_poster", { year, pngBytes: Array.from(pngBytes) })) ?? null;
+}
+
+export interface OnboardingStatus {
+  should_show: boolean;
+}
+
+export async function fetchOnboardingStatus(): Promise<OnboardingStatus | null> {
+  if (!inTauri) return null;
+  return (await call<OnboardingStatus>("get_onboarding_status")) ?? null;
+}
+
+export async function completeOnboarding(): Promise<void> {
+  if (!inTauri) return;
+  await call("complete_onboarding");
+}

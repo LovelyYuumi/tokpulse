@@ -19,7 +19,7 @@
 
 ---
 
-[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.3.8 更新说明](releases/v0.3.8.md)
+[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.4.0 更新说明](releases/v0.4.0.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -223,6 +223,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **[v0.3.6](releases/v0.3.6.md)**　菜单栏与速览统一上次额度读数的显示规则，悬停查看采集时间。新增 Windows 一行安装。
 - **[v0.3.7](releases/v0.3.7.md)**　修复 Codex 会话缓存损坏时用量和额度一起消失的问题。速览会提示额度读取失败的原因，网络超时后可更快重试。
 - **[v0.3.8](releases/v0.3.8.md)**　修复 Antigravity 2.42.0 部分环境下无法读取额度的问题。检测到本机服务重启后，下一轮采集即可重新连接。
+- **[v0.4.0](releases/v0.4.0.md)**　同步上游 Tokei v1.0.64 采集与定价引擎，新增首次启动 4 步引导教程、Codex 费率档位卡与月额度、Antigravity 多账号离线快照、OpenCode Go / DevEco Code 支持，以及年度报告工具排行与 PNG 导出。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；
   - 高频核心解析器（Claude / Codex / Gemini）增量迁移至原生 Rust，进一步压缩延迟与 CPU 占用；

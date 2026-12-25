@@ -7,6 +7,7 @@ import { grokBotCard, grokCard } from "./grok";
 import { doubaoWorkCard } from "./doubaowork";
 import { hermesCard } from "./hermes";
 import { openclawCard } from "./openclaw";
+import { opencodeCard } from "./opencode";
 import { cursorCard, devinCard, minimaxCard, sub2apiCard, zaiCard, zedCard } from "./providerQuota";
 import { qodercliCard, qodercliCNCard, qoderIdeCard, qoderworkCard } from "./qoder";
 import { qwenworkCard } from "./qwenwork";
@@ -16,10 +17,10 @@ import {
   copilotCard,
   codebuddyCard,
   deepseekHarnessCard,
+  devecoCard,
   kimicodeCard,
   mimocodeCard,
   musecodeCard,
-  opencodeCard,
   piCard,
   primeAgentCard,
   qwencodeCard,
@@ -47,6 +48,7 @@ export const CARDS: CardSpec[] = [
   hermesCard,
   zcodeCard,
   mimocodeCard,
+  devecoCard,
   openclawCard,
   piCard,
   primeAgentCard,

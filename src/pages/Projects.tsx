@@ -1,13 +1,14 @@
 // 项目足迹（Mac 版 ProjectTrailView）：按最近活跃把用过 AI 工具的项目目录分组列出，
 // 可搜索、置顶；点一行在资源管理器里显示，右键菜单复制路径。数据来自采集脚本 `--projects`。
 import { CircleX, Folder, Search, Star } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { collectJSON, inTauri } from "../lib/collector";
 import * as Fmt from "../lib/fmt";
 import { data, L } from "../lib/i18n";
 import { openExternal } from "../lib/native";
 import { usePref } from "../lib/prefs";
 import { Icon } from "../ui/Icon";
+import { ProgressiveList } from "../ui/ProgressiveList";
 import { TipWrap } from "../ui/Tooltip";
 import { fill, fs, rgba, T, Theme, type RGB } from "../ui/theme";
 
@@ -35,13 +36,14 @@ let trailCache: TrailProject[] | null = null;
 let trailLoadedAt = 0;
 let trailLoading: Promise<TrailProject[]> | null = null;
 
-function fetchProjects(): Promise<TrailProject[]> {
+function fetchProjects(preferCache = false): Promise<TrailProject[]> {
   if (!trailLoading) {
-    trailLoading = collectJSON<TrailProject[]>(["--projects"])
+    const args = preferCache ? ["--projects", "--prefer-cache"] : ["--projects"];
+    trailLoading = collectJSON<TrailProject[]>(args)
       .then((list) => {
         if (!Array.isArray(list)) throw new Error("Invalid project list");
         trailCache = list;
-        trailLoadedAt = Date.now();
+        if (!preferCache) trailLoadedAt = Date.now();
         return list;
       })
       .finally(() => { trailLoading = null; });
@@ -172,6 +174,7 @@ function groupLabel(g: Group): string {
 const TOOL_COLORS: Record<string, RGB> = {
   claude: Theme.claude,
   codex: Theme.codex,
+  gemini: Theme.gemini,
   grok: Theme.grok,
   hermes: Theme.hermes,
   zcode: Theme.zcode,
@@ -183,11 +186,13 @@ const TOOL_COLORS: Record<string, RGB> = {
   codebuddy: Theme.codebuddy,
   deepseek_harness: Theme.deepseekHarness,
   opencode: Theme.opencode,
+  qwencode: Theme.qwencode,
   kimicode: Theme.kimicode,
   musecode: Theme.musecode,
   cmdcode: Theme.cmdcode,
   copilot: Theme.copilot,
   devin: Theme.devin,
+  deveco: Theme.deveco,
   minimax: Theme.minimax,
 };
 
@@ -485,15 +490,41 @@ export default function ProjectsPage() {
   const [pinnedRaw, setPinnedRaw] = usePref<string>("pinnedProjects", "");
 
   const pinned = useMemo(() => new Set(pinnedRaw.split("\n").filter(Boolean)), [pinnedRaw]);
+  const aliveRef = useRef(true);
 
-  const loadData = useCallback(() => {
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const loadData = useCallback((preferCache = false) => {
     setLoading(true);
     setFailed(false);
-    void fetchProjects().then(setProjects).catch(() => setFailed(true)).finally(() => setLoading(false));
+    void fetchProjects(preferCache)
+      .then((list) => {
+        if (!aliveRef.current) return;
+        setProjects(list);
+        if (preferCache) {
+          void fetchProjects(false)
+            .then((fresh) => {
+              if (aliveRef.current) setProjects(fresh);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (aliveRef.current) setFailed(true);
+      })
+      .finally(() => {
+        if (aliveRef.current) setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
-    if (trailCache === null || Date.now() - trailLoadedAt >= 60_000) loadData();
+    if (trailCache === null) loadData(true);
+    else if (Date.now() - trailLoadedAt >= 60_000) loadData(false);
     void resolveHome().then(setHome);
   }, [loadData]);
 
@@ -534,6 +565,18 @@ export default function ProjectsPage() {
     return first || "?";
   }, [list]);
 
+  const flatItems = useMemo(() => {
+    type FlatItem = { kind: "header"; group: Group } | { kind: "row"; project: TrailProject };
+    const out: FlatItem[] = [];
+    for (const g of GROUPS) {
+      const items = grouped.get(g);
+      if (!items?.length) continue;
+      out.push({ kind: "header", group: g });
+      for (const project of items) out.push({ kind: "row", project });
+    }
+    return out;
+  }, [grouped]);
+
   const closeMenu = useCallback(() => setMenu(null), []);
 
   return (
@@ -548,14 +591,14 @@ export default function ProjectsPage() {
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <SearchBar query={query} setQuery={setQuery} />
         <TipWrap text={L("刷新")}>
-          <button className="circle-button" aria-label={L("刷新")} disabled={loading} aria-busy={loading} onClick={loadData} style={{ color: T.tertiary }}>
+          <button className="circle-button" aria-label={L("刷新")} disabled={loading} aria-busy={loading} onClick={() => loadData(false)} style={{ color: T.tertiary }}>
             <Icon name="arrow.clockwise" size={fs(10)} strokeWidth={2.2} />
           </button>
         </TipWrap>
       </div>
       {failed && <div className="page-loading" role="status">
         {projects ? L("刷新失败，仍在显示上次数据。") : L("加载失败")}
-        <button className="pulse-hud-btn" onClick={loadData}>{L("立即刷新")}</button>
+        <button className="pulse-hud-btn" onClick={() => loadData(false)}>{L("立即刷新")}</button>
       </div>}
       {projects === null && loading && (
         <div style={{ height: 120, display: "grid", placeItems: "center" }}>
@@ -566,28 +609,27 @@ export default function ProjectsPage() {
         <div style={{ height: 80, display: "grid", placeItems: "center", fontSize: fs(11), color: T.tertiary }} role="status">{list.length ? L("无匹配项目") : L("暂无项目记录。在项目目录使用编程助手后，点击刷新。")}</div>
       ) : (
         <>
-          {GROUPS.map((g) => {
-            const items = grouped.get(g);
-            if (!items?.length) return null;
-            return (
-              <div key={g} style={{ display: "contents" }}>
-                <SectionHeader title={groupLabel(g)} dormant={g === "dormant"} />
-                {items.map((p) => (
-                  <ProjectRow
-                    key={p.path}
-                    p={p}
-                    home={home}
-                    pinned={pinned.has(p.path)}
-                    onTogglePin={() => togglePin(p.path)}
-                    onMenu={(event) => {
-                      event.preventDefault();
-                      setMenu({ x: event.clientX, y: event.clientY, path: p.path });
-                    }}
-                  />
-                ))}
-              </div>
-            );
-          })}
+          <ProgressiveList
+            items={flatItems}
+            initiallyAll={Boolean(query.trim())}
+            renderItem={(item) =>
+              item.kind === "header" ? (
+                <SectionHeader key={`h:${item.group}`} title={groupLabel(item.group)} dormant={item.group === "dormant"} />
+              ) : (
+                <ProjectRow
+                  key={item.project.path}
+                  p={item.project}
+                  home={home}
+                  pinned={pinned.has(item.project.path)}
+                  onTogglePin={() => togglePin(item.project.path)}
+                  onMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ x: event.clientX, y: event.clientY, path: item.project.path });
+                  }}
+                />
+              )
+            }
+          />
           <div style={{ fontSize: fs(9), color: T.tertiary, textAlign: "center", paddingTop: 4 }}>
             {L("共 %@ 个项目 · 最远 %@", list.length, earliest)}
           </div>

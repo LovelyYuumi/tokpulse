@@ -28,6 +28,7 @@ export interface QuotaHistoryPoint extends QuotaWindowHistory {
   codexWeekRemaining?: number;
   claudeActivity: QuotaModelActivity[];
   codexActivity: QuotaModelActivity[];
+  antigravityAccountID?: string;
   antigravityRemaining?: Record<string, number>;
 }
 
@@ -38,6 +39,7 @@ export interface QuotaCapture extends QuotaWindowHistory {
   codexWeekRemaining?: number;
   claudeModelTotals: Map<string, number>;
   codexModelTotals: Map<string, number>;
+  antigravityAccountID?: string;
   antigravityRemaining?: Record<string, number>;
 }
 
@@ -125,6 +127,7 @@ function decodePoint(value: unknown): QuotaHistoryPoint | null {
     codexWeekRemaining: finite(value.codexWeekRemaining),
     claudeActivity: decodeActivity(value.claudeActivity),
     codexActivity: decodeActivity(value.codexActivity),
+    antigravityAccountID: typeof value.antigravityAccountID === "string" ? value.antigravityAccountID : undefined,
     antigravityRemaining: decodeWindows(value.antigravityRemaining),
   };
 }
@@ -182,6 +185,7 @@ function encodeState(state: QuotaHistoryState): string {
       codexWeekRemaining: point.codexWeekRemaining,
       claudeActivity: encodeActivity(point.claudeActivity),
       codexActivity: encodeActivity(point.codexActivity),
+      antigravityAccountID: point.antigravityAccountID,
       antigravityRemaining: point.antigravityRemaining,
     })),
     lastClaudeModelTotals: encodeTotals(state.lastClaudeModelTotals),
@@ -304,6 +308,7 @@ function merge(existing: QuotaHistoryPoint, incoming: QuotaHistoryPoint): QuotaH
     codexWeekRemaining: incoming.codexWeekRemaining ?? existing.codexWeekRemaining,
     claudeActivity: mergeActivity(existing.claudeActivity, incoming.claudeActivity),
     codexActivity: mergeActivity(existing.codexActivity, incoming.codexActivity),
+    antigravityAccountID: incoming.antigravityAccountID ?? existing.antigravityAccountID,
     antigravityRemaining: decodeWindows({ ...existing.antigravityRemaining, ...incoming.antigravityRemaining }),
   };
 }
@@ -321,6 +326,7 @@ function samePoint(a: QuotaHistoryPoint, b: QuotaHistoryPoint): boolean {
     a.claudeWeekRemaining === b.claudeWeekRemaining &&
     a.claudeFableWeekRemaining === b.claudeFableWeekRemaining &&
     a.codexWeekRemaining === b.codexWeekRemaining &&
+    a.antigravityAccountID === b.antigravityAccountID &&
     JSON.stringify(a.antigravityRemaining) === JSON.stringify(b.antigravityRemaining) &&
     sameActivity(a.claudeActivity, b.claudeActivity) &&
     sameActivity(a.codexActivity, b.codexActivity)
@@ -365,6 +371,7 @@ function record(current: QuotaHistoryState, capture: QuotaCapture, date: Date): 
     codexWeekRemaining: normalized(capture.codexWeekRemaining),
     claudeActivity,
     codexActivity,
+    antigravityAccountID: capture.antigravityAccountID,
     antigravityRemaining: decodeWindows(capture.antigravityRemaining),
   };
   return appendPoint(current, incoming) || changed || nextClaude.changed || nextCodex.changed;
@@ -428,8 +435,12 @@ function antigravityCapture(quota: ProviderQuotaStat | undefined, now: number) {
       else other[key] = 100 - used;
     }
   }
-  return { antigravityRemaining: decodeWindows(weekly), otherRemaining: decodeWindows(other),
-    quotaResets: decodeWindows(resets, Infinity) };
+  return {
+    antigravityAccountID: quota?.account_id,
+    antigravityRemaining: decodeWindows(weekly),
+    otherRemaining: decodeWindows(other),
+    quotaResets: decodeWindows(resets, Infinity),
+  };
 }
 
 export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCapture {
@@ -468,6 +479,7 @@ export function quotaCapture(usage: Usage, now = Date.now() / 1000): QuotaCaptur
     codexWeekRemaining: remaining(codex?.pw, codex?.pw_stale || expiredObservation(quotaObservedAt(usage, "codex"), now * 1000), codex?.rw, now),
     claudeModelTotals,
     codexModelTotals,
+    antigravityAccountID: ag.antigravityAccountID,
     antigravityRemaining: ag.antigravityRemaining,
   };
 }
@@ -524,6 +536,24 @@ export async function loadQuotaHistory(): Promise<QuotaHistoryPoint[]> {
 /** 当前内存里的全部点（还没读文件时为空）。 */
 export function quotaHistoryPoints(): QuotaHistoryPoint[] {
   return published;
+}
+
+export function historyAccountID(quota: ProviderQuotaStat | undefined): string {
+  return quota?.account_id ?? "";
+}
+
+export function historyAccountIDs(points: QuotaHistoryPoint[]): string[] {
+  const ids = new Set<string>();
+  for (const point of points) {
+    if (point.antigravityRemaining && Object.keys(point.antigravityRemaining).length > 0) {
+      ids.add(point.antigravityAccountID ?? "");
+    }
+  }
+  return [...ids].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+}
+
+export function accountHistory(points: QuotaHistoryPoint[], accountId: string): QuotaHistoryPoint[] {
+  return points.filter((point) => (point.antigravityAccountID ?? "") === accountId);
 }
 
 /** QuotaHistoryStore.points(since:)：since 为 Unix 秒。 */

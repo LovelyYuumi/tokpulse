@@ -300,6 +300,8 @@ export function QuotaRow({
   reset,
   tint,
   stale = false,
+  belowOne = false,
+  dimWhenStale = true,
 }: {
   title: string;
   pct: number;
@@ -307,13 +309,17 @@ export function QuotaRow({
   reset?: number | null;
   tint: RGB;
   stale?: boolean;
+  belowOne?: boolean;
+  dimWhenStale?: boolean;
 }) {
   const compact = useContext(CompactQuotaReading);
   const resetSince = quotaResetElapsed(reset, compact?.nowMs ?? Date.now());
   const previous = stale || resetSince || Boolean(compact?.previousReading);
+  const dim = dimWhenStale && previous;
   const health = classifyHealth(pct, previous, compact?.threshold ?? hudAlertThreshold());
   const signal = health === "critical" ? "var(--status-critical)" : health === "warn" ? "var(--status-warn)" : null;
   const elapsedLabel = compact ? L("额度数据已过期") : L("已重置");
+  const pctText = belowOne && pct > 0 && pct < 1 ? "<1%" : remainingLabel(pct);
   const help = resetSince
     ? compact
       ? L("预计重置时间 %@ 已过，尚无新读数", Fmt.reset(reset))
@@ -325,7 +331,7 @@ export function QuotaRow({
         : "";
   return (
     <TipWrap text={help || undefined}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, opacity: previous ? 0.65 : 1 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, opacity: dim ? 0.65 : 1 }}>
         <HStack gap={6} style={compact ? { flexWrap: "wrap" } : undefined}>
         <span style={{ fontSize: fs(11), color: T.secondary, whiteSpace: compact ? undefined : "nowrap" }}>{title}</span>
         {detail && <span style={{ fontSize: fs(10), fontFamily: MONO, color: T.tertiary }}>{detail}</span>}
@@ -340,10 +346,10 @@ export function QuotaRow({
                 fontWeight: 600,
                 fontFamily: MONO,
                 fontVariantNumeric: "tabular-nums",
-                color: signal ?? (previous ? T.tertiary : T.primary),
+                color: signal ?? (dim ? T.tertiary : T.primary),
               }}
             >
-              {remainingLabel(pct)}
+              {pctText}
             </span>
             {reset != null && (
               <span style={{ fontSize: fs(9.5), fontFamily: MONO, color: T.tertiary, whiteSpace: "nowrap" }}>

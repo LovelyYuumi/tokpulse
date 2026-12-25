@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import type { ProviderQuotaStat } from "../../cards/providerQuota";
 import { call, inTauri } from "../../lib/collector";
 import { L } from "../../lib/i18n";
 import { updateTokeiConfig } from "../../lib/native";
 import { getPref, setPref, usePrefsVersion } from "../../lib/prefs";
-import { useUsageStore } from "../../lib/store";
-import { ThinDivider } from "../../ui/kit";
+import { maskAccountLabel, privacyMaskEnabled } from "../../lib/privacyMask";
+import { useRefreshUsage, useUsageStore } from "../../lib/store";
+import { HStack, Spacer, ThinDivider } from "../../ui/kit";
+import { fs, T } from "../../ui/theme";
 import { PRIVACY_CONFIG_KEYS } from "./collectorConfig";
 import { ActionButton, Note, SettingsSection, ToggleRow } from "./controls";
 
@@ -17,10 +20,83 @@ function authorizationText(status: string): string {
   return L("未授权，或 Grok Bot 尚未登录");
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function AntigravityOfflineAccounts() {
+  const { usage, refresh } = useUsageStore();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const quota = usage?.antigravity as ProviderQuotaStat | undefined;
+  const saved = quota?.other_accounts ?? [];
+
+  const runAction = async (args: string[], doneMsg: string) => {
+    if (busy || !inTauri) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await call("run_collector", { args });
+      setNotice(doneMsg);
+      refresh();
+    } catch {
+      setNotice(L("操作失败，请稍后重试"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeAccount = async (account: string) => {
+    const normalized = account.trim().toLowerCase();
+    if (!normalized) return;
+    try {
+      const digest = await sha256Hex(normalized);
+      await runAction(["--remove-antigravity-account", digest], L("已移除该账号快照"));
+    } catch {
+      setNotice(L("操作失败，请稍后重试"));
+    }
+  };
+
+  return (
+    <>
+      {saved.map((item, idx) => {
+        const account = item.account?.trim() ?? "";
+        const label = account ? maskAccountLabel(account, privacyMaskEnabled()) : L("已保存账号 %@", idx + 1);
+        return (
+          <HStack key={account || idx} gap={8} style={{ fontSize: fs(10), color: T.secondary }}>
+            <span className="privacy-sensitive" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+            <Spacer />
+            {account && (
+              <ActionButton
+                icon="trash"
+                title={L("移除")}
+                disabled={busy || !inTauri}
+                onClick={() => void removeAccount(account)}
+              />
+            )}
+          </HStack>
+        );
+      })}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <ActionButton
+          icon="trash"
+          title={L("清除离线快照")}
+          disabled={busy || !inTauri}
+          onClick={() => void runAction(["--clear-antigravity-history"], L("已清除离线快照"))}
+        />
+        {notice && <Note>{notice}</Note>}
+      </div>
+    </>
+  );
+}
+
 export function PrivacySection() {
-  const { refresh } = useUsageStore();
+  const refresh = useRefreshUsage();
   usePrefsVersion();
   const enabled = getPref("grokBotQuotaEnabled", false);
+  const agHistoryEnabled = getPref("antigravityHistoryEnabled", false);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [authorizing, setAuthorizing] = useState(false);
@@ -121,6 +197,13 @@ export function PrivacySection() {
       <ThinDivider />
       {row(L("千问办公额度查询"), "qwenWorkQuotaEnabled")}
       <Note>{L("默认关闭。开启后，TokPulse 仅连接千问办公桌面端在本机 127.0.0.1 提供的受保护接口；需保持千问办公已登录并运行。")}</Note>
+      <ThinDivider />
+      {row(L("OpenCode Go / Go Plus 额度查询"), "openCodeGoQuotaEnabled")}
+      <Note>{L("开启后自动使用 OpenCode 的登录态或已配置的 Go 密钥查询额度。")}</Note>
+      <ThinDivider />
+      {row(L("Antigravity 多账号离线快照"), "antigravityHistoryEnabled")}
+      <Note>{L("默认关闭。开启后会在本机加密权限目录保留已登录 Antigravity 账号的最近额度快照，便于切换账号后继续查看余量与到点恢复提醒。可随时移除单个账号或清空快照。")}</Note>
+      {agHistoryEnabled && <AntigravityOfflineAccounts />}
       {error && <Note>{error}</Note>}
     </SettingsSection>
   );
