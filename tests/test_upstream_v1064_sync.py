@@ -88,3 +88,145 @@ class UpstreamV1064IntegrationTests(unittest.TestCase):
         self.assertIn("wrapped", result)
         self.assertIn("wrapped_years", result)
         self.assertIn("story", result)
+
+    def test_sqlite_open_readonly_closes_connection_on_database_error(self):
+        class _FakeConn:
+            def __init__(self, exc):
+                self._exc = exc
+                self.closed = False
+
+            def execute(self, _sql):
+                raise self._exc
+
+            def close(self):
+                self.closed = True
+
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "corrupt.db"
+            db_path.write_bytes(b"broken")
+
+            class _FakeSqliteDirect:
+                OperationalError = sqlite3.OperationalError
+                DatabaseError = sqlite3.DatabaseError
+                conns = []
+
+                @classmethod
+                def connect(cls, *_a, **_kw):
+                    c = _FakeConn(sqlite3.DatabaseError("file is not a database"))
+                    cls.conns.append(c)
+                    return c
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                self.mod._sqlite_open_readonly(str(db_path), module=_FakeSqliteDirect)
+            self.assertEqual(len(_FakeSqliteDirect.conns), 1)
+            self.assertTrue(_FakeSqliteDirect.conns[0].closed)
+
+            class _FakeSqliteFallback:
+                OperationalError = sqlite3.OperationalError
+                DatabaseError = sqlite3.DatabaseError
+                conns = []
+
+                @classmethod
+                def connect(cls, dsn, *_a, **_kw):
+                    exc = (
+                        sqlite3.DatabaseError("still corrupt")
+                        if "immutable=1" in dsn
+                        else sqlite3.OperationalError("wal locked")
+                    )
+                    c = _FakeConn(exc)
+                    cls.conns.append(c)
+                    return c
+
+            with self.assertRaises(sqlite3.DatabaseError):
+                self.mod._sqlite_open_readonly(str(db_path), module=_FakeSqliteFallback)
+            self.assertEqual(len(_FakeSqliteFallback.conns), 2)
+            self.assertTrue(all(c.closed for c in _FakeSqliteFallback.conns))
+
+    def test_antigravity_ledger_flush_removes_repriced_legacy_sources(self):
+        with tempfile.TemporaryDirectory() as td:
+            ledger_path = Path(td) / "ledger.json"
+            legacy_sid = "a" * 64
+            combined_sid = self.mod._ANTIGRAVITY_LEDGER_SOURCE_ID
+            day_key = "2026-12-24"
+            disk_legacy = {
+                "in": 1000, "out": 100, "cached": 500, "thoughts": 10,
+                "cost": 1.0, "_role_pricing_version": 1, "models": {},
+            }
+            memo_legacy = dict(disk_legacy, cost=1.2, _role_pricing_version=2)
+            combined_day = {
+                "in": 1000, "out": 100, "cached": 500, "thoughts": 10,
+                "cost": 1.2, "_role_pricing_version": 2, "models": {},
+            }
+            ledger_path.write_text(json.dumps({
+                "v": 2,
+                "tools": {
+                    "gemini": {
+                        day_key: {
+                            **disk_legacy,
+                            "_sources": {legacy_sid: disk_legacy},
+                        }
+                    }
+                },
+            }), encoding="utf-8")
+
+            saved_cache = {
+                "data": {
+                    "v": 2,
+                    "tools": {
+                        "gemini": {
+                            day_key: {
+                                **combined_day,
+                                "_sources": {combined_sid: combined_day},
+                            }
+                        }
+                    },
+                },
+                "dirty": True,
+                "urgent": True,
+                "ag_replaced": {day_key: {legacy_sid: memo_legacy}},
+            }
+            with patch.object(self.mod, "_LEDGER_FILE", str(ledger_path)), \
+                 patch.object(self.mod, "_LEDGER_CACHE", saved_cache):
+                self.mod.ledger_flush()
+
+            reloaded = json.loads(ledger_path.read_text(encoding="utf-8"))
+            day = reloaded["tools"]["gemini"][day_key]
+            self.assertEqual(list(day["_sources"].keys()), [combined_sid])
+            self.assertEqual(day["in"], 1000)
+
+    def test_scan_gemini_marks_db_uuid_sessions_as_antigravity_origin(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "11111111-2222-3333-4444-555555555555.db"
+            db_path.touch()
+            bounds = self.mod.range_bounds()
+            stamp = int(bounds["today"].timestamp()) + 3600
+            iso = self.mod.datetime.fromtimestamp(stamp).astimezone().isoformat()
+            sid = "11111111-2222-3333-4444-555555555555"
+            entry = {
+                "sid": sid,
+                "rank": 3,
+                "updated": iso,
+                "mtime": stamp * 1_000_000_000,
+                "v": self.mod._GEMINI_PARSE_VERSION,
+                "sig": self.mod._sqlite_signature(str(db_path)),
+                "db_identity_checked": True,
+                "response_id_checked": True,
+                "events": [{
+                    "id": f"{sid}:0:0",
+                    "timestamp": iso,
+                    "model": "gemini-4-carbon",
+                    "tokens": {"input": 100, "output": 10, "cached": 50, "thoughts": 5},
+                }],
+            }
+            cache = {"gemini": {str(db_path): entry}}
+            retained = {"e1": [stamp, "gemini-4-carbon", 100, 10, 50, 5]}
+            with patch.object(self.mod, "_gemini_session_files", return_value=[str(db_path)]), \
+                 patch.object(self.mod, "_gemini_profile_roots", return_value={}), \
+                 patch.object(self.mod, "_reprice_antigravity_ledger"), \
+                 patch.object(self.mod, "_remember_antigravity_quota_usage", return_value=retained), \
+                 patch.object(self.mod, "_antigravity_migrate_days"), \
+                 patch.object(self.mod, "ledger_touch"), \
+                 patch.object(self.mod, "ledger_reconcile", return_value={}), \
+                 patch.object(self.mod, "_load_ledger", return_value={"tools": {}}):
+                res = self.mod.scan_gemini(bounds, cache)
+            self.assertEqual(res["ranges"]["today"]["origins"], {"antigravity"})

@@ -19,7 +19,7 @@
 
 ---
 
-[One-line macOS install](#one-line-macos-install) · [One-line Windows install](#one-line-windows-install) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.4.0 release notes](releases/v0.4.0.md)
+[One-line macOS install](#one-line-macos-install) · [One-line Windows install](#one-line-windows-install) · [Download the latest release](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.4.1 release notes](releases/v0.4.1.md)
 
 TokPulse shows remaining quotas, reset times and token usage for your AI coding tools. Press `⌘P` on macOS or `Ctrl+P` on Windows for a quick check. Keep the floating capsule on your desktop for ongoing monitoring, or open the main window to review usage and costs.
 
@@ -221,6 +221,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust unit test
 - **[v0.3.7](releases/v0.3.7.md)**  Codex quota checks continue if a session cache fails. At a glance explains missing readings and allows faster retries after a network timeout.
 - **[v0.3.8](releases/v0.3.8.md)**  Restores quota readings on affected Antigravity 2.42.0 installations. TokPulse can reconnect on the next scan after detecting a local service restart.
 - **[v0.4.0](releases/v0.4.0.md)**  Syncs upstream Tokei v1.0.64 collector and pricing engine, and adds a 4-step first-launch onboarding wizard, Codex Service Tier rate cards and monthly quotas, Antigravity multi-account offline snapshots, OpenCode Go / DevEco Code cards, and Annual Report rankings with PNG export.
+- **[v0.4.1](releases/v0.4.1.md)**  Fixes leaked SQLite handles on Windows, prevents double-counted Antigravity ledger totals during pricing-version migration, and restores accurate `antigravity` origin labels for UUID sessions.
 - **Future directions**
   - macOS Developer ID code signing & notarization;
   - Incremental Rust migration for high-frequency log parsers (Claude / Codex / Gemini);

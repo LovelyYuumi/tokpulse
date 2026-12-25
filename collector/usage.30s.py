@@ -2044,11 +2044,23 @@ def ledger_flush():
         # Apply only the proven replacements. Another collector may have written
         # CLI sessions or new days since the migration read the ledger.
         for dk, removed in _LEDGER_CACHE.get("ag_replaced", {}).items():
-            disk = fresh.get("tools", {}).get("gemini", {}).get(dk, {})
-            sources = disk.get("_sources", {})
+            disk = fresh.get("tools", {}).get("gemini", {}).get(dk)
+            if not isinstance(disk, dict):
+                continue
+            sources = disk.get("_sources")
+            if not isinstance(sources, dict):
+                continue
+            popped = False
             for source, snapshot in removed.items():
-                if sources.get(source) == snapshot:
+                disk_row = sources.get(source)
+                if disk_row is not None and (
+                    disk_row == snapshot
+                    or _ledger_token_sum(disk_row, "gemini") <= _ledger_token_sum(snapshot, "gemini")
+                ):
                     sources.pop(source, None)
+                    popped = True
+            if popped:
+                fresh["tools"]["gemini"][dk] = _ledger_merge_sources({}, sources, "gemini")
             fresh["gemini_antigravity_dedup_schema"] = _ANTIGRAVITY_DEDUP_LEDGER_SCHEMA
         for schema_key, schema_tool in _ledger_schema_keys():
             memo_schema = int(memo.get(schema_key, 0) or 0)
@@ -2738,11 +2750,15 @@ def _sqlite_open_readonly(path, timeout=5.0, module=None):
     侧车仍存在且非空时保持普通只读连接——immutable 会忽略 WAL，读到旧数据。
     """
     module = module or sqlite3
+    conn = None
     try:
         conn = module.connect(_sqlite_ro_uri(path), uri=True, timeout=timeout)
         conn.execute("SELECT 1")
         return conn
     except module.OperationalError:
+        if conn is not None:
+            conn.close()
+            conn = None
         try:
             has_pending_wal = os.path.getsize(str(path) + "-wal") > 0
         except OSError:
@@ -2750,8 +2766,16 @@ def _sqlite_open_readonly(path, timeout=5.0, module=None):
         if has_pending_wal:
             raise
         conn = module.connect(_sqlite_ro_uri(path) + "&immutable=1", uri=True, timeout=timeout)
-        conn.execute("SELECT 1")
+        try:
+            conn.execute("SELECT 1")
+        except BaseException:
+            conn.close()
+            raise
         return conn
+    except BaseException:
+        if conn is not None:
+            conn.close()
+        raise
 
 
 def _sqlite_signature(path):
@@ -8738,7 +8762,7 @@ def scan_gemini(bounds, cache):
         for key in classify_date(d, bounds):
             B[key]["sessions"].update(sids)
             B[key].setdefault("origins", set()).update(
-                "antigravity" if str(sid).endswith(".db") else "cli" for sid in sids
+                "antigravity" if sid in db_sessions or str(sid).endswith(".db") else "cli" for sid in sids
             )
 
     days = {}
@@ -21493,40 +21517,42 @@ def _scan_copilot_db(path):
     try:
         import sqlite3
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        cur = conn.cursor()
-        cur.execute("""SELECT e.session_id, e.model, e.input_tokens, e.output_tokens,
-                              e.cache_read_tokens, e.cache_write_tokens, e.reasoning_tokens,
-                              e.created_at, s.cwd
-                       FROM assistant_usage_events e
-                       LEFT JOIN sessions s ON s.id = e.session_id""")
-        for row in cur.fetchall():
-            sess, model, inp, out, cr, cw, reason, created_at, cwd = row
-            dt = _copilot_datetime(created_at)
-            if dt is None:
-                continue
-            day_key = dt.date().isoformat()
-            day = days.setdefault(day_key, _empty_token_day())
-            i = _copilot_number(inp)
-            o, r = _copilot_output_tokens(out, reason)
-            c = _copilot_number(cr); w = _copilot_number(cw)
-            _copilot_reported(day, i, c, w)
-            _add_token_usage(day, out=o, reason=r, model=model)
-            if isinstance(sess, str) and sess:
-                if sess not in day.setdefault("sessions", []):
-                    day["sessions"].append(sess)
-            if isinstance(cwd, str) and cwd:
-                project = day.setdefault("projects", {}).setdefault(cwd, {
-                    "tokens": 0, "cost": 0.0, "models": {}, "sessions": []})
-                project["tokens"] += o + r
-                if model:
-                    project["models"][model] = project["models"].get(model, 0) + o + r
-                if isinstance(sess, str) and sess and sess not in project["sessions"]:
-                    project["sessions"].append(sess)
-            if sid is None and isinstance(sess, str):
-                sid = sess
-            if proj is None and isinstance(cwd, str) and cwd:
-                proj = cwd
-        conn.close()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT e.session_id, e.model, e.input_tokens, e.output_tokens,
+                                  e.cache_read_tokens, e.cache_write_tokens, e.reasoning_tokens,
+                                  e.created_at, s.cwd
+                           FROM assistant_usage_events e
+                           LEFT JOIN sessions s ON s.id = e.session_id""")
+            for row in cur.fetchall():
+                sess, model, inp, out, cr, cw, reason, created_at, cwd = row
+                dt = _copilot_datetime(created_at)
+                if dt is None:
+                    continue
+                day_key = dt.date().isoformat()
+                day = days.setdefault(day_key, _empty_token_day())
+                i = _copilot_number(inp)
+                o, r = _copilot_output_tokens(out, reason)
+                c = _copilot_number(cr); w = _copilot_number(cw)
+                _copilot_reported(day, i, c, w)
+                _add_token_usage(day, out=o, reason=r, model=model)
+                if isinstance(sess, str) and sess:
+                    if sess not in day.setdefault("sessions", []):
+                        day["sessions"].append(sess)
+                if isinstance(cwd, str) and cwd:
+                    project = day.setdefault("projects", {}).setdefault(cwd, {
+                        "tokens": 0, "cost": 0.0, "models": {}, "sessions": []})
+                    project["tokens"] += o + r
+                    if model:
+                        project["models"][model] = project["models"].get(model, 0) + o + r
+                    if isinstance(sess, str) and sess and sess not in project["sessions"]:
+                        project["sessions"].append(sess)
+                if sid is None and isinstance(sess, str):
+                    sid = sess
+                if proj is None and isinstance(cwd, str) and cwd:
+                    proj = cwd
+        finally:
+            conn.close()
     except Exception:
         pass
     return days, sid, proj

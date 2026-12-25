@@ -95,6 +95,8 @@ class QuotaCycleTests(unittest.TestCase):
         mod = self.mod
         for age, context in [(16, mod._detail_context()), (1, ("different",))]:
             with patch.object(mod, "_detail_snapshot", (time.monotonic() - age, context, {}, {})), \
+                 patch.object(mod, "_recent_quota_detail_payload", return_value=None), \
+                 patch.object(mod, "_read_scan_view", return_value={}), \
                  patch.object(mod, "_load_scan_cache", return_value={}), \
                  patch.object(mod, "compute", return_value={"new": True}) as scan:
                 self.assertEqual(mod._quota_detail_inputs(), ({"new": True}, {}))
