@@ -140,3 +140,38 @@ test("annualYoYDelta compares against previous full year or to-date baseline", (
   assert.equal(annualYoYDelta(0, prev, false), null);
   assert.equal(annualYoYDelta(500, { year: 2025, tokens: 0 }, false), null);
 });
+
+test("quotaPaces tolerates small Antigravity replica jitter during active burn but never forecasts idle ping-pong", () => {
+  const agKey = "gemini:antigravity-gemini-weekly";
+  const agReset = now + 86400;
+  const pt = (minAgo, rem) => ({
+    timestamp: now - minAgo * 60,
+    antigravityRemaining: { "antigravity-gemini-weekly": rem },
+    quotaResets: { [agKey]: agReset },
+    claudeActivity: [],
+    codexActivity: [],
+  });
+  const activeWithBounce = [
+    pt(30, 67.0),
+    pt(20, 65.5),
+    pt(10, 64.0),
+    pt(5, 64.7), // +0.7% replica bounce
+    pt(0, 64.0),
+  ];
+  const activePace = quotaPaces(activeWithBounce, now)[agKey];
+  assert.ok(activePace.perHour != null && Math.abs(activePace.perHour - 6) < 0.01, `expected 6%/h, got ${activePace.perHour}`);
+  const activeForecast = forecastQuota("gemini", { id: "antigravity-gemini-weekly", remainingPct: 64.0, stale: false, reset: agReset }, { [agKey]: activePace }, now);
+  assert.equal(activeForecast.kind, "depletion");
+
+  const idlePingPong = [
+    pt(30, 66.65),
+    pt(25, 65.91),
+    pt(20, 66.65),
+    pt(15, 65.91),
+    pt(10, 66.65),
+    pt(0, 65.91),
+  ];
+  const idlePace = quotaPaces(idlePingPong, now)[agKey];
+  assert.equal(idlePace.perHour, null);
+  assert.equal(forecastQuota("gemini", { id: "antigravity-gemini-weekly", remainingPct: 65.91, stale: false, reset: agReset }, { [agKey]: idlePace }, now).kind, "learning");
+});

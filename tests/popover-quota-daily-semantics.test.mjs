@@ -136,3 +136,32 @@ test("reset boundaries remain isolated per Claude and Antigravity window", () =>
   assert.deepEqual(tools[0].windows.map((w) => w.days[0].consumed), [3, 0]);
   assert.equal(tools[1].windows[0].days[0].consumed, 0);
 });
+
+test("Antigravity replica oscillation never double-counts daily usage, phantom drops, or zero-drop split cycles", async () => {
+  const { dailyConsumption, projectQuotaHistory } = await import("../src/pages/quotaHistory/projection.ts");
+  const rows = [
+    [0, 68.66, previousReset],
+    [10, 65.91, previousReset],
+    [15, 66.65, previousReset], // replica bounce +0.74
+    [20, 65.91, previousReset], // return to low-water: 0 new drop
+    [25, 66.65, previousReset], // replica bounce +0.74
+    [30, 65.91, previousReset], // return to low-water: 0 new drop
+    [35, 100.0, newReset],      // single-point transient glitch cycle (0 consumption)
+    [40, 64.02, previousReset], // genuine new low: -1.89
+  ].map(([min, rem, rst]) => ({
+    timestamp: minute(12, 10, min),
+    antigravityRemaining: { "antigravity-gemini-weekly": rem },
+    quotaResets: { "gemini:antigravity-gemini-weekly": rst },
+    claudeActivity: [],
+    codexActivity: [],
+  }));
+  const [day] = dailyConsumption(rows, "Antigravity");
+  assert.ok(Math.abs(day.consumed - (68.66 - 64.02)) < 0.001, `expected 4.64, got ${day.consumed}`);
+  assert.equal(day.parts, undefined);
+  assert.equal(day.refills, 0);
+
+  const proj = projectQuotaHistory(rows, "Antigravity");
+  assert.equal(proj.dropEvents.length, 2);
+  assert.ok(Math.abs(proj.dropEvents[0].drop - (65.91 - 64.02)) < 0.001);
+  assert.ok(Math.abs(proj.dropEvents[1].drop - (68.66 - 65.91)) < 0.001);
+});

@@ -38,7 +38,7 @@ export function toggleAttention(choice: AttentionChoice, next: string): Attentio
 type Sample = {
   tokens: number;
   usedAt: number;
-  windows: Map<string, { left: number; reset: number | null; changedAt: number }>;
+  windows: Map<string, { left: number; lowWater: number; reset: number | null; changedAt: number }>;
 };
 
 export type Activity = { at: number; tools: Map<string, Sample> };
@@ -59,11 +59,17 @@ export function trackActivity(previous: Activity | null, tools: HudToolEntry[], 
       const sameCycle = prior && (prior.reset === window.reset ||
         (prior.reset != null && window.reset != null && !differentReset(prior.reset, window.reset)));
       let changedAt = sameCycle ? prior.changedAt : 0;
-      if (sameCycle && window.remainingPct < prior.left) {
-        changedAt = at;
-        usedAt = at;
+      let lowWater = window.remainingPct;
+      if (sameCycle) {
+        const refilled = window.remainingPct - prior.left >= 10;
+        lowWater = refilled ? window.remainingPct : Math.min(prior.lowWater, window.remainingPct);
+        // Only treat drops below the cycle's low-water mark as new usage to avoid replica ping-pong hijacking "Recent".
+        if (!refilled && window.remainingPct < prior.lowWater - 0.01) {
+          changedAt = at;
+          usedAt = at;
+        }
       }
-      windows.set(window.id, { left: window.remainingPct, reset: window.reset, changedAt });
+      windows.set(window.id, { left: window.remainingPct, lowWater, reset: window.reset, changedAt });
     }
     samples.set(tool.id, { tokens: tool.todayTokens, usedAt, windows });
   }

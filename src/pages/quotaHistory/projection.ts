@@ -156,11 +156,12 @@ interface Reading {
 interface Cycle {
   reset?: number;
   last?: Reading;
+  lowWater?: Reading;
 }
 
 // Two sources can alternate between still-active reset times. Keep each baseline
 // separate, including when an older cycle briefly reappears after a new one.
-function trackCycles(tool: QuotaHistoryTool, window: string) {
+function trackCycles(tool: QuotaHistoryTool, window: string, refillThreshold = 10) {
   const key = historyKey(tool, window);
   const cycles: Cycle[] = [];
   let active: Cycle | undefined;
@@ -169,7 +170,7 @@ function trackCycles(tool: QuotaHistoryTool, window: string) {
     const reset = point.quotaResets?.[key];
     let cycle = active;
     if (reset != null && cycle?.reset != null && differentReset(reset, cycle.reset)) {
-      cycle = cycles.find(entry => entry.reset != null && !differentReset(entry.reset, reset));
+      cycle = cycles.find(entry => entry.reset != null && !differentReset(reset, entry.reset));
     } else if (reset == null && cycle?.reset != null && cycle.reset <= timestamp) {
       cycle = undefined;
     }
@@ -183,9 +184,20 @@ function trackCycles(tool: QuotaHistoryTool, window: string) {
     const changed = !!active && cycle !== active;
     const expired = changed && active?.reset != null && active.reset <= timestamp;
     const previous = active?.last;
+    let netDrop = 0;
+    let dropFrom: Reading | undefined;
+    if (!prior) {
+      cycle.lowWater = { timestamp, value };
+    } else if (value - prior.value >= refillThreshold) {
+      cycle.lowWater = { timestamp, value };
+    } else if (cycle.lowWater && value < cycle.lowWater.value) {
+      netDrop = cycle.lowWater.value - value;
+      dropFrom = cycle.lowWater;
+      cycle.lowWater = { timestamp, value };
+    }
     cycle.last = { timestamp, value };
     active = cycle;
-    return { cycle, prior, changed, expired, previous };
+    return { cycle, prior, changed, expired, previous, netDrop, dropFrom };
   };
 }
 
@@ -316,7 +328,7 @@ export function projectQuotaHistory(points: QuotaHistoryPoint[], tool: QuotaHist
       const remaining = windowValue(window, point, tool);
       if (remaining === undefined) continue;
       const activity = windowActivity(point, window, tool);
-      const { prior, changed } = trackers.get(window)!(point, remaining);
+      const { changed, netDrop, dropFrom } = trackers.get(window)!(point, remaining);
       const datum: QuotaChartDatum = { id: datumID(point.timestamp, window), timestamp: point.timestamp, remaining, window, activity };
       if (changed) datum.breakBefore = true;
       seriesByWindow.get(window)?.push(datum);
@@ -324,18 +336,15 @@ export function projectQuotaHistory(points: QuotaHistoryPoint[], tool: QuotaHist
       latestByWindow.set(window, datum);
       hoverRows.push({ window, remaining });
 
-      if (prior) {
-        const drop = prior.value - remaining;
-        if (drop >= 0.05) {
-          drops.push({
-            id: datum.id,
-            timestamp: point.timestamp,
-            durationMinutes: Math.max(1, Math.trunc((point.timestamp - prior.timestamp) / 60)),
-            window,
-            drop,
-            activity,
-          });
-        }
+      if (dropFrom && netDrop >= 0.05) {
+        drops.push({
+          id: datum.id,
+          timestamp: point.timestamp,
+          durationMinutes: Math.max(1, Math.trunc((point.timestamp - dropFrom.timestamp) / 60)),
+          window,
+          drop: netDrop,
+          activity,
+        });
       }
     }
     if (hoverRows.length) hoverSamples.push({ timestamp: point.timestamp, rows: hoverRows, activity: pointActivity });
@@ -425,7 +434,7 @@ export function dailyConsumption(
   }
   const windows = windowNames(tool);
   const days = new Map<string, Map<number, Day>>();
-  const trackers = new Map(windows.map(window => [window, trackCycles(tool, window)]));
+  const trackers = new Map(windows.map(window => [window, trackCycles(tool, window, refillThreshold)]));
   const sorted = [...points].sort((a, b) => a.timestamp - b.timestamp);
   for (const point of sorted) {
     const today = localDayStart(point.timestamp);
@@ -442,31 +451,27 @@ export function dailyConsumption(
         day = { parts: new Map(), unassigned: 0, refills: 0, first: point.timestamp, uncertain: false };
         byDay.set(today, day);
       }
-      const { cycle, prior, changed, expired, previous } = trackers.get(window)!(point, remaining);
+      const { cycle, prior, changed, expired, previous, netDrop, dropFrom } = trackers.get(window)!(point, remaining);
       const consumed = day.parts.get(cycle) ?? 0;
       day.parts.set(cycle, consumed);
       if (changed && !expired) day.uncertain = true;
       if (expired && previous && remaining - previous.value >= refillThreshold) day.refills++;
-      if (!prior) continue;
-      const drop = prior.value - remaining;
-      if (drop <= 0) {
-        if (!expired && -drop >= refillThreshold) day.refills++;
-        continue;
-      }
-      const priorDay = localDayStart(prior.timestamp);
+      if (prior && !expired && remaining - prior.value >= refillThreshold) day.refills++;
+      if (!dropFrom || netDrop <= 0) continue;
+      const priorDay = localDayStart(dropFrom.timestamp);
       if (priorDay !== today) {
         const boundary = nextDayStart(priorDay);
         const lateStart = point.timestamp - today > edgeTolerance;
-        const earlyEnd = boundary - prior.timestamp > edgeTolerance;
+        const earlyEnd = boundary - dropFrom.timestamp > edgeTolerance;
         if (lateStart || earlyEnd) day.uncertain = true;
         const earlier = byDay.get(priorDay);
         if (earlier && earlyEnd) earlier.uncertain = true;
         if ((lateStart && earlyEnd) || boundary < today) {
-          day.unassigned += drop;
+          day.unassigned += netDrop;
           continue;
         }
       }
-      day.parts.set(cycle, consumed + drop);
+      day.parts.set(cycle, consumed + netDrop);
     }
   }
 
@@ -474,14 +479,14 @@ export function dailyConsumption(
   for (const [window, byDay] of days) {
     const oldest = Math.min(...byDay.keys());
     for (const [start, day] of byDay) {
-      const parts = Array.from(day.parts.values());
+      const activeParts = Array.from(day.parts.values()).filter((n) => n > 0);
       const missingHistory = start === oldest && day.first - start > edgeTolerance;
       result.push({
         id: `${start}:${window}`,
         dayStart: start,
         window,
-        consumed: parts.reduce((sum, n) => sum + n, 0),
-        ...(parts.length > 1 && { parts }),
+        consumed: activeParts.reduce((sum, n) => sum + n, 0),
+        ...(activeParts.length > 1 && { parts: activeParts }),
         ...(day.unassigned > 0 && { unassigned: day.unassigned }),
         refills: day.refills,
         isComplete: !day.uncertain && !missingHistory,

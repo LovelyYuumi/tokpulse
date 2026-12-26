@@ -19,7 +19,7 @@
 
 ---
 
-[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.4.1 更新说明](releases/v0.4.1.md)
+[macOS 一行安装](#macos-一行安装) · [Windows 一行安装](#windows-一行安装) · [下载最新版](https://github.com/LovelyYuumi/tokpulse/releases/latest) · [v0.4.2 更新说明](releases/v0.4.2.md)
 
 TokPulse（脉刻）让你在编程时随时查看 AI 工具的剩余额度、重置时间和 Token 用量。按 `⌘P`（Windows 上按 `Ctrl+P`）打开弹窗，想持续关注就把小胶囊留在桌面，复盘时再打开主面板。
 
@@ -224,6 +224,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --lib  # Rust 后端单
 - **[v0.3.7](releases/v0.3.7.md)**　修复 Codex 会话缓存损坏时用量和额度一起消失的问题。速览会提示额度读取失败的原因，网络超时后可更快重试。
 - **[v0.3.8](releases/v0.3.8.md)**　修复 Antigravity 2.42.0 部分环境下无法读取额度的问题。检测到本机服务重启后，下一轮采集即可重新连接。
 - **[v0.4.0](releases/v0.4.0.md)**　同步上游 Tokei v1.0.64 采集与定价引擎，新增首次启动 4 步引导教程、Codex 费率档位卡与月额度、Antigravity 多账号离线快照、OpenCode Go / DevEco Code 支持，以及年度报告工具排行与 PNG 导出。
+- **[v0.4.2](releases/v0.4.2.md)**　修复 Antigravity 额度读数抖动导致的每日消耗虚高、变动明细重复记账、耗尽预测中断及「最近使用」误切换。
 - **[v0.4.1](releases/v0.4.1.md)**　修复 Windows 下 SQLite 异常连接未关闭导致的文件占用、Antigravity 历史账本升级时双倍累计，以及 UUID 会话来源标记。
 - **后续方向**
   - macOS Apple 代码签名 / 公证流程；

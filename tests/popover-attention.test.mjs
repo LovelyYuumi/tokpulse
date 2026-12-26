@@ -119,3 +119,13 @@ test("unavailable Antigravity pins keep their place without stale alerts or chan
   visible.add("gemini");
   assert.deepEqual(pick([codex, gemini]), before);
 });
+
+test("trackActivity ignores replica ping-pong above low-water mark so Recent spotlight is not hijacked", () => {
+  const s1 = trackActivity(null, tools(100, 65.91, 99.5), time);
+  const s2 = trackActivity(s1, tools(100, 66.65, 99.5), time + 1000); // bounce up
+  assert.equal(recentLimit(limits, s2), undefined);
+  const s3 = trackActivity(s2, tools(100, 65.91, 99.5), time + 2000); // back to prior low-water
+  assert.equal(recentLimit(limits, s3), undefined);
+  const s4 = trackActivity(s3, tools(100, 65.20, 99.5), time + 3000); // genuine new low
+  assert.equal(recentLimit(limits, s4).key, "gemini:week");
+});

@@ -33,7 +33,7 @@ function readings(point: QuotaHistoryPoint) {
 
 /** Only use contiguous observations since the most recent refill or cycle change. Times in seconds. */
 export function quotaPaces(points: QuotaHistoryPoint[], now: number): QuotaPaces {
-  const groups = new Map<string, { first: number; start: number; last: number; end: number; reset?: number; drops: number; closed: boolean; trend: [number, number][] }>();
+  const groups = new Map<string, { first: number; highWater: number; start: number; last: number; end: number; reset?: number; drops: number; closed: boolean; trend: [number, number][] }>();
   for (let i = points.length - 1; i >= 0; i--) {
     const point = points[i];
     if (point.timestamp < now - 3 * 3600) break;
@@ -43,20 +43,33 @@ export function quotaPaces(points: QuotaHistoryPoint[], now: number): QuotaPaces
       const reset = point.quotaResets?.[id];
       const group = groups.get(id);
       if (!group) {
-        groups.set(id, { first: value, last: value, start: point.timestamp, end: point.timestamp, reset, drops: 0, closed: false, trend: [[point.timestamp, value]] });
+        groups.set(id, { first: value, highWater: value, last: value, start: point.timestamp, end: point.timestamp, reset, drops: 0, closed: false, trend: [[point.timestamp, value]] });
         continue;
       }
       if (group.closed || point.timestamp >= group.start) continue;
-      if (group.start - point.timestamp > 15 * 60 || value < group.first ||
+      if (group.start - point.timestamp > 15 * 60 ||
         (reset != null && group.reset != null && differentReset(reset, group.reset))) {
         group.closed = true;
         continue;
       }
-      if (value > group.first) group.drops++;
+      // Antigravity endpoints can oscillate by ~0.2-1.0% between replicas; treat small dips walking backwards as jitter, not refills.
+      const jitterTolerance = id.startsWith("gemini:antigravity-") ? 1.5 : 0;
+      if (value < group.highWater) {
+        if (group.highWater - value > jitterTolerance) {
+          group.closed = true;
+          continue;
+        }
+        group.start = point.timestamp;
+        continue;
+      }
+      if (value > group.highWater) {
+        group.drops++;
+        group.highWater = value;
+        group.first = value;
+      }
       group.start = point.timestamp;
       // Keep one observation every five minutes plus the two endpoints (at most 38 samples).
       if (group.trend[group.trend.length - 1][0] - point.timestamp >= 300) group.trend.push([point.timestamp, value]);
-      group.first = value;
     }
   }
   const result: QuotaPaces = {};
